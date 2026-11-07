@@ -31,7 +31,7 @@ from enum import Enum
 from .model import DiagramSpec
 
 
-class UncertaintyKind(str, Enum):
+class UncertaintyKind(str, Enum):  # noqa: UP042
     """The kinds of uncertainty the gate detects."""
 
     UNRESOLVED_ROLE = "unresolved_role"
@@ -40,7 +40,7 @@ class UncertaintyKind(str, Enum):
     GUESSED_DIRECTION = "guessed_direction"
 
 
-class ClarifyPolicy(str, Enum):
+class ClarifyPolicy(str, Enum):  # noqa: UP042
     ASK = "ask"
     AUTO = "auto"
     ERROR = "error"

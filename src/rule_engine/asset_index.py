@@ -516,9 +516,7 @@ def _tokens_are_contiguous_run(needle: list[str], haystack: list[str]) -> bool:
             if h[i : i + len(n)] == n:
                 return True
     # Concatenated-form fallback (handles missing separators in file names).
-    if "".join(n) == "".join(h):
-        return True
-    return False
+    return "".join(n) == "".join(h)
 
 
 def _best_token_match(q_tokens: list[str], index: dict[str, AssetEntry]) -> AssetEntry | None:

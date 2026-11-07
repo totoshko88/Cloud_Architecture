@@ -60,8 +60,8 @@ from typing import TYPE_CHECKING
 try:  # package-relative import when used as ``rule_engine.layout.variants``
     from .base import LANE_INDEX, ROW_STEP
     from .contacts import (
-        _LOWER_QUARTER,
-        _UPPER_QUARTER,
+        _LOWER_QUARTER,  # noqa: F401
+        _UPPER_QUARTER,  # noqa: F401
         _box_directly_below,
         _box_mostly_below,
         select_contacts,
@@ -80,7 +80,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..geometry import Box  # noqa: F401
 
 
-class RoutePlan(str, Enum):
+class RoutePlan(str, Enum):  # noqa: UP042
     """How :mod:`rule_engine.layout.routers` should lay a variant's waypoints.
 
     The enum members name the sanctioned route shapes the ten contact passes
@@ -850,7 +850,7 @@ def _dedupe_by_id(variants: list[RouteVariant]) -> list[RouteVariant]:
 # container, and a swap only pairs peers of the same container membership.
 
 
-class PlacementMove(str, Enum):
+class PlacementMove(str, Enum):  # noqa: UP042
     """The three sanctioned placement moves, plus the identity (design.md
     §Component A1). ``IDENTITY`` is the base placement (no move) and is always
     the rank-0 variant, so the placement loop's ``argmin`` can never do worse
@@ -1093,7 +1093,7 @@ def generate_placement_variants(spec: DiagramSpec) -> list[PlacementVariant]:
     # so ranks are stable and grouped, then the target id breaks ties.
     pending: list[tuple[tuple[int, str], PlacementMove, str, tuple[tuple[str, object], ...]]] = []
 
-    region_of = _region_of_container(spec)
+    _region_of_container(spec)
 
     # --- widen-gap: one per vpc that owns / borders a within-region tier-skip ---
     # The corridor for a within-region tier-skip runs in the region's vpc side

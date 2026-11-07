@@ -199,7 +199,7 @@ def _download_verified(
     req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetcher"})
     h = hashlib.sha256()
     size = 0
-    tmp = tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False)
+    tmp = tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False)  # noqa: SIM115
     tmp_path = Path(tmp.name)
     try:
         with op.open(req, timeout=timeout) as resp:
@@ -251,7 +251,7 @@ def _download_no_pin(
     cache_dir.mkdir(parents=True, exist_ok=True)
     op = opener or default_opener()
     req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetcher"})
-    tmp = tempfile.NamedTemporaryFile(
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115
         dir=cache_dir, prefix="download-", suffix=".zip", delete=False
     )
     tmp_path = Path(tmp.name)

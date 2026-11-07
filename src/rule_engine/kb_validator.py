@@ -447,7 +447,7 @@ def _iter_atx_headings(lines: list[str]) -> list[tuple[int, int, str]]:
 def _count_h1(lines: list[str]) -> int:
     """Count H1 headings: ATX ``# `` and Setext ``===`` underlines."""
     count = 0
-    for i, level, _text in _iter_atx_headings(lines):
+    for _i, level, _text in _iter_atx_headings(lines):
         if level == 1:
             count += 1
     # Setext H1: a non-blank text line immediately followed by a line of ``=``.

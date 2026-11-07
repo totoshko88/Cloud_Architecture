@@ -127,7 +127,7 @@ from rule_engine.geometry import (  # noqa: E402
     segment_crosses_box,
     segments_cross,
 )
-from rule_engine.geometry import (
+from rule_engine.geometry import (  # noqa: E402
     largest_empty_rect as _largest_empty_rect,
 )
 
@@ -240,7 +240,12 @@ def _polylines(geo: DiagramGeometry) -> dict[str, list[Point]]:
 
 
 def _pair_crossings(a: Sequence[Point], b: Sequence[Point]) -> int:
-    return sum(1 for s1 in zip(a, a[1:]) for s2 in zip(b, b[1:]) if segments_cross(s1, s2))
+    return sum(
+        1
+        for s1 in zip(a, a[1:], strict=False)
+        for s2 in zip(b, b[1:], strict=False)
+        if segments_cross(s1, s2)
+    )
 
 
 def _bbox(boxes: Iterable[Box], points: Iterable[Point] = ()) -> Box | None:
@@ -318,10 +323,12 @@ def _candidate_routes(geo: DiagramGeometry, e: EdgeGeom) -> list[tuple[str, list
 def _route_admissible(geo: DiagramGeometry, route: list[Point], obstacles: Sequence[Box]) -> bool:
     if len(route) < 2:
         return False
-    if any(leg_axis(p, q) not in ("H", "V") for p, q in zip(route, route[1:])):
+    if any(leg_axis(p, q) not in ("H", "V") for p, q in zip(route, route[1:], strict=False)):
         return False
     return not any(
-        segment_crosses_box(p, q, b) for p, q in zip(route, route[1:]) for b in obstacles
+        segment_crosses_box(p, q, b)
+        for p, q in zip(route, route[1:], strict=False)
+        for b in obstacles
     )
 
 
@@ -395,7 +402,9 @@ def own_caption_cuts(geo: DiagramGeometry, polys: dict[str, list[Point]]) -> lis
             continue
         for nid in {e.source, e.target}:
             cap = _caption(geo, nid) if nid in geo.nodes else None
-            if cap and any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if cap and any(
+                segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append(f"{e.id}@{nid}")
     return sorted(out)
 
@@ -463,7 +472,7 @@ def sibling_spread(geo: DiagramGeometry) -> tuple[int, int, list[str]]:
         for c in conts
     }
     direct_nodes = {c.id: 0 for c in conts}
-    for nid, b in geo.nodes.items():
+    for _nid, b in geo.nodes.items():
         p = _tightest_enclosing(b, conts)
         if p is not None:
             direct_nodes[p.id] += 1

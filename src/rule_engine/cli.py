@@ -46,6 +46,7 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import json
 import os
@@ -487,10 +488,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     for cell in cells.values():
         fs = cell.style_map.get("fontSize")
         if fs is not None:
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 font_sizes.append(int(float(fs)))
-            except (TypeError, ValueError):
-                pass
 
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not
     # swallowed here — it is raised so ``parse_artifacts`` records a

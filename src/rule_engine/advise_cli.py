@@ -180,7 +180,7 @@ def propose_flow_groups(spec: DiagramSpec, max_size: int = 4) -> list[dict]:
     for n in spec.nodes:
         by_lane.setdefault((n.lane, n.region), []).append(n)
     proposals: list[dict] = []
-    for (lane, region), group in sorted(by_lane.items()):
+    for (lane, _region), group in sorted(by_lane.items()):
         members = sorted(group, key=lambda n: n.slot)
         run: list[str] = []
         prev_slot: int | None = None

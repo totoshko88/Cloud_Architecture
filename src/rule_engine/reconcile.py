@@ -988,7 +988,7 @@ def reconcile(
 
     # Compute omissions per coverage class.
     omissions: list[dict[str, str]] = []
-    if cover == "landscape":
+    if cover == "landscape":  # noqa: SIM108
         # Total coverage (Requirement 2.3): every role-bearing enumerated
         # resource must have a drawn node. A role in the Snapshot but not drawn
         # is an omission, and every enumerated resource of that role is named.

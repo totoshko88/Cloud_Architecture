@@ -36,11 +36,9 @@ import logging
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
-from typing import (
-    AbstractSet,
-    Any,
-)
+from typing import Any
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 from rule_engine.text_metrics import FURNITURE_CHAR_W
@@ -1010,10 +1008,7 @@ def embed_oci_stencil(
         # fraction of the declared height (>= half); otherwise fall back to the
         # full declared height.
         icon_w = stencil_w
-        if icon_bottom and icon_bottom >= 0.5 * stencil_h:
-            icon_h = icon_bottom
-        else:
-            icon_h = stencil_h
+        icon_h = icon_bottom if icon_bottom and icon_bottom >= 0.5 * stencil_h else stencil_h
         gx0 = gy0 = 0.0
 
     scale = min(box / icon_w, box / icon_h) if icon_w and icon_h else 1.0
@@ -1400,7 +1395,7 @@ def fit_boundary_captions(
             if _inside(sc, b) or _inside(tc, b):
                 continue
             pts = [sc] + [tuple(p) for p in e.points] + [tc]
-            for p, q in zip(pts, pts[1:]):
+            for p, q in zip(pts, pts[1:], strict=False):
                 seg = Box(
                     "e",
                     min(p[0], q[0]),
@@ -2324,30 +2319,30 @@ def build_diagram(
     boundaries = fit_boundary_captions(
         boundaries, nodes, edges, legend_x if legend_mode != "row-below" else None
     )
-    kwargs = dict(
-        diagram_id=diagram_id,
-        diagram_name=diagram_name,
-        title=title,
-        boundaries=boundaries,
-        nodes=nodes,
-        flow_lines=flow_lines,
-        legend_x=legend_x,
-        legend_y_flow=legend_y_flow,
-        legend_y_legend=legend_y_legend,
-        legend_w=legend_w,
-        legend_lines=legend_lines,
-        legend_mode=legend_mode,
-        page_w=page_w,
-        page_h=page_h,
-        skin=skin,
-        flow_groups=flow_groups,
-        flow_steps=flow_steps,
-        flow_columns=flow_columns,
-        band_groups=band_groups,
-        band_group_styles=band_group_styles,
-        container_caption_wrap=container_caption_wrap,
-        membership=membership,
-    )
+    kwargs = {
+        "diagram_id": diagram_id,
+        "diagram_name": diagram_name,
+        "title": title,
+        "boundaries": boundaries,
+        "nodes": nodes,
+        "flow_lines": flow_lines,
+        "legend_x": legend_x,
+        "legend_y_flow": legend_y_flow,
+        "legend_y_legend": legend_y_legend,
+        "legend_w": legend_w,
+        "legend_lines": legend_lines,
+        "legend_mode": legend_mode,
+        "page_w": page_w,
+        "page_h": page_h,
+        "skin": skin,
+        "flow_groups": flow_groups,
+        "flow_steps": flow_steps,
+        "flow_columns": flow_columns,
+        "band_groups": band_groups,
+        "band_group_styles": band_group_styles,
+        "container_caption_wrap": container_caption_wrap,
+        "membership": membership,
+    }
     pinned = (
         frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
     )
@@ -2508,7 +2503,7 @@ def _revert_worse_reroutes(rerouted, pin_routes, cand_routed, candidate, cand_kw
         if (
             score is not None
             and current is not None
-            and all(a <= b for a, b in zip(score, current))
+            and all(a <= b for a, b in zip(score, current, strict=False))
             and score != current
         ):
             cand_routed, candidate, current = trial, text, score
@@ -2565,7 +2560,7 @@ def _no_worse(after: tuple[int, int, int] | None, before: tuple[int, int, int] |
         return False
     if before is None:
         return True
-    return all(a <= b for a, b in zip(after, before))
+    return all(a <= b for a, b in zip(after, before, strict=False))
 
 
 def _plan_from_text(
@@ -2792,8 +2787,6 @@ def _edge_slots(
 
     boxes = {n.id: (n.x, n.y) for n in nodes}
     filled = [(i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))]
-    index = {b.id: i for i, b in enumerate(boundaries)}
-    host = {nid: index[h[0]] for nid, h in _node_membership(nodes, boundaries, membership).items()}
     captions = {
         n.id: node_caption_box(Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE), n.label)
         for n in nodes
@@ -2807,7 +2800,7 @@ def _edge_slots(
         for i, b in filled:
             if any(
                 _segment_meets_rect(p, q, b.x, b.y, b.x + b.w, b.y + b.h)
-                for p, q in zip(poly, poly[1:])
+                for p, q in zip(poly, poly[1:], strict=False)
             ):
                 slot = max(slot, i)
         slots[e.id] = slot
@@ -2826,7 +2819,7 @@ def _edge_slots(
             # (edge 8 under a caption). Dropping the guard sets the opaque
             # background on every genuinely-crossed caption; it is byte-inert
             # where no edge crosses a caption.
-            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
                 masked.add(nid)
     return slots, masked
 

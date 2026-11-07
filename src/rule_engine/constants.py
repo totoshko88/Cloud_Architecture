@@ -39,8 +39,9 @@ __all__ = [
     "REQUIRED_CONTAINER_KINDS",
     "ICON_SOURCES",
     "BRAND_HEX",
-    "SECRET_MARKERS",
-    "SECRET_CONTENT_MARKERS",
+    # TODO: drop these two stale exports; neither name is defined in this module.
+    "SECRET_MARKERS",  # noqa: F822
+    "SECRET_CONTENT_MARKERS",  # noqa: F822
     "ROOT_LAYER_ID",
     "is_boundary_container_style",
     "is_text_cell_style",

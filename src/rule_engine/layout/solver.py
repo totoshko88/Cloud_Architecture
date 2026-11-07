@@ -70,8 +70,8 @@ try:  # package-relative import when used as ``rule_engine.layout.solver``
     )
     from . import variants as _variants
     from .corridors import CorridorAllocator, CorridorExhaustedError
-    from .model import Contact, DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge
-    from .repair import _serialize_candidate, place_legend, place_legend_for
+    from .model import Contact, DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge  # noqa: F401
+    from .repair import _serialize_candidate, place_legend, place_legend_for  # noqa: F401
     from .routers import _contact_point, classify_edge, decide_return_bus_nesting, route_edge
 except ImportError:  # pragma: no cover - fallback for flat-module execution
     from drawio_model import parse_drawio  # type: ignore[no-redef]

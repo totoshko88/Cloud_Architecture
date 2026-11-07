@@ -57,9 +57,9 @@ on that order, and nothing depends on dict iteration of unordered sets.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import AbstractSet
 
 from rule_engine.diagram_layout import CONTAINER_PAD
 from rule_engine.geometry import (
@@ -336,7 +336,7 @@ def _segs(
 ) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
     """``(H, V)``: horizontal legs as ``(y, x0, x1)``, vertical as ``(x, y0, y1)``."""
     hs, vs = [], []
-    for p, q in zip(poly, poly[1:]):
+    for p, q in zip(poly, poly[1:], strict=False):
         if abs(p[1] - q[1]) < AXIS_EPS and abs(p[0] - q[0]) >= AXIS_EPS:
             hs.append((p[1], min(p[0], q[0]), max(p[0], q[0])))
         elif abs(p[0] - q[0]) < AXIS_EPS and abs(p[1] - q[1]) >= AXIS_EPS:
@@ -646,7 +646,9 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
     if None not in e.exit and None not in e.entry and orig and t_cap is not None:
         P0, pf0 = grid_resolve_contact(s, e.exit)
         Q0 = grid_resolve_contact(t, e.entry)[0]
-        if any(segment_crosses_box(a, b, t_cap) for a, b in zip([P0] + orig, orig + [Q0])):
+        if any(
+            segment_crosses_box(a, b, t_cap) for a, b in zip([P0] + orig, orig + [Q0], strict=False)
+        ):
             for keep in range(len(orig), 0, -1):
                 pre = orig[:keep]
                 last = pre[-1]
@@ -798,7 +800,7 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
         if o.id in skip:
             continue
         poly = edge_polyline(geo, o)
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             ax = leg_axis(a, b)
             if ax == "H" and abs(b[0] - a[0]) > _RUN_MIN:
                 runs.append(("H", a[1], min(a[0], b[0]), max(a[0], b[0]), o.source, o.target))
@@ -818,7 +820,9 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
     # A container the current route already crosses is not a NEW finding.
     cur = edge_polyline(geo, e)
     foreign = [
-        c for c in foreign if not any(segment_crosses_box(p, q, c) for p, q in zip(cur, cur[1:]))
+        c
+        for c in foreign
+        if not any(segment_crosses_box(p, q, c) for p, q in zip(cur, cur[1:], strict=False))
     ]
     cut = frozenset(cid for _, cid in check_edge_crosses_container_label(replace(geo, edges=[e])))
     geoms = {
@@ -827,7 +831,9 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
         )
         for cid, c in geo.containers.items()
     }
-    rails = frozenset(nid for p, q in zip(cur, cur[1:]) for nid in _rail_nodes(geo, e, p, q))
+    rails = frozenset(
+        nid for p, q in zip(cur, cur[1:], strict=False) for nid in _rail_nodes(geo, e, p, q)
+    )
     text_runs = frozenset(
         cid for cid, c in geo.containers.items() if _runs_through_caption_text(cur, c, geoms[cid])
     )
@@ -861,7 +867,7 @@ def _runs_through_caption_text(poly: Sequence[Point], c: Box, caption) -> bool:
         return False
     tx0, tx1 = extent
     y0, y1 = c.y, c.y + CONTAINER_LABEL_BAND
-    for p, q in zip(poly, poly[1:]):
+    for p, q in zip(poly, poly[1:], strict=False):
         if abs(p[1] - q[1]) >= AXIS_EPS or not (y0 <= p[1] <= y1):
             continue
         if (
@@ -944,7 +950,7 @@ def _admissible(
         if left <= 0:
             return None
         _ADMISSIBLE_LEFT[0] = left - 1
-    legs = list(zip(poly, poly[1:]))
+    legs = list(zip(poly, poly[1:], strict=False))
     if not legs or any(leg_axis(p, q) not in ("H", "V") for p, q in legs):
         return None
     # Both contact legs meet their face head-on (``edge-approach``).
@@ -1064,7 +1070,7 @@ def _with_growth(
     conts = dict(geo.containers)
     for cid, box in grown.items():
         old = conts[cid]
-        for nid, n in geo.nodes.items():
+        for _nid, n in geo.nodes.items():
             if not _inside(n, old) and not (
                 n.right <= box.x or n.x >= box.right or n.bottom <= box.y or n.y >= box.bottom
             ):
@@ -1185,7 +1191,7 @@ def _ranked_uncached(
         hits, grown = adm
         sp = _segs(poly)
         x = sum(_cross_segs(sp, o) for o in others)
-        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:]))
+        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:], strict=False))
         grow = sum(b.w * b.h for b in grown.values())
         out.append(
             (

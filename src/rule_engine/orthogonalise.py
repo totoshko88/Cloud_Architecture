@@ -379,7 +379,7 @@ def report(path: Path) -> list[str]:
             + [(x, y) for x, y in e.points]
             + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
         )
-        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:])]
+        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         want_first = required_leg_axis(contact_faces(*e.exit))
         want_last = required_leg_axis(contact_faces(*e.entry))
         why = []

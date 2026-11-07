@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 try:  # package-relative import when used as ``rule_engine.layout.place``
-    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP  # noqa: F401
     from ..geometry import (
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
@@ -50,8 +50,8 @@ try:  # package-relative import when used as ``rule_engine.layout.place``
         _grid_ceil,
         _place_base,
         _region_band_offsets,
-        _region_primary_rebase,
-        _region_secondary_offset,
+        _region_primary_rebase,  # noqa: F401
+        _region_secondary_offset,  # noqa: F401
         _secondary_axis,
         _size_account,
         _snap,
@@ -251,13 +251,13 @@ def _wrap_external_bands(placed: dict[str, Box], spec: DiagramSpec) -> dict[str,
         subj_left = min(b.x for b in inner)
         subj_right = max(b.x + b.w for b in inner)
         subj_top = min(b.y for b in inner)
-        subj_bottom = max(b.y + b.h for b in inner)
+        max(b.y + b.h for b in inner)
         band_left = subj_left
         max_right = max(subj_right, subj_left + 2 * col_step())
     else:  # pragma: no cover - external-only spec is not a real diagram
         band_left = _ORIGIN[0]
         max_right = band_left + 2 * col_step()
-        subj_top = subj_bottom = None
+        subj_top = None
 
     # The external band starts one gap below the lowest external row as placed
     # (``_place_base`` already drops it below the account); keep that top.
@@ -630,7 +630,7 @@ def size_containers(
     primary, secondary = _container_axes(spec)
     leaf_nodes = _assign_nodes_to_leaves(spec, placed)
     child_containers = _children_of(spec)
-    kind_of = {c.id: c.kind for c in spec.containers}
+    {c.id: c.kind for c in spec.containers}
     # 1.10.6: containers whose first row is entered from the side reserve one
     # corridor lane below their caption strip (``_top_lane_containers``).
     lane_containers = _top_lane_containers(spec)

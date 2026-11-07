@@ -282,9 +282,11 @@ def _write_source_marker(target_dir: Path, source: AssetSource, result: FetchRes
 def _download(url: str, dest: Path, timeout: float) -> None:
     """Download ``url`` to ``dest``. Raises ``urllib.error.URLError`` on failure."""
     req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetch/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as response:  # noqa: S310 (declared source URLs)
-        with dest.open("wb") as fh:
-            shutil.copyfileobj(response, fh)
+    with (
+        urllib.request.urlopen(req, timeout=timeout) as response,  # noqa: S310 (declared source URLs)
+        dest.open("wb") as fh,
+    ):
+        shutil.copyfileobj(response, fh)
 
 
 def _unpack_zip(archive: Path, target_dir: Path) -> None:

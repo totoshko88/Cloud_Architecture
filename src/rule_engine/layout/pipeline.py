@@ -46,10 +46,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .model import EdgeSpec
 
 try:  # package-relative import when used as ``rule_engine.layout.pipeline``
-    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE
-    from ..geometry import LABEL_BAND, Box, contact_faces, orthogonalise_route
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE  # noqa: F401
+    from ..geometry import LABEL_BAND, Box, contact_faces, orthogonalise_route  # noqa: F401
     from .base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing
     from .contacts import (
         _LOWER_QUARTER,
@@ -70,11 +74,11 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
     from .corridors import CorridorAllocator
     from .model import Contact, DiagramSpec, PlacedDiagram, PlacedEdge
     from .place import (
-        centre_block_in_vpc,
-        lift_subject_over_external_lane,
+        centre_block_in_vpc,  # noqa: F401
+        lift_subject_over_external_lane,  # noqa: F401
         place_and_size,
-        place_nodes,
-        size_containers,
+        place_nodes,  # noqa: F401
+        size_containers,  # noqa: F401
     )
     from .repair import (
         MAX_REPAIR_ITERS,
@@ -82,7 +86,7 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
         _repair,
         _run_oracle,
         orthogonalise_candidate,
-        place_legend,
+        place_legend,  # noqa: F401
         place_legend_for,
     )
     from .routers import (
@@ -210,9 +214,7 @@ def _global_contacts(
     # (NodeSpec.external, double-encoded as the external=1 style token the
     # directional-contract lint reads). The override in select_contacts fires
     # only when BOTH are set, so an exit_face-free spec is byte-identical.
-    _exit_face_of: dict[str, Optional[str]] = {
-        n.id: getattr(n, "exit_face", None) for n in spec.nodes
-    }
+    _exit_face_of: dict[str, str | None] = {n.id: getattr(n, "exit_face", None) for n in spec.nodes}
     _external_ids = {n.id for n in spec.nodes if getattr(n, "external", False)}
     for edge in spec.edges:
         ex, en = select_contacts(
@@ -232,7 +234,7 @@ def _global_contacts(
     #     Rule G: a back-edge whose target sits against the canvas left (no room
     #     for a >= 1-grid-step gap to its left) also enters the TOP — a left
     #     entry there would land on the target's own edge with no offset.
-    obstacles_all = list(placed.values())
+    list(placed.values())
     for edge in spec.edges:
         kind = classify_edge(edge, placed)
         if kind == "cross-region":
@@ -668,7 +670,7 @@ def _global_contacts(
     for edge in spec.edges:
         face = _entry_face(entries[edge.id])
         by_entry.setdefault((edge.target, face), []).append(edge.id)
-    for (tgt_id, face), eids in by_entry.items():
+    for (_tgt_id, face), eids in by_entry.items():
         if len(eids) < 2:
             continue
         distinct_srcs = {spec.edges[order_index[e]].source for e in eids}
@@ -765,7 +767,7 @@ def _global_contacts(
     for edge in spec.edges:
         if _exit_side(exits[edge.id]) == "right":
             right_face.setdefault(edge.source, []).append(edge.id)
-    for src_id, eids in sorted(right_face.items()):
+    for _src_id, eids in sorted(right_face.items()):
         ranked = sorted(
             (
                 (
@@ -1311,7 +1313,7 @@ def layout(
     # none of which declare a container edge — byte-identical. ``_validate_spec``
     # has already confirmed every endpoint is a real node or container id.
     container_ids = {c.id for c in spec.containers}
-    node_ids = {n.id for n in spec.nodes}
+    {n.id for n in spec.nodes}
     container_edges = tuple(
         e for e in spec.edges if e.source in container_ids or e.target in container_ids
     )

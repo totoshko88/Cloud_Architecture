@@ -49,7 +49,7 @@ def genai_spec(*, api_global: bool) -> DiagramSpec:
         # providers share every network sub-row and regional slot again. The
         # 1.10.3-1.10.5 per-provider re-pick of rows and slots is gone.
         nodes = tuple(
-            _apply(n, dict(region="a", container="region-a")) if n.id == "api" else n
+            _apply(n, {"region": "a", "container": "region-a"}) if n.id == "api" else n
             for n in _NODES
         )
     return DiagramSpec(

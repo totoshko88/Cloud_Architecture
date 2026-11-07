@@ -313,7 +313,7 @@ def _first_diff_line(expected: str, actual: str) -> str:
     """Return a human-readable description of the first differing line."""
     exp_lines = expected.splitlines()
     act_lines = actual.splitlines()
-    for i, (e, a) in enumerate(zip(exp_lines, act_lines), start=1):
+    for i, (e, a) in enumerate(zip(exp_lines, act_lines, strict=False), start=1):
         if e != a:
             return f"line {i}: committed {e!r} != regenerated {a!r}"
     if len(exp_lines) != len(act_lines):

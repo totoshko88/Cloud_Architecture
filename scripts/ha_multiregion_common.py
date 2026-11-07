@@ -558,7 +558,7 @@ def _first_diff_line(expected: str, actual: str) -> str:
     the file, so a reviewer can jump straight to it."""
     exp_lines = expected.splitlines()
     act_lines = actual.splitlines()
-    for i, (e, a) in enumerate(zip(exp_lines, act_lines), start=1):
+    for i, (e, a) in enumerate(zip(exp_lines, act_lines, strict=False), start=1):
         if e != a:
             return f"line {i}: committed {e!r} != regenerated {a!r}"
     # No differing line within the shared prefix — one file is longer.

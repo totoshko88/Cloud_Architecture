@@ -40,6 +40,7 @@ Scope notes
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -102,10 +103,9 @@ def _styled_spec(placed: PlacedDiagram, providers: Sequence[str]):
         if len(providers) == 1:
             from ..draw_cli import _container_style
 
-            try:
+            # an unknown kind stays unrecognised
+            with contextlib.suppress(Exception):
                 style = _container_style(c.kind, providers[0])
-            except Exception:  # an unknown kind stays unrecognised
-                pass
         styles[c.id] = style
     return replace(spec, container_styles=tuple(sorted(styles.items())))
 

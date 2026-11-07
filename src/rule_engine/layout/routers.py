@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 
 try:  # package-relative import when used as ``rule_engine.layout.routers``
-    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP, STAIR_STEP
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP, STAIR_STEP  # noqa: F401
     from ..geometry import (
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
@@ -1424,7 +1424,7 @@ def decide_return_bus_nesting(
             return float(pt[1])
 
         bands = sorted(_band(e) for e in members)
-        merged = any(b - a < _BUS_EXIT_MERGE for a, b in zip(bands, bands[1:]))
+        merged = any(b - a < _BUS_EXIT_MERGE for a, b in zip(bands, bands[1:], strict=False))
         ids = {e.id for e in members}
         face_busy = any(
             e.source == source
@@ -1513,7 +1513,7 @@ def _assign_exit_bands(ranked: list[tuple[str, int]]) -> dict[str, float]:
             return {a_id: _UPPER_QUARTER, b_id: 0.5}
         return {a_id: 0.5, b_id: _LOWER_QUARTER}
     bands = (_UPPER_QUARTER, 0.5, _LOWER_QUARTER)
-    return {eid: band for (eid, _r), band in zip(ranked, bands)}
+    return {eid: band for (eid, _r), band in zip(ranked, bands, strict=False)}
 
 
 def _has_free_left_approach(tgt: Box, obstacles: list[Box]) -> bool:

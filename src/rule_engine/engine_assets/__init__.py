@@ -22,7 +22,6 @@ PNG brand mark is inlined as ``image/png`` rather than mislabelled
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional, Union
 
 #: Directory holding the bundled assets (this package).
 BUNDLED_ROOT = Path(__file__).resolve().parent

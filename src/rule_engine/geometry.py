@@ -68,7 +68,7 @@ GRID = 10
 # each child's footprint by this on all four sides to compute the container's
 # minimum legitimate area demand. ``diagram_layout`` imports ``geometry`` only
 # lazily (inside functions), so this top-level import is cycle-safe.
-from rule_engine.diagram_layout import COL_STEP, CONTAINER_PAD, STAIR_STEP
+from rule_engine.diagram_layout import COL_STEP, CONTAINER_PAD, STAIR_STEP  # noqa: E402
 
 # The label band drawn *below* a node's icon (``verticalLabelPosition=bottom``).
 # A node's on-canvas footprint is not just its 78x78 icon box — the service name
@@ -544,7 +544,7 @@ def check_container_padding(
     # neighbouring container a tier away. Precompute the set of "housed" nodes so
     # spill is reserved for genuinely orphaned nodes (in no container at all).
     housed: set = set()
-    for ncid, node in geo.nodes.items():
+    for ncid, _node in geo.nodes.items():
         n = node_footprint(geo, ncid, label_band)
         for c in geo.containers.values():
             if c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom:
@@ -552,7 +552,7 @@ def check_container_padding(
                 break
 
     # --- node-in-container -------------------------------------------------- #
-    for ncid, node in geo.nodes.items():
+    for ncid, _node in geo.nodes.items():
         n = node_footprint(geo, ncid, label_band)
         for ccid, c in geo.containers.items():
             inside = c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom
@@ -888,7 +888,7 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[
             out.append((node, f"{side}-over-connected-{len(coords)}-exits"))
             continue
         got = sorted(round(c, 3) for c in coords)
-        if any(b - a < min_sep for a, b in zip(got, got[1:])):
+        if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
             pts = ",".join(f"{g:.2f}" for g in got)
             out.append((node, f"{side}-exits-merge(<{min_sep}: {pts})"))
     return identical + out
@@ -953,7 +953,7 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple
             out.append((node, f"{face}-over-connected-{len(coords)}-entries"))
             continue
         got = sorted(round(c, 3) for c in coords)
-        if any(b - a < min_sep for a, b in zip(got, got[1:])):
+        if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
             pts = ",".join(f"{g:.2f}" for g in got)
             out.append((node, f"{face}-entries-merge(<{min_sep}: {pts})"))
     return identical + out
@@ -1191,13 +1191,14 @@ def check_edge_routing(geo: DiagramGeometry) -> list[tuple[str, str]]:
         # expand every diagonal leg into the horizontal-first knee draw.io draws.
         polyline = [p] + list(e.points) + [q]
         knee_pts: list[tuple[float, float]] = [polyline[0]]
-        for a, b in zip(polyline, polyline[1:]):
+        for a, b in zip(polyline, polyline[1:], strict=False):
             knee_pts.extend(_orthogonal_knee(a, b)[1:])
         for other, box in nodes.items():
             if other in (e.source, e.target):
                 continue
             if any(
-                _leg_hits_box(seg_a, seg_b, box) for seg_a, seg_b in zip(knee_pts, knee_pts[1:])
+                _leg_hits_box(seg_a, seg_b, box)
+                for seg_a, seg_b in zip(knee_pts, knee_pts[1:], strict=False)
             ):
                 out.append((e.id, f"knee-through-{other}"))
                 break
@@ -1423,7 +1424,10 @@ def check_edge_crosses_label(
                     b.w,
                     caption_band(geo.node_labels.get(other, ""), label_band),
                 )
-            crossed = any(segment_crosses_box(p, q, band) for p, q in zip(polyline, polyline[1:]))
+            crossed = any(
+                segment_crosses_box(p, q, band)
+                for p, q in zip(polyline, polyline[1:], strict=False)
+            )
             if crossed:
                 out.append((e.id, other))
     return sorted(set(out))
@@ -1459,7 +1463,10 @@ def check_edge_strikes_own_text(geo: DiagramGeometry) -> list[tuple[str, str]]:
             if nid not in geo.nodes or not caption_lines(label):
                 continue
             txt = caption_text_box(geo.nodes[nid], label)
-            if any(segment_crosses_box(p, q, txt, inset=0.0) for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, txt, inset=0.0)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, nid))
     return sorted(set(out))
 
@@ -1534,7 +1541,7 @@ def collinear_edge_findings(
     ends = {e.id: {e.source, e.target} for e in geo.edges}
     legs: list[tuple[str, str, float, float, float, Point, Point]] = []
     for eid, poly in polys.items():
-        for p, q in zip(poly, poly[1:]):
+        for p, q in zip(poly, poly[1:], strict=False):
             ax = leg_axis(p, q)
             if ax == "H" and abs(q[0] - p[0]) >= COLLINEAR_MIN_LEN:
                 lo, hi = sorted((p[0], q[0]))
@@ -1639,7 +1646,7 @@ def check_edge_crosses_own_label(geo: DiagramGeometry) -> list[tuple[str, str]]:
             if nid not in nodes or not caption_lines(label):
                 continue
             cap = node_caption_box(nodes[nid], label)
-            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
                 out.append((e.id, nid))
     return sorted(set(out))
 
@@ -1722,7 +1729,7 @@ def vertical_caption_cuts(
     xs: list[float] = []
     y0, y1 = box.y, box.y + band
     for pl in polylines:
-        for p, q in zip(pl, pl[1:]):
+        for p, q in zip(pl, pl[1:], strict=False):
             if abs(q[0] - p[0]) > 0.5:
                 continue  # not a vertical leg
             lo, hi = min(p[1], q[1]), max(p[1], q[1])
@@ -1815,7 +1822,7 @@ def polyline_cuts_container_caption(
     # exceeds it.
     lab_x0, lab_x1 = label.x, label.right
     lab_y0, lab_y1 = label.y, label.bottom
-    for p, q in zip(polyline, polyline[1:]):
+    for p, q in zip(polyline, polyline[1:], strict=False):
         if abs(q[0] - p[0]) <= abs(q[1] - p[1]):
             continue  # not a horizontal segment
         seg_y = (p[1] + q[1]) / 2.0
@@ -2200,7 +2207,9 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
         polys[e.id] = poly
         edges[e.id] = e
         turns += max(0, len(poly) - 2)
-        ink += sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:]))
+        ink += sum(
+            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:], strict=False)
+        )
 
     crossings = 0
     crossing_pairs: list[tuple[str, str]] = []
@@ -2210,8 +2219,8 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
             i, j = ids[a_i], ids[b_i]
             n = sum(
                 1
-                for s1 in zip(polys[i], polys[i][1:])
-                for s2 in zip(polys[j], polys[j][1:])
+                for s1 in zip(polys[i], polys[i][1:], strict=False)
+                for s2 in zip(polys[j], polys[j][1:], strict=False)
                 if segments_cross(s1, s2)
             )
             if n:
@@ -2231,7 +2240,7 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
     seen = set()
     for eid, poly in polys.items():
         e = edges[eid]
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             if leg_axis(a, b) != "V" or abs(b[1] - a[1]) < RAIL_MIN_SPAN:
                 continue
             lo, hi = sorted((a[1], b[1]))
@@ -2297,7 +2306,7 @@ def check_edge_approach(geo: DiagramGeometry) -> list[tuple[str, str]]:
             + [(x, y) for x, y in e.points]
             + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
         )
-        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:])]
+        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         if "D" in legs:
             out.append((e.id, "diagonal-leg"))
         want_exit = required_leg_axis(contact_faces(*e.exit))
@@ -2361,7 +2370,10 @@ def check_edge_crosses_container(geo: DiagramGeometry) -> list[tuple[str, str]]:
                 for oid, o in geo.containers.items()
             ):
                 continue
-            if any(segment_crosses_box(p, q, c, inset=GRID) for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, c, inset=GRID)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, cid))
     return sorted(set(out))
 
@@ -2473,7 +2485,7 @@ def check_edge_on_container_border(
             + [(x, y) for x, y in e.points]
             + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
         )
-        for (x0, y0), (x1, y1) in zip(poly, poly[1:]):
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
             vertical = abs(x0 - x1) < 1 and abs(y1 - y0) >= _BORDER_RIDE_MIN_LEN
             horizontal = abs(y0 - y1) < 1 and abs(x1 - x0) >= _BORDER_RIDE_MIN_LEN
             if not (vertical or horizontal):
@@ -3921,7 +3933,7 @@ def pin_is_legal(
         return False
     poly = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
     axes: list[str] = []
-    for (x0, y0), (x1, y1) in zip(poly, poly[1:]):
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
         if abs(x1 - x0) <= tol and abs(y1 - y0) <= tol:
             axes.append("")  # zero-length leg
         elif abs(y1 - y0) <= tol:
@@ -3937,9 +3949,7 @@ def pin_is_legal(
         return False
     if _departure_pierces_source(poly[0], poly[1], exit_frac, src):
         return False
-    if _approach_pierces_target(poly[-2], poly[-1], entry_frac, tgt):
-        return False
-    return True
+    return not _approach_pierces_target(poly[-2], poly[-1], entry_frac, tgt)
 
 
 #: The headings that mark a text cell as the diagram's Flow/Legend furniture.
@@ -4084,7 +4094,7 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
             t = geo.nodes[e.target]
             pts = pts + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
         segs: list[tuple[str, float, float, float]] = []
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
             if abs(y1 - y0) <= 1 and abs(x1 - x0) > 2 * grid:  # horizontal long run
                 segs.append(("h", round(y0), min(x0, x1), max(x0, x1)))
             elif abs(x1 - x0) <= 1 and abs(y1 - y0) > 2 * grid:  # vertical long run
@@ -4303,7 +4313,6 @@ def check_arrow_style(geo: DiagramGeometry, min_stroke: float = 1.0) -> list[tup
     for e in geo.edges:
         ea = (e.end_arrow or "").lower()
         # Open/none heads, or an explicitly unfilled head (endFill=0), are fine.
-        is_open = ea in ("open", "openthin", "none", "halfcircle") or e.end_fill == 0
         if not ea:
             out.append((e.id, "arrowhead-unspecified-defaults-filled"))
         elif ea in filled_heads and e.end_fill != 0:
@@ -4440,7 +4449,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | Non
     pts = [tuple(p) for p in poly]
     if len(pts) < 2:
         return None
-    seg_len = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:])]
+    seg_len = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False)]
     total = sum(seg_len)
     if total <= 0:
         return pts[0]
@@ -4448,7 +4457,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | Non
     t = min(1.0, max(0.0, t))
     target = t * total
     run = 0.0
-    for (a, b), ln in zip(zip(pts, pts[1:]), seg_len):
+    for (a, b), ln in zip(zip(pts, pts[1:], strict=False), seg_len, strict=False):
         if run + ln >= target or ln == 0:
             frac = 0.0 if ln == 0 else (target - run) / ln
             return (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
@@ -4771,7 +4780,7 @@ def _dist_to_foreign_edges(
         if oid == eid:
             continue
         poly = polys[oid]
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             d = _dist_point_segment(p, a, b)
             if d < best:
                 best, best_id = d, oid
@@ -4796,7 +4805,8 @@ def check_marker_on_edge(
                 continue
             poly = polys[oid]
             if any(
-                _dist_point_segment(p, a, b) < clearance - AXIS_EPS for a, b in zip(poly, poly[1:])
+                _dist_point_segment(p, a, b) < clearance - AXIS_EPS
+                for a, b in zip(poly, poly[1:], strict=False)
             ):
                 out.append((eid, oid))
     return sorted(set(out))
@@ -4822,7 +4832,7 @@ def near_source_label_pos(poly: Sequence[Point]) -> float | None:
     pts = [tuple(p) for p in poly]
     if len(pts) < 2:
         return None
-    total = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+    total = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False))
     if total <= 0 or total <= LONG_EDGE_MARKER_LEN:
         return None
     target = min(0.5 * total, LONG_EDGE_MARKER_OFFSET)
@@ -5186,7 +5196,7 @@ def check_port_bunching(geo: DiagramGeometry, min_sep: float = 0.15) -> list[tup
         if len(entries) < 2:
             continue
         fracs = sorted(f for _eid, _side, f in entries)
-        if any(b - a < min_sep - 1e-9 for a, b in zip(fracs, fracs[1:])):
+        if any(b - a < min_sep - 1e-9 for a, b in zip(fracs, fracs[1:], strict=False)):
             out.append((nid, face))
     return sorted(set(out))
 
@@ -5244,11 +5254,10 @@ def distribute_ports(
 
         ordered = sorted(entries, key=lambda en: (_other(en), en[0]))
         new_fracs = _even_fractions(len(ordered))
-        for (eid, side, along), nf in zip(ordered, new_fracs):
+        for (eid, side, along), nf in zip(ordered, new_fracs, strict=False):
             if abs(nf - along) <= 1e-9:
                 continue
-            e = by_id[eid]
-            frac = e.exit if side == "exit" else e.entry
+            by_id[eid]
             if face == "top":
                 new = (nf, 0.0)
             elif face == "bottom":
@@ -5276,7 +5285,7 @@ def _long_runs(
     if contacts is not None:
         pts = [contacts[0]] + pts + [contacts[1]]
     runs: list[tuple[str, float, float, float]] = []
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
         if abs(y1 - y0) <= AXIS_EPS and abs(x1 - x0) > 2 * grid:
             runs.append(("h", y0, min(x0, x1), max(x0, x1)))
         elif abs(x1 - x0) <= AXIS_EPS and abs(y1 - y0) > 2 * grid:
@@ -5573,7 +5582,9 @@ def check_detour_hook(
         poly = edge_polyline(geo, e)
         if len(poly) < 2:
             continue
-        routed = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:]))
+        routed = sum(
+            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:], strict=False)
+        )
         (sx, sy), (tx, ty) = poly[0], poly[-1]
         manhattan = abs(tx - sx) + abs(ty - sy)
         if manhattan <= 2 * geo.grid:
@@ -5718,7 +5729,10 @@ def check_edge_crosses_legend(geo: DiagramGeometry) -> list[tuple[str, str]]:
             continue
         for cid, b in furniture:
             halo = Box(cid, b.x - step, b.y - step, b.w + 2 * step, b.h + 2 * step)
-            if any(segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, halo, inset=0.0)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, cid))
     return sorted(set(out))
 
@@ -5743,7 +5757,9 @@ def check_edge_crosses_title(geo: DiagramGeometry) -> list[tuple[str, str]]:
         poly = edge_polyline(geo, e)
         if len(poly) < 2:
             continue
-        if any(segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:])):
+        if any(
+            segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:], strict=False)
+        ):
             out.append((e.id, "title"))
     return sorted(set(out))
 

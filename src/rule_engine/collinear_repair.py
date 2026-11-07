@@ -37,8 +37,8 @@ on that order, and nothing depends on unordered iteration.
 
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
-from typing import AbstractSet
 
 from rule_engine import caption_routing as _cr
 from rule_engine import crossing_repair as _xr

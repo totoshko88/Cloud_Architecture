@@ -794,7 +794,7 @@ def _access_spec(
         slot = slot_by_lane.get(lane, 0)
         slot_by_lane[lane] = slot + 1
         nodes.append(NodeSpec(id=node_id, role=access_role, lane=lane, region="", slot=slot))
-        count += 1
+        count += 1  # noqa: SIM113
 
     edges = _edges_from_relationships(relationships, {n.id for n in nodes})
     diagram_id = f"{provider}-{_slug(boundary_id)}-access"

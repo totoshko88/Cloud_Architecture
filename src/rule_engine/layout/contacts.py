@@ -20,7 +20,7 @@ from their leaf modules, so it never participates in an import cycle.
 from __future__ import annotations
 
 try:  # package-relative import when used as ``rule_engine.layout.contacts``
-    from ..diagram_layout import COL_STEP
+    from ..diagram_layout import COL_STEP  # noqa: F401
     from ..geometry import Box
     from .base import col_step
     from .model import Contact, EdgeSpec
@@ -425,7 +425,8 @@ def spread_entries(edges_on_face: list) -> list:
     n = len(edges_on_face)
     bands = [0.5, _LOWER_QUARTER] if n == 2 else [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
     return [
-        (eid, _with_entry_band(pt, face, band)) for (eid, pt), band in zip(edges_on_face, bands)
+        (eid, _with_entry_band(pt, face, band))
+        for (eid, pt), band in zip(edges_on_face, bands, strict=False)
     ]
 
 
@@ -467,12 +468,12 @@ def spread_contacts(edges_on_side: list) -> list:
     # The first edge (marker order) keeps the centre; the rest take the quarters.
     # n==2 → [0.5, 0.75]; n==3 → [0.5, 0.25, 0.75]. Every pair is ≥ 0.25 apart
     # (>= MERGE_THRESHOLD), and the first is always exactly centred.
-    if n == 2:
-        bands = [0.5, _LOWER_QUARTER]
-    else:  # n == 3
-        bands = [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
+    bands = [0.5, _LOWER_QUARTER] if n == 2 else [0.5, _UPPER_QUARTER, _LOWER_QUARTER]  # n == 3
 
-    return [(eid, _with_band(pt, side, band)) for (eid, pt), band in zip(edges_on_side, bands)]
+    return [
+        (eid, _with_band(pt, side, band))
+        for (eid, pt), band in zip(edges_on_side, bands, strict=False)
+    ]
 
 
 #: Bands a contact may take on one face, in the order a displaced duplicate

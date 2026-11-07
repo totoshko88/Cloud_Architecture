@@ -335,7 +335,7 @@ def _barycentre_order(spec: DiagramSpec, g: _Group, boxes: dict[str, Box]) -> li
 
     ranked = sorted(free, key=lambda i: (bary(i), ref[i].slot, ref[i].id))
     order = list(range(len(ref)))
-    for pos, i in zip(free, ranked):
+    for pos, i in zip(free, ranked, strict=False):
         order[pos] = i
     return order
 
@@ -362,7 +362,7 @@ def _orders_to_try(g: _Group) -> list[list[int]]:
     if len(free) <= EXHAUSTIVE_GROUP:
         for perm in itertools.permutations(free):
             order = list(range(n))
-            for pos, i in zip(free, perm):
+            for pos, i in zip(free, perm, strict=False):
                 order[pos] = i
             out.append(order)
     else:
@@ -393,7 +393,7 @@ def _shift_moves(spec: DiagramSpec, gaps: dict[str, int]) -> list[tuple[str, Dia
         return []
     kinds = {c.id: c.kind for c in spec.containers}
     out = []
-    lanes = sorted({n.lane for n in spec.nodes if n.region == ""}, key=lambda l: LANE_INDEX[l])
+    lanes = sorted({n.lane for n in spec.nodes if n.region == ""}, key=lambda ln: LANE_INDEX[ln])
     for lane in lanes:
         if gaps.get(lane, 0) >= MAX_GAPS_PER_LANE:
             continue
@@ -423,7 +423,7 @@ def _relane_moves(spec: DiagramSpec) -> list[tuple[str, DiagramSpec]]:
         return []
     kinds = {c.id: c.kind for c in spec.containers}
     occupied = sorted(
-        {n.lane for n in spec.nodes if n.lane not in EXTERNAL_LANES}, key=lambda l: LANE_INDEX[l]
+        {n.lane for n in spec.nodes if n.lane not in EXTERNAL_LANES}, key=lambda ln: LANE_INDEX[ln]
     )
     lane_of = {n.id: n.lane for n in spec.nodes}
     out = []
@@ -451,7 +451,7 @@ def _relane_moves(spec: DiagramSpec) -> list[tuple[str, DiagramSpec]]:
             continue  # already between its producers and its consumers
         # The nearest occupied lane after every producer and before every
         # consumer: a sink fed from a later lane moves just past its producer.
-        fits = [l for l in occupied if lo < LANE_INDEX[l] < hi and l != n.lane]
+        fits = [ln for ln in occupied if lo < LANE_INDEX[ln] < hi and ln != n.lane]
         if not fits:
             continue
         lane = fits[0]
@@ -618,7 +618,7 @@ def _refine(
                 if consider(cand) or consider(_reseed_others(cand, g)):
                     improved = True
                     g = _current_group(best, g)
-        for desc, cand in _relane_moves(best):
+        for _desc, cand in _relane_moves(best):
             if consider(cand, need_fewer_back=True):
                 improved = True
         for desc, cand in _shift_moves(best, gaps):
@@ -707,7 +707,12 @@ def measure_finished(placed: PlacedDiagram, finishing: bool = True) -> Finished:
     polys = [p for p in (edge_polyline(geo, e) for e in geo.edges) if len(p) >= 2]
     cross = 0
     for a, b in itertools.combinations(polys, 2):
-        cross += sum(1 for s1 in zip(a, a[1:]) for s2 in zip(b, b[1:]) if segments_cross(s1, s2))
+        cross += sum(
+            1
+            for s1 in zip(a, a[1:], strict=False)
+            for s2 in zip(b, b[1:], strict=False)
+            if segments_cross(s1, s2)
+        )
     return Finished(
         back,
         cross,

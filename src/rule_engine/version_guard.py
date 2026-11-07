@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 
@@ -362,13 +363,12 @@ def changelog_date_problems(changelog_text: str, today: date | None = None) -> l
 
     ``today`` defaults to the current local date and is injectable for tests.
     """
-    from datetime import date as _date
     from datetime import timedelta
 
-    today = today or _date.today()
+    today = today or date.today()
     limit = today + timedelta(days=FUTURE_TOLERANCE_DAYS)
     problems: list[str] = []
-    previous: tuple[str, _date] | None = None
+    previous: tuple[str, date] | None = None
     for match in _DATED_HEADING_RE.finditer(changelog_text):
         version, raw = normalize_version(match.group(1)), match.group(2)
         if raw is None:
@@ -377,7 +377,7 @@ def changelog_date_problems(changelog_text: str, today: date | None = None) -> l
         try:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
                 raise ValueError
-            released = _date.fromisoformat(raw)
+            released = date.fromisoformat(raw)
         except ValueError:
             problems.append(f"[{version}] date {raw!r} is not a real YYYY-MM-DD date")
             continue

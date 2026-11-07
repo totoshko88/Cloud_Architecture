@@ -49,9 +49,9 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import AbstractSet
 
 from rule_engine import caption_routing as _cr
 from rule_engine.caption_routing import CaptionPlan, Route
@@ -95,7 +95,12 @@ _FACE_NORMAL = {"right": (1, 0), "bottom": (0, 1), "left": (-1, 0), "top": (0, -
 
 
 def _pair_x(a: Sequence[Point], b: Sequence[Point]) -> int:
-    return sum(1 for s1 in zip(a, a[1:]) for s2 in zip(b, b[1:]) if segments_cross(s1, s2))
+    return sum(
+        1
+        for s1 in zip(a, a[1:], strict=False)
+        for s2 in zip(b, b[1:], strict=False)
+        if segments_cross(s1, s2)
+    )
 
 
 def crossing_pairs(geo: DiagramGeometry) -> list[tuple[str, str, int]]:
@@ -316,7 +321,7 @@ def _ranked_uncached(
         _hits, grown = adm
         sp = _cr._segs(poly)
         x = sum(_cr._cross_segs(sp, o) for o in others)
-        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:]))
+        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:], strict=False))
         grow = sum(b.w * b.h for b in grown.values())
         out.append(
             (
@@ -636,7 +641,7 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
     for _, idx in combos[:_ORACLE_BUDGET]:
         picks = [lists[k][i] for k, i in enumerate(idx)]
         grown = _cr._merge_growth(*(p[3] for p in picks))
-        combo = [(m.id, p[1]) for m, p in zip(members, picks) if p[0][-1] != -1]
+        combo = [(m.id, p[1]) for m, p in zip(members, picks, strict=False) if p[0][-1] != -1]
         best = _better(best, _try(geo, combo, grown, base))
         if best is not None:
             break
@@ -658,14 +663,14 @@ def _shape_key(c: _cr.Cand) -> tuple:
         sorted(
             {
                 round(p[1])
-                for p, q in zip(poly, poly[1:])
+                for p, q in zip(poly, poly[1:], strict=False)
                 if abs(p[1] - q[1]) < AXIS_EPS and abs(p[0] - q[0]) >= GRID
             }
         )
     )
     cols = [
         round(p[0])
-        for p, q in zip(poly, poly[1:])
+        for p, q in zip(poly, poly[1:], strict=False)
         if abs(p[0] - q[0]) < AXIS_EPS and abs(p[1] - q[1]) >= GRID
     ]
     face = "top" if "top" in contact_faces(*qf) else "left"

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import html
 import urllib.parse
 import zlib
@@ -205,10 +206,10 @@ def _parse_xml(data: str, *, path: str, page: str | None) -> _Node:
     parser.EntityDeclHandler = _reject_dtd  # type: ignore[assignment]
     parser.ExternalEntityRefHandler = _reject_dtd  # type: ignore[assignment]
     parser.UnparsedEntityDeclHandler = _reject_dtd  # type: ignore[assignment]
-    try:
+    with contextlib.suppress(
+        AttributeError, expat.ExpatError
+    ):  # pragma: no cover - platform dependent
         parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
-    except (AttributeError, expat.ExpatError):  # pragma: no cover - platform dependent
-        pass
 
     root_holder: list[_Node] = []
     stack: list[_Node] = []

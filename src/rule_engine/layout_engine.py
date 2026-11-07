@@ -48,7 +48,7 @@ from __future__ import annotations
 # ``rule_engine.layout_engine`` keeps resolving.
 import math  # noqa: F401
 from dataclasses import dataclass  # noqa: F401
-from typing import Dict, List, Optional, Tuple  # noqa: F401
+from typing import Dict, List, Optional, Tuple  # noqa: F401, UP035
 
 try:  # package-relative import when used as ``rule_engine.layout_engine``
     # Canonical layout constants (never redefined — sourced from diagram_layout).
@@ -71,7 +71,7 @@ try:  # package-relative import when used as ``rule_engine.layout_engine``
         segment_crosses_box,
     )
     from .geometry import (
-        leg_axis as _leg_axis,
+        leg_axis as _leg_axis,  # noqa: F401
     )
 
     # Placement base kernel — lane table, validation, constants, helpers.

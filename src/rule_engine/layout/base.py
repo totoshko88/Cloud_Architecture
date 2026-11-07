@@ -1046,7 +1046,7 @@ def _band_packing(spec: DiagramSpec) -> tuple[dict[int, int], dict[int, int]]:
     prev_has_box = False
     for band in sorted(lanes_by_band):
         lanes = lanes_by_band[band]
-        lo, hi = min(lanes), max(lanes)
+        lo, _hi = min(lanes), max(lanes)
         band_min_lane[band] = lo
         has_box = band_has_box.get(band, False)
         if not band_start:
@@ -1652,7 +1652,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
                 )
                 for m in by_region[ref]
             }
-            for region, members in by_region.items():
+            for _region, members in by_region.items():
                 for m in members:
                     key = (m.role, m.lane, m.slot, m.sub)
                     if key in ref_pos:
@@ -1685,7 +1685,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
         if banded_top is None:
             banded_top = base_y
         region_bottom = banded_bottom
-        for nid, yv in regional_y.items():
+        for _nid, yv in regional_y.items():
             region_bottom = max(region_bottom, yv + ICON_SIZE + LABEL_BAND)
         # The widest banded column drives the band's left→right width budget so
         # the band wraps at roughly the VPC width (it never runs narrower than a
@@ -2385,8 +2385,8 @@ def _equalize_peer_widths(boxes: dict[str, Box], spec: DiagramSpec, axis: str) -
     the larger one, keeping the two mirror-symmetric.
     """
     kind_of = {c.id: c.kind for c in spec.containers}
-    region_of = {c.id: c.region for c in spec.containers}
-    parent_of = {c.id: c.parent for c in spec.containers}
+    {c.id: c.region for c in spec.containers}
+    {c.id: c.parent for c in spec.containers}
     #: L6 (1.13.0): peers opted into till-content sizing — excluded from both
     #: the pair target and the widen step, so each keeps its own content width.
     fit_content = {c.id for c in spec.containers if getattr(c, "fit_content", False)}
@@ -2401,7 +2401,7 @@ def _equalize_peer_widths(boxes: dict[str, Box], spec: DiagramSpec, axis: str) -
         seen[key] = ordinal[c.id] + 1
 
     groups: dict[tuple[str, int], list] = {}
-    for cid, box in boxes.items():
+    for cid, _box in boxes.items():
         if kind_of.get(cid) == "account":
             continue
         groups.setdefault((kind_of[cid], ordinal[cid]), []).append(cid)

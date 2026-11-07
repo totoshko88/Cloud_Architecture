@@ -349,12 +349,10 @@ def _is_service_vertex(
         return False
     if _is_text_style(cell.style):
         return False
-    if cell.parent in vertex_ids and cell.parent not in boundary_ids:
-        # Nested inside a NON-boundary vertex (e.g. an OCI glyph sub-cell) -> not
-        # a service vertex. A node parented to a boundary container is still a
-        # service node (Wave C structural membership).
-        return False
-    return True
+    # Nested inside a NON-boundary vertex (e.g. an OCI glyph sub-cell) -> not
+    # a service vertex. A node parented to a boundary container is still a
+    # service node (Wave C structural membership).
+    return not (cell.parent in vertex_ids and cell.parent not in boundary_ids)
 
 
 def service_vertices(page: Page) -> list[Cell]:

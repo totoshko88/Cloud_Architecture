@@ -254,7 +254,7 @@ class CorridorAllocator:
         so a rejected variant consumes no lanes. ``O(state)``; the immutable grid
         / stride config is not captured because it never changes."""
         return AllocatorState(
-            spans={gid: span for gid, span in self._spans.items()},
+            spans=dict(self._spans.items()),
             free={gid: list(lines) for gid, lines in self._free.items()},
             taken={gid: set(lines) for gid, lines in self._taken.items()},
         )
@@ -272,6 +272,6 @@ class CorridorAllocator:
         adopting its objects) keeps the token reusable: the same token may be
         restored to any number of times, and later live mutation can never reach
         back through it."""
-        self._spans = {gid: span for gid, span in token.spans.items()}
+        self._spans = dict(token.spans.items())
         self._free = {gid: list(lines) for gid, lines in token.free.items()}
         self._taken = {gid: set(lines) for gid, lines in token.taken.items()}

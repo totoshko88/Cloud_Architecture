@@ -141,7 +141,7 @@ def write_manifest(paths: list[str], out: str | Path = DEFAULT_MANIFEST) -> None
 # AWS aws4 stencil id manifest
 # --------------------------------------------------------------------------- #
 
-import re as _re
+import re as _re  # noqa: E402
 
 AWS4_MANIFEST = resolve_bundled_dir("mappings") / "aws4-icons.json"
 

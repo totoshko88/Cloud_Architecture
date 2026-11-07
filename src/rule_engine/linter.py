@@ -35,7 +35,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Union
+from typing import Any
 
 # honest-gates 1.7.0 (task 10.3): the ``frontmatter`` and ``secret-safety`` rules
 # delegate to the shared single-source modules rather than to substring lists.
@@ -52,7 +52,7 @@ from rule_engine import secret_safety as _secret_safety
 # ---------------------------------------------------------------------------
 
 
-class Severity(str, Enum):
+class Severity(str, Enum):  # noqa: UP042
     """Lint finding severity scale (``diagram-lint.md`` — Severity Scale)."""
 
     CRITICAL = "CRITICAL"
@@ -158,7 +158,7 @@ class RuleHit:
 
 
 # A predicate returns a hit or hits, a bare bool, or an explicit Severity.
-_PredicateResult = Union[RuleHit, list[RuleHit], bool, Severity]
+_PredicateResult = RuleHit | list[RuleHit] | bool | Severity
 
 
 # Stable rule names, aligned with the authoritative ruleset table.
@@ -704,7 +704,7 @@ class Artifact:
 # Helpers
 # ---------------------------------------------------------------------------
 
-_ARTIFACT_FIELDS = {f for f in Artifact.__dataclass_fields__}
+_ARTIFACT_FIELDS = set(Artifact.__dataclass_fields__)
 
 
 def _coerce_artifact(artifact: Any) -> Artifact:
@@ -718,7 +718,7 @@ def _coerce_artifact(artifact: Any) -> Artifact:
             data["edges"] = [
                 e
                 if isinstance(e, Edge)
-                else Edge(**{k: v for k, v in e.items()})
+                else Edge(**dict(e.items()))
                 if isinstance(e, Mapping)
                 else e
                 for e in edges
