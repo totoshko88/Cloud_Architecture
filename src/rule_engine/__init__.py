@@ -5,4 +5,14 @@ Inventory Collector, Normalizer, Delta Engine, Linter, Rule Engine Contract)
 are implemented in later tasks.
 """
 
-__version__ = "0.0.0"
+from importlib import metadata as _metadata
+
+#: Version of the source tree. ``scripts/release.py bump`` rewrites it through
+#: ``rule_engine.version_pins``; it is only used when the package is not
+#: installed (``__version__`` below prefers the installed metadata).
+_SOURCE_VERSION = "1.14.0"
+
+try:
+    __version__ = _metadata.version("rule-engine")
+except _metadata.PackageNotFoundError:  # running from a bare source tree
+    __version__ = _SOURCE_VERSION
