@@ -61,21 +61,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import (
     Any,
-    Dict,
-    FrozenSet,
-    Iterator,
-    List,
-    Mapping,
-    Optional,
-    Set,
-    Tuple,
 )
 
 from rule_engine.constants import PROVIDERS, RESOURCE_TYPES, resolve_bundled_dir, seed_icons
@@ -111,8 +103,8 @@ _VALID_ROLES = frozenset(RESOURCE_TYPES)
 # directly, and honouring it avoids a needless re-lookup. This mirrors the
 # normalizer's ``native_type`` alias list (``rule_engine.normalizer``), extended
 # with ``resource_type`` for the already-normalized case.
-_TYPE_FIELD_ALIASES: Tuple[str, ...] = (
-    "resourcetype",   # already-normalized resource_type (or a native "resourceType")
+_TYPE_FIELD_ALIASES: tuple[str, ...] = (
+    "resourcetype",  # already-normalized resource_type (or a native "resourceType")
     "nativetype",
     "type",
     "kind",
@@ -153,7 +145,7 @@ class NotADomainFile(SnapshotReadError):
 #: and DynamoDB tables are deliberately absent: they resolve to no diagram role.
 #: A key ending in ``*`` is a prefix match (``wafv2_cloudfront``,
 #: ``wafv2_regional_euc1``, …).
-_RAW_COLLECTION_ROLES_SOURCE: Dict[str, Dict[str, str]] = {
+_RAW_COLLECTION_ROLES_SOURCE: dict[str, dict[str, str]] = {
     "aws": {
         "buckets": "object_store",
         "efs": "file_system",
@@ -187,13 +179,13 @@ _RAW_COLLECTION_ROLES_SOURCE: Dict[str, Dict[str, str]] = {
 
 #: The table actually used: every role checked against :data:`_VALID_ROLES` at
 #: import, so an entry naming a non-drawable role is dropped, never yielded.
-_RAW_COLLECTION_ROLES: Dict[str, Dict[str, str]] = {
+_RAW_COLLECTION_ROLES: dict[str, dict[str, str]] = {
     provider: {k: r for k, r in table.items() if r in _VALID_ROLES}
     for provider, table in _RAW_COLLECTION_ROLES_SOURCE.items()
 }
 
 
-def _raw_role_for(provider: Optional[str], key: str) -> Optional[str]:
+def _raw_role_for(provider: str | None, key: str) -> str | None:
     """Return the role a raw collection ``key`` maps to for ``provider``."""
     table = _RAW_COLLECTION_ROLES.get(provider or "")
     if not table:
@@ -207,7 +199,7 @@ def _raw_role_for(provider: Optional[str], key: str) -> Optional[str]:
     return None
 
 
-def _raw_item_list(value: Any, depth: int = 0) -> Optional[List[Any]]:
+def _raw_item_list(value: Any, depth: int = 0) -> list[Any] | None:
     """Find the item list of one raw CLI response.
 
     A list is the list. A mapping yields its first list-valued entry in sorted
@@ -230,8 +222,8 @@ def _raw_item_list(value: Any, depth: int = 0) -> Optional[List[Any]]:
 
 
 def _iter_raw_resources(
-    data: Mapping[str, Any], provider: Optional[str]
-) -> Optional[List[Mapping[str, Any]]]:
+    data: Mapping[str, Any], provider: str | None
+) -> list[Mapping[str, Any]] | None:
     """Adapt a raw-CLI-shaped domain file, or ``None`` when no key is known.
 
     Each yielded resource is a copy of the native item with ``resource_type``
@@ -240,7 +232,7 @@ def _iter_raw_resources(
     are flattened to their ``Instances``.
     """
     matched = False
-    out: List[Mapping[str, Any]] = []
+    out: list[Mapping[str, Any]] = []
     for key in sorted(k for k in data if isinstance(k, str)):
         role = _raw_role_for(provider, key)
         if role is None:
@@ -248,7 +240,7 @@ def _iter_raw_resources(
         matched = True
         items = _raw_item_list(data[key]) or []
         if flat(key) == "reservations":
-            instances: List[Any] = []
+            instances: list[Any] = []
             for res in items:
                 if isinstance(res, Mapping) and isinstance(res.get("Instances"), list):
                     instances.extend(res["Instances"])
@@ -275,7 +267,7 @@ def _flat_lookup(resource: Mapping[str, Any]) -> dict[str, Any]:
     return lookup
 
 
-def role_of(resource: Any, provider: str) -> Optional[str]:
+def role_of(resource: Any, provider: str) -> str | None:
     """Map one raw Snapshot resource to its diagram role, or ``None``.
 
     Resolves ``resource`` (a raw, redacted native provider metadata dict as
@@ -331,7 +323,7 @@ def role_of(resource: Any, provider: str) -> Optional[str]:
 
 
 def iter_domain_resources(
-    domain_file: Path, provider: Optional[str] = None
+    domain_file: Path, provider: str | None = None
 ) -> Iterator[Mapping[str, Any]]:
     """Yield each raw resource dict from one committed per-domain JSON file.
 
@@ -359,9 +351,7 @@ def iter_domain_resources(
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise SnapshotReadError(
-            f"snapshot file {domain_file} is not valid JSON: {exc}"
-        ) from exc
+        raise SnapshotReadError(f"snapshot file {domain_file} is not valid JSON: {exc}") from exc
     if isinstance(data, Mapping) and isinstance(data.get("resources"), list):
         for entry in data["resources"]:
             if isinstance(entry, Mapping):
@@ -379,7 +369,7 @@ def iter_domain_resources(
 
 def iter_snapshot_roles(
     snapshot_dir: Path, provider: str
-) -> Iterator[Tuple[Mapping[str, Any], str]]:
+) -> Iterator[tuple[Mapping[str, Any], str]]:
     """Yield ``(resource, role)`` for every role-resolvable resource in a Snapshot.
 
     Walks the committed per-domain JSON files at the root of ``snapshot_dir``
@@ -450,7 +440,7 @@ def iter_snapshot_roles(
 # ``build_cross_cloud_example.py``). Each id is verified present in the shipped
 # corpus and in ``mappings/aws4-icons.json``. ``efs_standard`` is the id the AWS
 # landscape uses for a file system; ``ec2`` for a compute instance.
-_AWS_PRESENTATION_RESICON: Dict[str, Tuple[str, ...]] = {
+_AWS_PRESENTATION_RESICON: dict[str, tuple[str, ...]] = {
     "cdn": ("cloudfront",),
     "dns": ("route_53",),
     "waf": ("waf",),
@@ -471,7 +461,7 @@ _AWS_PRESENTATION_RESICON: Dict[str, Tuple[str, ...]] = {
 # basenames are declared here, matching the Azure generator. (Azure DNS is drawn
 # as Traffic Manager — a deliberate generator choice distinct from the
 # icon-index's DNS-Zones ref — which is why it needs an explicit entry.)
-_AZURE_PRESENTATION_AZURE2: Dict[str, Tuple[str, ...]] = {
+_AZURE_PRESENTATION_AZURE2: dict[str, tuple[str, ...]] = {
     "lb": ("load_balancers",),
     "dns": ("traffic_manager_profiles", "dns_zones"),
     "cache": ("cache_redis",),
@@ -501,7 +491,7 @@ def _normalise_ref(ref: str) -> str:
 
 
 @lru_cache(maxsize=len(PROVIDERS) or None)
-def _reverse_role_index(provider: str) -> Mapping[str, FrozenSet[str]]:
+def _reverse_role_index(provider: str) -> Mapping[str, frozenset[str]]:
     """Build the ``signature -> {roles}`` reverse index for ``provider``.
 
     The signature is the normalised icon reference a drawn node carries
@@ -517,7 +507,7 @@ def _reverse_role_index(provider: str) -> Mapping[str, FrozenSet[str]]:
     For backward compatibility, the legacy ``mxgraph.aws4.*`` stencil IDs are
     also recognized via ``_AWS_PRESENTATION_RESICON`` and ``seed_icons()``.
     """
-    index: Dict[str, Set[str]] = {}
+    index: dict[str, set[str]] = {}
 
     def _add(signature: str, role: str) -> None:
         if signature:
@@ -579,7 +569,7 @@ def _reverse_role_index(provider: str) -> Mapping[str, FrozenSet[str]]:
 _IMAGE_TOKEN_RE = None  # lazily compiled in _mapping_style_signatures
 
 
-def _mapping_style_signatures(provider: str) -> Dict[str, str]:
+def _mapping_style_signatures(provider: str) -> dict[str, str]:
     """Return ``{role -> signature}`` from a provider's ``<provider>-icons.yaml``.
 
     Reads the committed per-provider mapping and extracts the reverse-index
@@ -593,7 +583,7 @@ def _mapping_style_signatures(provider: str) -> Dict[str, str]:
     """
     import re
 
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     # 1.10.12: the merged mapping tree (bundled + mappings/local/ overlays), the
     # same one the icon resolver draws from, so a local role reverse-maps too.
     from rule_engine import mapping_tree
@@ -670,9 +660,9 @@ class ReconcileReport:
     snapshot_dir: str
     diagram_path: str
     coverage_class: str
-    expected_roles: FrozenSet[str] = field(default_factory=frozenset)
-    drawn_roles: FrozenSet[str] = field(default_factory=frozenset)
-    omissions: List[Dict[str, str]] = field(default_factory=list)
+    expected_roles: frozenset[str] = field(default_factory=frozenset)
+    drawn_roles: frozenset[str] = field(default_factory=frozenset)
+    omissions: list[dict[str, str]] = field(default_factory=list)
     #: Every resource enumerated in the Snapshot's domain files, role or not
     #: (1.10.7, S2). With ``roleless`` it shows how much of the inventory this
     #: gate can actually see.
@@ -680,22 +670,22 @@ class ReconcileReport:
     #: Identifiers of enumerated resources that resolve to NO role. They are
     #: invisible to the coverage check (never an omission), so the report names
     #: them instead of passing silently; eligibility is unaffected.
-    roleless: List[str] = field(default_factory=list)
+    roleless: list[str] = field(default_factory=list)
     #: Basenames of parsable snapshot ``*.json`` files that are not service-
     #: domain files (1.13.0, G45): skipped, never an error, listed as a WARNING.
-    skipped_files: List[str] = field(default_factory=list)
+    skipped_files: list[str] = field(default_factory=list)
     #: 1.13.0 phase 3 (item 12a): roles the companion declared
     #: ``reconcile_exempt`` with a justification. Each ``{role, reason}``; the
     #: role's resources are removed from ``omissions`` and the exemption is
     #: recorded so the justification is visible in the output / JSON.
-    exempted: List[Dict[str, str]] = field(default_factory=list)
+    exempted: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def eligible(self) -> bool:
         """True when nothing is omitted for this coverage class."""
         return not self.omissions
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """A JSON-serialisable view of the report (sorted role lists)."""
         return {
             "provider": self.provider,
@@ -726,10 +716,20 @@ def _resource_identifier(resource: Mapping[str, Any]) -> str:
     # The first five are the pre-1.13.0 keys; the rest name raw AWS CLI items
     # adapted by the G45 raw-snapshot adapter (1.13.0).
     for key in (
-        "name", "id", "arn", "resourceid", "resourcename",
-        "functionname", "modelid", "dbinstanceidentifier",
-        "dbclusteridentifier", "instanceid", "filesystemid",
-        "loadbalancername", "cacheclusterid", "queueurl",
+        "name",
+        "id",
+        "arn",
+        "resourceid",
+        "resourcename",
+        "functionname",
+        "modelid",
+        "dbinstanceidentifier",
+        "dbclusteridentifier",
+        "instanceid",
+        "filesystemid",
+        "loadbalancername",
+        "cacheclusterid",
+        "queueurl",
     ):
         value = flat_map.get(key)
         if value is not None and str(value) != "":
@@ -737,7 +737,7 @@ def _resource_identifier(resource: Mapping[str, Any]) -> str:
     return "<unnamed resource>"
 
 
-def drawn_roles(page: Any, provider: str) -> FrozenSet[str]:
+def drawn_roles(page: Any, provider: str) -> frozenset[str]:
     """Return the union of possible roles the diagram ``page`` draws.
 
     Two kinds of drawn role are collected:
@@ -758,11 +758,11 @@ def drawn_roles(page: Any, provider: str) -> FrozenSet[str]:
 
     Pure and offline.
     """
-    from rule_engine.icon_refs import extract_refs
     from rule_engine.constants import is_boundary_container_style
+    from rule_engine.icon_refs import extract_refs
 
     reverse = _reverse_role_index(provider)
-    found: Set[str] = set()
+    found: set[str] = set()
     for cell_refs in extract_refs(page).values():
         for ref in cell_refs:
             signature = _drawn_signature(ref)
@@ -786,7 +786,7 @@ def drawn_roles(page: Any, provider: str) -> FrozenSet[str]:
     return frozenset(found)
 
 
-def _drawn_signature(ref: Any) -> Optional[str]:
+def _drawn_signature(ref: Any) -> str | None:
     """Return the normalised reverse-index signature for one drawn ``IconRef``.
 
     * ``resIcon`` / ``grIcon`` — an ``mxgraph.aws4.<id>`` id → ``<id>``.
@@ -815,7 +815,7 @@ def _drawn_signature(ref: Any) -> Optional[str]:
     return None
 
 
-def _parse_diagram(diagram_path: Path) -> Tuple[List[Any], str]:
+def _parse_diagram(diagram_path: Path) -> tuple[list[Any], str]:
     """Parse a ``.drawio`` into its pages and read its companion coverage class.
 
     Returns ``(pages, coverage_class)`` where ``coverage_class`` is ``landscape``
@@ -832,9 +832,7 @@ def _parse_diagram(diagram_path: Path) -> Tuple[List[Any], str]:
     try:
         pages = parse_drawio(data, path=str(diagram_path))
     except DrawioParseError as exc:
-        raise ReconcileError(
-            f"diagram {diagram_path} does not parse: {exc.cause}"
-        ) from exc
+        raise ReconcileError(f"diagram {diagram_path} does not parse: {exc.cause}") from exc
     return pages, _coverage_class_of(diagram_path)
 
 
@@ -850,7 +848,7 @@ def _coverage_class_of(diagram_path: Path) -> str:
 _SCOPED_SCOPES = frozenset({"network-slice", "dataflow"})
 
 
-def _coverage_meta_of(diagram_path: Path) -> Tuple[str, List[Dict[str, str]]]:
+def _coverage_meta_of(diagram_path: Path) -> tuple[str, list[dict[str, str]]]:
     """Return ``(coverage_class, reconcile_exempt)`` from the companion (1.13.0).
 
     * ``coverage_class`` — the explicit companion ``coverage_class:`` key, else a
@@ -865,7 +863,7 @@ def _coverage_meta_of(diagram_path: Path) -> Tuple[str, List[Dict[str, str]]]:
 
     fm, _failed = _load_companion_frontmatter(_companion_path(str(diagram_path)))
     cover = "flow"
-    exempt: List[Dict[str, str]] = []
+    exempt: list[dict[str, str]] = []
     if fm:
         cov = str(fm.get("coverage_class", "") or "").strip().lower()
         scope = str(fm.get("scope", "") or "").strip().lower()
@@ -880,10 +878,12 @@ def _coverage_meta_of(diagram_path: Path) -> Tuple[str, List[Dict[str, str]]]:
         if isinstance(raw, (list, tuple)):
             for entry in raw:
                 if isinstance(entry, Mapping):
-                    exempt.append({
-                        "role": str(entry.get("role", "")).strip(),
-                        "reason": str(entry.get("reason", "")).strip(),
-                    })
+                    exempt.append(
+                        {
+                            "role": str(entry.get("role", "")).strip(),
+                            "reason": str(entry.get("reason", "")).strip(),
+                        }
+                    )
     return cover, exempt
 
 
@@ -892,7 +892,7 @@ def reconcile(
     diagram_path: Any,
     provider: str,
     *,
-    coverage_class: Optional[str] = None,
+    coverage_class: str | None = None,
 ) -> ReconcileReport:
     """Reconcile a committed Snapshot against the diagram generated from it.
 
@@ -937,10 +937,10 @@ def reconcile(
     # counted and the role-less ones are collected (1.10.7, S2): a resource with
     # no role is still never an omission, yet the report must say the gate could
     # not see it rather than pass silently.
-    expected_by_role: Dict[str, List[str]] = {}
+    expected_by_role: dict[str, list[str]] = {}
     enumerated = 0
-    roleless: List[str] = []
-    skipped: List[str] = []
+    roleless: list[str] = []
+    skipped: list[str] = []
     try:
         for domain_file in sorted(snap.glob("*.json")):
             if is_failures_file(domain_file.name):
@@ -958,9 +958,7 @@ def reconcile(
                 if role is None:
                     roleless.append(_resource_identifier(resource))
                     continue
-                expected_by_role.setdefault(role, []).append(
-                    _resource_identifier(resource)
-                )
+                expected_by_role.setdefault(role, []).append(_resource_identifier(resource))
     except SnapshotReadError as exc:
         raise ReconcileError(str(exc)) from exc
 
@@ -982,14 +980,14 @@ def reconcile(
                 f"(got {entry!r}); an exemption must record its justification"
             )
     exempt_roles = {e["role"] for e in exempt_entries}
-    drawn: Set[str] = set()
+    drawn: set[str] = set()
     for page in pages:
         drawn |= drawn_roles(page, provider)
 
     expected_roles = frozenset(expected_by_role)
 
     # Compute omissions per coverage class.
-    omissions: List[Dict[str, str]] = []
+    omissions: list[dict[str, str]] = []
     if cover == "landscape":
         # Total coverage (Requirement 2.3): every role-bearing enumerated
         # resource must have a drawn node. A role in the Snapshot but not drawn
@@ -1015,7 +1013,7 @@ def reconcile(
 
     # 1.13.0 phase 3 (item 12a): remove companion-exempted roles from the
     # uncovered set and record the justified exemptions so they are visible.
-    recorded_exempt: List[Dict[str, str]] = []
+    recorded_exempt: list[dict[str, str]] = []
     if exempt_roles:
         applied = uncovered_roles & exempt_roles
         uncovered_roles = uncovered_roles - exempt_roles
@@ -1092,7 +1090,7 @@ def _print_report(report: ReconcileReport) -> None:
             print(f"    - role {ex['role']}: {ex['reason']}")
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """CLI entry point: ``rule-engine-reconcile``.
 
     Usage::
@@ -1117,18 +1115,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         description="Reconcile a committed inventory Snapshot against the diagram "
         "generated from it; block on a silently-omitted role-bearing resource.",
     )
-    ap.add_argument("--provider", required=True, choices=sorted(PROVIDERS),
-                    help="provider profile of the Snapshot and diagram")
-    ap.add_argument("--snapshot", required=True,
-                    help="path to the committed inventory-* Snapshot folder")
-    ap.add_argument("--diagram", required=True,
-                    help="path to the .drawio the Snapshot was drawn as")
-    ap.add_argument("--coverage-class", default=None,
-                    choices=("flow", "landscape"),
-                    help="override the coverage class (default: read the "
-                    "companion diagram_class, else flow)")
-    ap.add_argument("--json", action="store_true",
-                    help="emit the full ReconcileReport as JSON on stdout")
+    ap.add_argument(
+        "--provider",
+        required=True,
+        choices=sorted(PROVIDERS),
+        help="provider profile of the Snapshot and diagram",
+    )
+    ap.add_argument(
+        "--snapshot", required=True, help="path to the committed inventory-* Snapshot folder"
+    )
+    ap.add_argument(
+        "--diagram", required=True, help="path to the .drawio the Snapshot was drawn as"
+    )
+    ap.add_argument(
+        "--coverage-class",
+        default=None,
+        choices=("flow", "landscape"),
+        help="override the coverage class (default: read the companion diagram_class, else flow)",
+    )
+    ap.add_argument(
+        "--json", action="store_true", help="emit the full ReconcileReport as JSON on stdout"
+    )
     args = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
 
     try:

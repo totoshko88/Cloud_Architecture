@@ -39,19 +39,19 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rule_engine.diagram_layout import (  # noqa: E402
+    STANDARD_LEGEND_LINES,
     Boundary,
     Edge,
     Node,
     build_diagram,
     builtin_icon,
     image_icon,
-    STANDARD_LEGEND_LINES,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -66,7 +66,7 @@ TITLE = "multicloud agent-platform — acme-multicloud / multi-region | 2026-10-
 # Migration 1.10.2: AWS now uses official SVG file paths (like Azure/GCP),
 # not mxgraph.aws4 stencils. All providers now use the same image= approach.
 # ---------------------------------------------------------------------------
-from rule_engine.icon_resolver import resolve_icon, resolve_container  # noqa: E402
+from rule_engine.icon_resolver import resolve_container, resolve_icon  # noqa: E402
 
 # AWS - resolve via mappings/aws-icons.yaml (now official SVG file paths)
 _AWS_CDN = resolve_icon("cdn", "aws")["style_string"]
@@ -77,12 +77,8 @@ _AWS_LAMBDA = resolve_icon("serverless_fn", "aws")["style_string"]
 _AZ_OPENAI = "img/lib/azure2/ai_machine_learning/Azure_OpenAI.svg"
 _AZ_SERVICEBUS = "img/lib/azure2/general/Service_Bus.svg"
 # GCP official 2025 file-path SVGs (Core Product first, Category fallback).
-_GCP_VERTEX = (
-    "assets/vendor/gcp-core/Unique Icons/Vertex AI/SVG/VertexAI-512-color.svg"
-)
-_GCP_STORAGE = (
-    "assets/vendor/gcp-core/Unique Icons/Cloud Storage/SVG/Cloud_Storage-512-color.svg"
-)
+_GCP_VERTEX = "assets/vendor/gcp-core/Unique Icons/Vertex AI/SVG/VertexAI-512-color.svg"
+_GCP_STORAGE = "assets/vendor/gcp-core/Unique Icons/Cloud Storage/SVG/Cloud_Storage-512-color.svg"
 
 # Azure image shapes are declared in mappings/azure-icons.yaml as
 # ``image=img/lib/azure2/...`` (built into the draw.io app, verified against
@@ -134,39 +130,59 @@ NODE_SPECS = [
 #   edge-gateway(239,99)  auth-lambda(239,519)
 #   openai(719,359)       service-bus(719,519)
 #   vertex-ai(1199,359)   cloud-storage(1199,519)
-EDGES: List[Edge] = [
+EDGES: list[Edge] = [
     # 1: AWS — the edge gateway (at the edge, left of the account) validates the
     # caller via the auth lambda inside the VPC. A straight horizontal run at the
     # node row (y=519), crossing the Account + VPC LEFT borders to enter the
     # lambda (an external→internal edge legitimately crosses the boundary). The
     # run is below the top captions, so it does not slice them.
-    Edge("e1", "edge-gateway", "auth-lambda", "1",
-         exit=(1.0, 0.5), entry=(0.0, 0.5)),
+    Edge("e1", "edge-gateway", "auth-lambda", "1", exit=(1.0, 0.5), entry=(0.0, 0.5)),
     # 2: AWS -> Azure — the authenticated prompt crosses to Azure OpenAI. Exit
     # the lambda's right, rise in the gap corridor between the AWS Account
     # (right 338) and the Azure Subscription (left 620), enter OpenAI's left.
-    Edge("e2", "auth-lambda", "openai-service", "2",
-         exit=(1.0, 0.5), entry=(0.0, 0.5), points=[(490, 519), (490, 359)]),
+    Edge(
+        "e2",
+        "auth-lambda",
+        "openai-service",
+        "2",
+        exit=(1.0, 0.5),
+        entry=(0.0, 0.5),
+        points=[(490, 519), (490, 359)],
+    ),
     # 3: within Azure — OpenAI publishes a completion event (async, straight drop).
-    Edge("e3", "openai-service", "service-bus", "3", dashed=True,
-         exit=(0.5, 1.0), entry=(0.5, 0.0)),
+    Edge(
+        "e3", "openai-service", "service-bus", "3", dashed=True, exit=(0.5, 1.0), entry=(0.5, 0.0)
+    ),
     # 4: Azure -> GCP — the event streams to Vertex AI. Mirror of e2: rise in the
     # gap corridor between the Azure Subscription (right 818) and the GCP Project
     # (left 1100), enter Vertex AI's left.
-    Edge("e4", "service-bus", "vertex-ai", "4", dashed=True,
-         exit=(1.0, 0.5), entry=(0.0, 0.5), points=[(970, 519), (970, 359)]),
+    Edge(
+        "e4",
+        "service-bus",
+        "vertex-ai",
+        "4",
+        dashed=True,
+        exit=(1.0, 0.5),
+        entry=(0.0, 0.5),
+        points=[(970, 519), (970, 359)],
+    ),
     # 5: within GCP — Vertex AI persists model artifacts to Cloud Storage (drop).
-    Edge("e5", "vertex-ai", "cloud-storage", "5",
-         exit=(0.5, 1.0), entry=(0.5, 0.0)),
+    Edge("e5", "vertex-ai", "cloud-storage", "5", exit=(0.5, 1.0), entry=(0.5, 0.0)),
     # 6: GCP -> AWS — the return loop. Cloud Storage returns a signed artifact URL
     # to the AWS edge gateway (now at the edge, left of the account). A long
     # back-edge: exit the bottom, run in a dedicated low corridor (y=700, below
     # every container bottom at 648), up the far-left riser (x=20, left of the
     # edge gateway at 40), enter the gateway LEFT face (centre 40,519) — a
     # contract-legal left entry.
-    Edge("e6", "cloud-storage", "edge-gateway", "6",
-         exit=(0.5, 1.0), entry=(0.0, 0.5),
-         points=[(1199, 700), (20, 700), (20, 519)]),
+    Edge(
+        "e6",
+        "cloud-storage",
+        "edge-gateway",
+        "6",
+        exit=(0.5, 1.0),
+        entry=(0.0, 0.5),
+        points=[(1199, 700), (20, 700), (20, 519)],
+    ),
 ]
 
 FLOW_LINES = [
@@ -215,22 +231,52 @@ def build() -> str:
     boundaries = [
         # AWS stack: Account ⊃ VPC. Top padding reserves the caption strip (30)
         # plus one grid-step of clearance (30) = 60; other sides bare 30.
-        Boundary("boundary-aws-account", "AWS Account 111111111111",
-                 x=140, y=200, w=198, h=448, style=STYLE_AWS_ACCOUNT),
-        Boundary("boundary-aws-vpc", "AWS VPC vpc-edge",
-                 x=170, y=260, w=138, h=358, style=STYLE_AWS_VPC),
+        Boundary(
+            "boundary-aws-account",
+            "AWS Account 111111111111",
+            x=140,
+            y=200,
+            w=198,
+            h=448,
+            style=STYLE_AWS_ACCOUNT,
+        ),
+        Boundary(
+            "boundary-aws-vpc", "AWS VPC vpc-edge", x=170, y=260, w=138, h=358, style=STYLE_AWS_VPC
+        ),
         # Azure stack: Subscription ⊃ VNet.
-        Boundary("boundary-azure-sub", "Azure Subscription sub-acme",
-                 x=620, y=200, w=198, h=448, style=STYLE_AZ_SUB),
-        Boundary("boundary-azure-vnet", "Azure VNet vnet-core",
-                 x=650, y=260, w=138, h=358, style=STYLE_AZ_VNET),
+        Boundary(
+            "boundary-azure-sub",
+            "Azure Subscription sub-acme",
+            x=620,
+            y=200,
+            w=198,
+            h=448,
+            style=STYLE_AZ_SUB,
+        ),
+        Boundary(
+            "boundary-azure-vnet",
+            "Azure VNet vnet-core",
+            x=650,
+            y=260,
+            w=138,
+            h=358,
+            style=STYLE_AZ_VNET,
+        ),
         # GCP stack: Project ⊃ VPC.
-        Boundary("boundary-gcp-project", "GCP Project acme-data",
-                 x=1100, y=200, w=198, h=448, style=STYLE_GCP_PROJECT),
-        Boundary("boundary-gcp-vpc", "GCP VPC vpc-data",
-                 x=1130, y=260, w=138, h=358, style=STYLE_GCP_VPC),
+        Boundary(
+            "boundary-gcp-project",
+            "GCP Project acme-data",
+            x=1100,
+            y=200,
+            w=198,
+            h=448,
+            style=STYLE_GCP_PROJECT,
+        ),
+        Boundary(
+            "boundary-gcp-vpc", "GCP VPC vpc-data", x=1130, y=260, w=138, h=358, style=STYLE_GCP_VPC
+        ),
     ]
-    nodes: List[Node] = [
+    nodes: list[Node] = [
         Node(id=nid, label=label, x=x, y=y, render=_render(kind, s))
         for (nid, label, kind, s, x, y) in NODE_SPECS
     ]
@@ -279,25 +325,26 @@ def _first_diff_line(expected: str, actual: str) -> str:
 
 def _check_one(path: Path, regenerated: str, prog: str) -> bool:
     if not path.exists():
-        print(f"{prog}: STALE: regenerate {path} — committed file is missing",
-              file=sys.stderr)
+        print(f"{prog}: STALE: regenerate {path} — committed file is missing", file=sys.stderr)
         return False
     committed = path.read_text(encoding="utf-8")
     if committed == regenerated:
         return True
-    print(f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
-          file=sys.stderr)
+    print(
+        f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
+        file=sys.stderr,
+    )
     return False
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="build_cross_cloud_example")
     parser.add_argument("--stdout", action="store_true")
     parser.add_argument(
         "--check",
         action="store_true",
         help="compare regenerated output byte-for-byte with the committed file "
-             "without writing; exit non-zero if it is stale or missing",
+        "without writing; exit non-zero if it is stale or missing",
     )
     parser.add_argument("--out", default=str(OUT))
     args = parser.parse_args(argv)

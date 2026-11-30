@@ -29,22 +29,35 @@ Dependencies, all leaf or already-defined by import time (no cycle):
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Optional, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.routers``
-    from ..diagram_layout import ICON_SIZE, GRID, STAIR_STEP, COL_STEP, ROW_STEP, CONTAINER_PAD
-    from ..geometry import Box, LABEL_BAND, CONTAINER_LABEL_BAND, segment_crosses_box, RAIL_CLEARANCE, RAIL_MIN_SPAN
-    from .model import Contact, Point, EdgeSpec, DiagramSpec
-    from .contacts import _UPPER_QUARTER, _LOWER_QUARTER
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP, STAIR_STEP
+    from ..geometry import (
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        RAIL_CLEARANCE,
+        RAIL_MIN_SPAN,
+        Box,
+        segment_crosses_box,
+    )
+    from .base import REGION_GAP, SpecError, _snap, col_step, region_gap, row_step
+    from .contacts import _LOWER_QUARTER, _UPPER_QUARTER
     from .corridors import CorridorAllocator, CorridorExhaustedError
-    from .base import SpecError, _snap, REGION_GAP, col_step, row_step, region_gap
+    from .model import Contact, DiagramSpec, EdgeSpec, Point
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import ICON_SIZE, GRID, STAIR_STEP, COL_STEP, ROW_STEP, CONTAINER_PAD  # type: ignore[no-redef]
-    from geometry import Box, LABEL_BAND, CONTAINER_LABEL_BAND, segment_crosses_box, RAIL_CLEARANCE, RAIL_MIN_SPAN  # type: ignore[no-redef]
-    from layout.model import Contact, Point, EdgeSpec, DiagramSpec  # type: ignore[no-redef]
-    from layout.contacts import _UPPER_QUARTER, _LOWER_QUARTER  # type: ignore[no-redef]
+    from diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, STAIR_STEP  # type: ignore[no-redef]
+    from geometry import (  # type: ignore[no-redef]
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        RAIL_CLEARANCE,
+        RAIL_MIN_SPAN,
+        Box,
+        segment_crosses_box,
+    )
+    from layout.base import REGION_GAP, SpecError, _snap, col_step, region_gap, row_step  # type: ignore[no-redef]
+    from layout.contacts import _LOWER_QUARTER, _UPPER_QUARTER  # type: ignore[no-redef]
     from layout.corridors import CorridorAllocator, CorridorExhaustedError  # type: ignore[no-redef]
-    from layout.base import SpecError, _snap, REGION_GAP, col_step, row_step, region_gap  # type: ignore[no-redef]
+    from layout.model import Contact, DiagramSpec, EdgeSpec, Point  # type: ignore[no-redef]
 
 
 EDGE_KINDS = ("straight", "spine", "fan-out-row", "cross-region", "back-edge")
@@ -99,7 +112,7 @@ def _same_row(a: Box, b: Box) -> bool:
     return a.y == b.y
 
 
-def classify_edge(edge: EdgeSpec, placed: Dict[str, Box]) -> str:
+def classify_edge(edge: EdgeSpec, placed: dict[str, Box]) -> str:
     """Classify ``edge`` into one of the five :data:`EDGE_KINDS` (Req 7.1).
 
     Classification is pure geometry from the source/target boxes, applied in a
@@ -154,11 +167,17 @@ def classify_edge(edge: EdgeSpec, placed: Dict[str, Box]) -> str:
     #     the target is two columns away sent it up into a lane and back down for
     #     nothing (GCP ``api-gateway → pubsub-events``: three corners around empty
     #     canvas). A run with an icon in the way stays a fan-out (or cross-region).
-    if _same_row(src, tgt) and dx > 0 and not any(
-        nid not in (edge.source, edge.target)
-        and b.x < tgt.x and b.right > src.right
-        and b.y < src.bottom and b.bottom > src.y
-        for nid, b in placed.items()
+    if (
+        _same_row(src, tgt)
+        and dx > 0
+        and not any(
+            nid not in (edge.source, edge.target)
+            and b.x < tgt.x
+            and b.right > src.right
+            and b.y < src.bottom
+            and b.bottom > src.y
+            for nid, b in placed.items()
+        )
     ):
         return "straight"
 
@@ -230,9 +249,7 @@ def _grid_contact(box: Box, contact: Contact) -> Contact:
     return (nfx, nfy)
 
 
-def _obstacles_between(
-    p: Point, q: Point, obstacles: List[Box]
-) -> List[Box]:
+def _obstacles_between(p: Point, q: Point, obstacles: list[Box]) -> list[Box]:
     """Return the obstacle boxes a straight ``p``→``q`` run would cross.
 
     Uses the **same** segment-sampling predicate the ``check_edge_routing``
@@ -241,7 +258,7 @@ def _obstacles_between(
     return [b for b in obstacles if segment_crosses_box(p, q, b)]
 
 
-def _relevant_obstacles(edge: EdgeSpec, obstacles: List[Box]) -> List[Box]:
+def _relevant_obstacles(edge: EdgeSpec, obstacles: list[Box]) -> list[Box]:
     """Drop the edge's own endpoints from the obstacle set."""
     return [b for b in obstacles if b.id not in (edge.source, edge.target)]
 
@@ -250,9 +267,9 @@ def route_straight(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-) -> List[Point]:
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+) -> list[Point]:
     """Route a ``straight`` edge as a single centred segment (Req 7.2).
 
     A straight edge connects a directly-opposite adjacent target, so no
@@ -264,9 +281,7 @@ def route_straight(
     return []
 
 
-def _stair_first_waypoint(
-    src: Box, exit_pt: Contact, toward_down: bool
-) -> Point:
+def _stair_first_waypoint(src: Box, exit_pt: Contact, toward_down: bool) -> Point:
     """Return the first stair waypoint: a PURELY HORIZONTAL step off the exit.
 
     The stair rule (diagram-standards): step one grid corridor off the glyph
@@ -286,7 +301,7 @@ def _stair_first_waypoint(
     return (_snap(ex + GRID), _snap(ey))
 
 
-def _gap_column_x(allocator: "CorridorAllocator", src: Box, edge_id: str) -> float:
+def _gap_column_x(allocator: CorridorAllocator, src: Box, edge_id: str) -> float:
     """Allocate a distinct vertical-corridor x in the gap right of ``src``.
 
     Every vertical leg (a spine drop, or a fan-out / cross-region step-out) that
@@ -301,9 +316,7 @@ def _gap_column_x(allocator: "CorridorAllocator", src: Box, edge_id: str) -> flo
     return _snap(_allocate_or_first(allocator, f"vcol:{gap_left}", gap_low, gap_high))
 
 
-def _straddling_container(
-    src: Box, tgt: Box, containers: Optional[Dict[str, Box]]
-) -> Optional[Box]:
+def _straddling_container(src: Box, tgt: Box, containers: dict[str, Box] | None) -> Box | None:
     """Return the container ``src`` is inside but ``tgt`` is NOT (or vice-versa).
 
     That is the box a src↔tgt edge must skirt: an edge between an in-VPC node and
@@ -313,13 +326,15 @@ def _straddling_container(
     edge)."""
     if not containers:
         return None
+
     def _inside(b: Box, c: Box) -> bool:
         return c.x <= b.x and b.right <= c.right and c.y <= b.y and b.bottom <= c.bottom
+
     # A container that CONTAINS an endpoint is one the edge legitimately enters
     # or leaves (crossing its border on that node's side is correct). The box the
     # edge must SKIRT is one that contains NEITHER endpoint yet lies between them
     # on the axis separating them — an obstacle, not a home.
-    best: Optional[Box] = None
+    best: Box | None = None
     for c in containers.values():
         if _inside(src, c) or _inside(tgt, c):
             continue
@@ -333,9 +348,7 @@ def _straddling_container(
     return best
 
 
-def _inter_container_gap_x(
-    src: Box, tgt: Box, containers: Optional[Dict[str, Box]]
-) -> Optional[float]:
+def _inter_container_gap_x(src: Box, tgt: Box, containers: dict[str, Box] | None) -> float | None:
     """Return a vertical-corridor x in the gap OUTSIDE the container an edge
     straddles, on the side facing the target — so the run turns beside the box
     rather than through it. ``None`` when the edge straddles no container."""
@@ -349,11 +362,11 @@ def _inter_container_gap_x(
     return _snap(box.x - (col_step() - ICON_SIZE) // 2)
 
 
-def _enclosing_container(box: Box, containers: Optional[Dict[str, Box]]) -> Optional[Box]:
+def _enclosing_container(box: Box, containers: dict[str, Box] | None) -> Box | None:
     """Return the SMALLEST container that fully encloses ``box`` (or ``None``)."""
     if not containers:
         return None
-    best: Optional[Box] = None
+    best: Box | None = None
     for c in containers.values():
         if c.x <= box.x and c.y <= box.y and box.right <= c.right and box.bottom <= c.bottom:
             if best is None or (c.right - c.x) < (best.right - best.x):
@@ -362,8 +375,8 @@ def _enclosing_container(box: Box, containers: Optional[Dict[str, Box]]) -> Opti
 
 
 def _outermost_container(
-    box: Box, containers: Optional[Dict[str, Box]], exclude: Optional[Box] = None
-) -> Optional[Box]:
+    box: Box, containers: dict[str, Box] | None, exclude: Box | None = None
+) -> Box | None:
     """Return the WIDEST container enclosing ``box`` but NOT ``exclude`` (or ``None``).
 
     For a cross-region hop this resolves to the source's own region container
@@ -373,12 +386,12 @@ def _outermost_container(
     before the hop turns toward its lane (marker 11)."""
     if not containers:
         return None
-    best: Optional[Box] = None
+    best: Box | None = None
     for c in containers.values():
         if not (c.x <= box.x and c.y <= box.y and box.right <= c.right and box.bottom <= c.bottom):
             continue
         if exclude is not None and (c.x <= exclude.x and exclude.right <= c.right):
-            continue   # also encloses the excluded box → the shared account, skip
+            continue  # also encloses the excluded box → the shared account, skip
         if best is None or (c.right - c.x) > (best.right - best.x):
             best = c
     return best
@@ -387,10 +400,10 @@ def _outermost_container(
 def _free_left_corridor_x(
     src: Box,
     tgt: Box,
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]],
+    obstacles: list[Box],
+    containers: dict[str, Box] | None,
     edge_id: str,
-) -> Optional[float]:
+) -> float | None:
     """Return a LEFT-side corridor x for a vertical tier-skip, or ``None``.
 
     Generalises the reviewer's hand-route (edge 4): when a source fans down to a
@@ -471,8 +484,8 @@ def _free_left_corridor_x(
 
 def _fanout_above_row(
     src: Box,
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]],
+    obstacles: list[Box],
+    containers: dict[str, Box] | None,
 ) -> bool:
     """True when a ``fan-out-row`` hop from ``src`` belongs in the ABOVE-row lane.
 
@@ -505,12 +518,12 @@ def _fanout_above_row(
         return False
     lane_low = container.y + CONTAINER_LABEL_BAND
     if src.y - lane_low < 2 * GRID:
-        return False        # caption strip leaves no room for a lane with padding
+        return False  # caption strip leaves no room for a lane with padding
     for b in obstacles:
         if b.id == src.id:
             continue
         if b.y < src.y and _box_contains(container, b):
-            return False    # a higher row in this container → the band is not free
+            return False  # a higher row in this container → the band is not free
     return True
 
 
@@ -518,10 +531,10 @@ def route_spine(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]] = None,
-) -> List[Point]:
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    containers: dict[str, Box] | None = None,
+) -> list[Point]:
     """Route a ``spine`` tier hop through a side corridor beside the column (Req 7.3).
 
     Shape: exit the source's right, step one ``GRID`` into the inter-column gap
@@ -563,10 +576,10 @@ def route_spine(
     if exit_pt[1] >= 1.0 and entry_pt[1] <= 0.0 and abs(src.x - tgt.x) >= 1e-9:
         exit_src = _contact_point(src, exit_pt)
         entry_top = _contact_point(tgt, entry_pt)
-        step_y = _snap(entry_top[1] - GRID)   # one grid above the target top
+        step_y = _snap(entry_top[1] - GRID)  # one grid above the target top
         waypoints = [
-            (_snap(exit_src[0]), step_y),     # drop in the source's bottom column
-            (_snap(entry_top[0]), step_y),    # step across above the target
+            (_snap(exit_src[0]), step_y),  # drop in the source's bottom column
+            (_snap(entry_top[0]), step_y),  # step across above the target
         ]
         waypoints = _dedupe_axis_collapse(waypoints, waypoints[0])
         route = [exit_src] + waypoints + [entry_top]
@@ -587,8 +600,10 @@ def route_spine(
     exit_abs = _contact_point(src, exit_pt)
     entry_abs = _contact_point(tgt, entry_pt)
     if (
-        exit_pt[0] is not None and exit_pt[0] >= 1.0
-        and entry_pt[0] is not None and entry_pt[0] <= 0.0
+        exit_pt[0] is not None
+        and exit_pt[0] >= 1.0
+        and entry_pt[0] is not None
+        and entry_pt[0] <= 0.0
         and tgt.x > src.x
         and abs(exit_abs[1] - entry_abs[1]) < 1e-9
         and not _obstacles_between(exit_abs, entry_abs, others)
@@ -610,9 +625,12 @@ def route_spine(
         turn_y = _snap(entry_left[1])
         waypoints = [
             (_snap(exit_src[0]), _snap(src.bottom + GRID)),  # step down off the glyph
-            (left_x, _snap(src.bottom + GRID)),              # into the left corridor
-            (left_x, turn_y),                                # drop to the target row
-            (_snap(entry_left[0] - STAIR_STEP), turn_y),     # standardized approach: step in one stair (30px)
+            (left_x, _snap(src.bottom + GRID)),  # into the left corridor
+            (left_x, turn_y),  # drop to the target row
+            (
+                _snap(entry_left[0] - STAIR_STEP),
+                turn_y,
+            ),  # standardized approach: step in one stair (30px)
         ]
         waypoints = _dedupe_axis_collapse(waypoints, waypoints[0])
         route = [exit_src] + waypoints + [entry_left]
@@ -630,17 +648,23 @@ def route_spine(
     # (edge-crosses-container). Scoped so an ordinary in-box spine is untouched.
     straddle_x = _inter_container_gap_x(src, tgt, containers)
     _tgt_box = _enclosing_container(tgt, containers)
-    if (straddle_x is not None and exit_pt[1] is not None and exit_pt[1] < 1.0
-            and not (_tgt_box is not None and _box_contains(_tgt_box, src))):
+    if (
+        straddle_x is not None
+        and exit_pt[1] is not None
+        and exit_pt[1] < 1.0
+        and not (_tgt_box is not None and _box_contains(_tgt_box, src))
+    ):
         ey = _snap(entry[1])
         top_entry = entry_pt[1] is not None and entry_pt[1] <= 0.0
         approach = _snap(entry[0]) if top_entry else _snap(tgt.x - (col_step() - ICON_SIZE) // 2)
         waypoints = _dedupe_axis_collapse(
-            [(straddle_x, _snap(first[1])), (straddle_x, ey), (approach, ey)], first)
-        route = [_contact_point(src, exit_pt), (_snap(first[0]), _snap(first[1]))] + waypoints + [entry]
+            [(straddle_x, _snap(first[1])), (straddle_x, ey), (approach, ey)], first
+        )
+        route = (
+            [_contact_point(src, exit_pt), (_snap(first[0]), _snap(first[1]))] + waypoints + [entry]
+        )
         route = _detour_clockwise_if_blocked(route, others)
         return _interior_waypoints(route)
-
 
     # Side corridor x: an allocated grid line in the gap right of the source,
     # shared with every other vertical leg in that gap (see _gap_column_x).
@@ -653,8 +677,13 @@ def route_spine(
     # (byte-inert); if nothing in the gap does better the lane stays put.
     _drop_lo, _drop_hi = _snap(first[1]), _snap(entry[1])
     corridor_x = _nudge_clear_of_icons(
-        corridor_x, _drop_lo, _drop_hi, others, (src.id, tgt.id),
-        src.right + GRID, src.x + col_step() - GRID,
+        corridor_x,
+        _drop_lo,
+        _drop_hi,
+        others,
+        (src.id, tgt.id),
+        src.right + GRID,
+        src.x + col_step() - GRID,
     )
     # The stair's first waypoint moves onto the same allocated corridor x, so the
     # vertical leg and its step-out are one line (no doubled stub).
@@ -674,14 +703,12 @@ def route_spine(
         # the same line ended up sharing the corridor with this step-across
         # (``l9``x``l10``). Allocating it makes the lane distinct by construction.
         band_lo, band_hi = _hcorridor_band(edge, tgt, tgt, False, containers)
-        step_y = _snap(_allocate_or_first(
-            allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi
-        ))
+        step_y = _snap(_allocate_or_first(allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi))
         waypoints = [
             first,
-            (corridor_x, step_y),               # drop in the side corridor
-            (_snap(entry[0]), step_y),          # step across above the target
-            (_snap(entry[0]), _snap(entry[1])), # descend into the top face
+            (corridor_x, step_y),  # drop in the side corridor
+            (_snap(entry[0]), step_y),  # step across above the target
+            (_snap(entry[0]), _snap(entry[1])),  # descend into the top face
         ]
     else:
         turn_y = _snap(entry[1])
@@ -697,12 +724,12 @@ def route_fan_out_row(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]] = None,
-    lane_above: Optional[bool] = None,
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    containers: dict[str, Box] | None = None,
+    lane_above: bool | None = None,
     lift_over: bool = False,
-) -> List[Point]:
+) -> list[Point]:
     """Route a ``fan-out-row`` edge in its own off-row lane (Req 7.4).
 
     Shape (right exit, the default): exit the source right (the stair moves both
@@ -771,10 +798,10 @@ def route_fan_out_row(
         step_x = _gap_column_x(allocator, src, edge.id)
         turn_x = _snap(tgt.x - (col_step() - ICON_SIZE) // 2)
         waypoints = [
-            (step_x, _snap(exit_abs[1])),   # step out to the gap column
-            (step_x, lane_y),               # climb to the clear lane
-            (turn_x, lane_y),               # run across above the whole fan
-            (turn_x, _snap(entry[1])),      # drop into the target's left face
+            (step_x, _snap(exit_abs[1])),  # step out to the gap column
+            (step_x, lane_y),  # climb to the clear lane
+            (turn_x, lane_y),  # run across above the whole fan
+            (turn_x, _snap(entry[1])),  # drop into the target's left face
         ]
         waypoints = _dedupe_axis_collapse(waypoints, waypoints[0])
         route = [exit_abs] + waypoints + [entry]
@@ -794,9 +821,11 @@ def route_fan_out_row(
     # whose contact is on a different row, or an icon in the way) falls through to
     # the off-row lane route below. Mirrors the `route_spine` shortcut.
     if (
-        not (exit_pt[1] is not None and exit_pt[1] >= 1.0)   # not a bottom-face spill
-        and exit_pt[0] is not None and exit_pt[0] >= 1.0
-        and entry_pt[0] is not None and entry_pt[0] <= 0.0
+        not (exit_pt[1] is not None and exit_pt[1] >= 1.0)  # not a bottom-face spill
+        and exit_pt[0] is not None
+        and exit_pt[0] >= 1.0
+        and entry_pt[0] is not None
+        and entry_pt[0] <= 0.0
         and tgt.x > src.x
         and abs(exit_abs[1] - entry[1]) < 1e-9
         and not _obstacles_between(exit_abs, entry, others)
@@ -821,7 +850,6 @@ def route_fan_out_row(
     row_low, row_high = _hcorridor_band(edge, src, tgt, not above, containers)
     side = "above" if above else "below"
     lane_y = _snap(_allocate_or_first(allocator, f"hcorr-{side}:{int(src.y)}", row_low, row_high))
-
 
     # Turn back toward the row in the gap just LEFT of the target (target_x -
     # ~half a gap): UP from a below-row lane, DOWN from an above-row one.
@@ -855,9 +883,9 @@ def route_fan_out_row(
         # siblings the valve spilled it away from.
         drop_x = _snap(exit_abs[0])
         waypoints = [
-            (drop_x, lane_y),               # straight drop into the below-row lane
-            (turn_x, lane_y),               # run across below the row
-            (turn_x, _snap(entry[1])),      # turn up into the target's left face
+            (drop_x, lane_y),  # straight drop into the below-row lane
+            (turn_x, lane_y),  # run across below the row
+            (turn_x, _snap(entry[1])),  # turn up into the target's left face
         ]
         waypoints = _dedupe_axis_collapse(waypoints, waypoints[0])
         route = [exit_abs] + waypoints + [entry]
@@ -884,8 +912,8 @@ def route_fan_out_row(
         drop_x = _snap(entry[0])
         waypoints = [
             first,
-            (first[0], lane_y),     # drop into the lane
-            (drop_x, lane_y),       # run across to the target's top-centre column
+            (first[0], lane_y),  # drop into the lane
+            (drop_x, lane_y),  # run across to the target's top-centre column
             (drop_x, _snap(entry[1])),  # straight drop into the top face
         ]
     else:
@@ -938,8 +966,8 @@ def _hcorridor_below(src: Box, tgt: Box) -> bool:
 def _exit_band_rank(
     edge: EdgeSpec,
     kind: str,
-    placed: Dict[str, Box],
-    lane_above: Dict[str, bool],
+    placed: dict[str, Box],
+    lane_above: dict[str, bool],
 ) -> int:
     """Rank an edge along its exit face: negative = upper, 0 = centre, positive = lower.
 
@@ -969,13 +997,13 @@ def _exit_band_rank(
         above = tgt.y < src.y
     else:
         return 0
-    back = tgt.x <= src.x          # the run heads LEFT after its turn
+    back = tgt.x <= src.x  # the run heads LEFT after its turn
     if above:
         return -2 if back else -1
     return 2 if back else 1
 
 
-def exit_direction_key(edge: EdgeSpec, placed: Dict[str, Box], side: str) -> float:
+def exit_direction_key(edge: EdgeSpec, placed: dict[str, Box], side: str) -> float:
     """Order same-side exits by the TARGET's direction, not the marker (SYS-B, G36).
 
     The owner's rule R3 — "exit nearer the target" — means that when several edges
@@ -1000,11 +1028,11 @@ def exit_direction_key(edge: EdgeSpec, placed: Dict[str, Box], side: str) -> flo
 
 def decide_lane_sides(
     spec: DiagramSpec,
-    placed: Dict[str, Box],
-    containers: Optional[Dict[str, Box]],
-    exits: Dict[str, Contact],
-    entries: Dict[str, Contact],
-) -> Dict[str, bool]:
+    placed: dict[str, Box],
+    containers: dict[str, Box] | None,
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+) -> dict[str, bool]:
     """Decide, per long-haul edge, whether its horizontal corridor runs ABOVE its row.
 
     A fan-out, a cross-region hop and a back-edge all run one long horizontal leg
@@ -1048,7 +1076,7 @@ def decide_lane_sides(
     # Approach columns: the x of every TOP-face entry, grouped by the target's row.
     # A fan-out lane above that row would cut any approach whose column falls
     # inside the run.
-    approach_cols: Dict[float, List[float]] = {}
+    approach_cols: dict[float, list[float]] = {}
     for edge in spec.edges:
         fx, fy = entries[edge.id]
         if fy is not None and fy <= 0.0:
@@ -1057,17 +1085,17 @@ def decide_lane_sides(
                 tgt.x + (fx if fx is not None else 0.5) * tgt.w
             )
 
-    sides: Dict[str, bool] = {}
+    sides: dict[str, bool] = {}
 
     # --- fan-out-row -------------------------------------------------------
-    above_capable: Dict[str, List[str]] = {}
+    above_capable: dict[str, list[str]] = {}
     for edge in spec.edges:
         if classify_edge(edge, placed) != "fan-out-row":
             continue
         sides[edge.id] = False
         ey = exits[edge.id][1]
         if ey is not None and ey >= 1.0:
-            continue        # a bottom-face spill leaves downward → below lane
+            continue  # a bottom-face spill leaves downward → below lane
         src, tgt = placed[edge.source], placed[edge.target]
         if not _fanout_above_row(src, obstacles, containers):
             continue
@@ -1081,7 +1109,7 @@ def decide_lane_sides(
             continue
         run_lo, run_hi = src.right, tgt.x - (col_step() - ICON_SIZE) // 2
         if any(run_lo < col < run_hi for col in approach_cols.get(src.y, ())):
-            continue        # an inbound approach must cross this band
+            continue  # an inbound approach must cross this band
         above_capable.setdefault(edge.source, []).append(edge.id)
     # 1.10.3: a fan-out to a target exactly ONE row up runs in the band ABOVE
     # its row — that band is the gap between the two rows, so the run turns up
@@ -1119,27 +1147,24 @@ def decide_lane_sides(
     # preferring its natural side. This is what puts the two replication hops on
     # opposite sides of the app row — the near one below with the fan-out that
     # overlaps it, the far one above where nothing does.
-    claimed: Dict[Tuple[float, bool], List[Tuple[float, float]]] = {}
+    claimed: dict[tuple[float, bool], list[tuple[float, float]]] = {}
 
-    def _span(src: Box, tgt: Box) -> Tuple[float, float]:
+    def _span(src: Box, tgt: Box) -> tuple[float, float]:
         """The horizontal extent a long run covers, conservatively."""
         return (min(src.x, tgt.x), max(src.right, tgt.right))
 
-    def _overlaps(a: Tuple[float, float], b: Tuple[float, float]) -> bool:
+    def _overlaps(a: tuple[float, float], b: tuple[float, float]) -> bool:
         return a[0] < b[1] and b[0] < a[1]
 
     for eid, above in sorted(sides.items()):
         edge = spec.edges[order_index[eid]]
         src, tgt = placed[edge.source], placed[edge.target]
         run_lo, run_hi = src.right, tgt.x - (col_step() - ICON_SIZE) // 2
-        claimed.setdefault((src.y, above), []).append(
-            (min(run_lo, run_hi), max(run_lo, run_hi))
-        )
+        claimed.setdefault((src.y, above), []).append((min(run_lo, run_hi), max(run_lo, run_hi)))
 
-    _below_left_entry_spans: List[Tuple[float, float]] = []
+    _below_left_entry_spans: list[tuple[float, float]] = []
     for edge in sorted(
-        (e for e in spec.edges
-         if classify_edge(e, placed) in ("cross-region", "back-edge")),
+        (e for e in spec.edges if classify_edge(e, placed) in ("cross-region", "back-edge")),
         key=lambda e: _mk(e.id),
     ):
         src, tgt = placed[edge.source], placed[edge.target]
@@ -1160,9 +1185,9 @@ def decide_lane_sides(
         same_tier = abs(src.y - tgt.y) < 1e-6
         prefers_below = left_entry and same_tier
         if prefers_below:
-            natural = False   # roomier below gap is the natural side for a replication run
+            natural = False  # roomier below gap is the natural side for a replication run
 
-        def _conflict(claims: List[Tuple[float, float]]) -> bool:
+        def _conflict(claims: list[tuple[float, float]]) -> bool:
             for c in claims:
                 if not _overlaps(span, c):
                     continue
@@ -1193,12 +1218,12 @@ def decide_lane_sides(
 
 def decide_converging_corridors(
     spec: DiagramSpec,
-    placed: Dict[str, Box],
-    containers: Optional[Dict[str, Box]],
-    exits: Dict[str, Contact],
-    entries: Dict[str, Contact],
-    lane_sides: Dict[str, "bool | None"],
-) -> Dict[str, float]:
+    placed: dict[str, Box],
+    containers: dict[str, Box] | None,
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+    lane_sides: dict[str, bool | None],
+) -> dict[str, float]:
     """Order the loop corridors of edges that CONVERGE on one target's top face.
 
     diagram-standards → *Converging edges: corridor y priority by entry x
@@ -1237,8 +1262,8 @@ def decide_converging_corridors(
     # Group the long-haul TOP-entry edges by (target, band-side). The band side
     # matches what the router will use, so the pinned line lands in the same
     # ``hcorr`` namespace the router allocates from.
-    groups: Dict[Tuple[str, str, int], List[str]] = {}
-    src_of: Dict[str, set] = {}
+    groups: dict[tuple[str, str, int], list[str]] = {}
+    src_of: dict[str, set] = {}
     for edge in spec.edges:
         kind = classify_edge(edge, placed)
         if kind not in ("cross-region", "back-edge"):
@@ -1247,26 +1272,31 @@ def decide_converging_corridors(
         if fy is None or fy > 0.0:
             continue  # only TOP-face arrivals share a drop-into-top geometry
         src, tgt = placed[edge.source], placed[edge.target]
-        below = (_hcorridor_below(src, tgt)
-                 if lane_sides.get(edge.id) is None else not lane_sides[edge.id])
+        below = (
+            _hcorridor_below(src, tgt)
+            if lane_sides.get(edge.id) is None
+            else not lane_sides[edge.id]
+        )
         side = "below" if below else "above"
         key = (edge.target, side, int(src.y))
         groups.setdefault(key, []).append(edge.id)
         src_of.setdefault(key, set()).add(edge.source)
 
-    out: Dict[str, float] = {}
+    out: dict[str, float] = {}
     for key, eids in groups.items():
         # A real convergence needs >= 2 edges from DISTINCT sources; otherwise the
         # per-edge allocator already does the right thing.
         if len(eids) < 2 or len(src_of[key]) < 2:
             continue
         target, side, src_y = key
+
         # Sort by drop x ascending (leftmost drop first), marker as a stable
         # tiebreak, then hand out corridor lines low→high (highest lane first) so
         # the leftmost drop runs on the highest corridor.
         def _mk(eid: str):
             m = spec.edges[order_index[eid]].marker
             return (0, int(m)) if m.isdigit() else (1, m)
+
         ordered = sorted(eids, key=lambda e: (_drop_x(e), _mk(e)))
         # Band + stride from the first edge's geometry (all share the band).
         e0 = spec.edges[order_index[ordered[0]]]
@@ -1276,19 +1306,18 @@ def decide_converging_corridors(
         line = int(math.floor(row_low / GRID)) + 1
         y = line * GRID
         for eid in ordered:
-            if y >= row_high:      # band exhausted — leave the rest to allocate
+            if y >= row_high:  # band exhausted — leave the rest to allocate
                 break
             out[eid] = float(y)
-            y += 2 * GRID          # stride, matching CorridorAllocator default
+            y += 2 * GRID  # stride, matching CorridorAllocator default
     return out
-
 
 
 def decide_converging_turns(
     spec: DiagramSpec,
-    placed: Dict[str, Box],
-    entries: Dict[str, Contact],
-) -> Dict[str, int]:
+    placed: dict[str, Box],
+    entries: dict[str, Contact],
+) -> dict[str, int]:
     """Nest the turn columns of fan-outs that CONVERGE on one target's LEFT face
     by source position (1.10.12 WS3, C7).
 
@@ -1306,7 +1335,7 @@ def decide_converging_turns(
     the source nearest its entry row, then outward. Ties keep declared order.
     Edges absent from the result keep the declared-order claim."""
     order_index = {e.id: i for i, e in enumerate(spec.edges)}
-    groups: Dict[str, List[str]] = {}
+    groups: dict[str, list[str]] = {}
     for edge in spec.edges:
         if classify_edge(edge, placed) != "fan-out-row":
             continue
@@ -1314,7 +1343,7 @@ def decide_converging_turns(
         if fx is None or fx > 0.0 or (fy is not None and fy <= 0.0):
             continue  # only LEFT-face arrivals turn in a column left of the target
         groups.setdefault(edge.target, []).append(edge.id)
-    out: Dict[str, int] = {}
+    out: dict[str, int] = {}
     for target, eids in groups.items():
         sources = {spec.edges[order_index[e]].source for e in eids}
         if len(eids) < 2 or len(sources) < 2:
@@ -1339,9 +1368,9 @@ _BUS_EXIT_MERGE = 0.2
 
 def decide_return_bus_nesting(
     spec: DiagramSpec,
-    placed: Dict[str, Box],
-    exits: Optional[Dict[str, Contact]] = None,
-) -> Dict[str, Dict[str, Tuple]]:
+    placed: dict[str, Box],
+    exits: dict[str, Contact] | None = None,
+) -> dict[str, dict[str, tuple]]:
     """Nest the return-bus runs of replies that leave ONE source (1.10.12 WS5, F1).
 
     Two leftward / response edges from one node that both ride the return bus
@@ -1367,7 +1396,7 @@ def decide_return_bus_nesting(
     two would merge and no other edge leaves that face. Ties keep declared order;
     edges absent from the result keep the routing-order allocation."""
     order_index = {e.id: i for i, e in enumerate(spec.edges)}
-    groups: Dict[str, List[EdgeSpec]] = {}
+    groups: dict[str, list[EdgeSpec]] = {}
     for edge in spec.edges:
         src, tgt = placed.get(edge.source), placed.get(edge.target)
         if src is None or tgt is None or not (tgt.x + tgt.w / 2.0 < src.x):
@@ -1375,13 +1404,13 @@ def decide_return_bus_nesting(
         if classify_edge(edge, placed) not in ("back-edge", "cross-region"):
             continue
         groups.setdefault(edge.source, []).append(edge)
-    out: Dict[str, Dict[str, Tuple]] = {}
+    out: dict[str, dict[str, tuple]] = {}
     for source, members in groups.items():
         if len(members) < 2:
             continue
         n = len(members)
 
-        def _key(e: EdgeSpec, upper: bool) -> Tuple[float, float, int]:
+        def _key(e: EdgeSpec, upper: bool) -> tuple[float, float, int]:
             t = placed[e.target]
             return (t.x, -t.y if upper else t.y, order_index[e.id])
 
@@ -1398,23 +1427,33 @@ def decide_return_bus_nesting(
         merged = any(b - a < _BUS_EXIT_MERGE for a, b in zip(bands, bands[1:]))
         ids = {e.id for e in members}
         face_busy = any(
-            e.source == source and e.id not in ids
+            e.source == source
+            and e.id not in ids
             and (exits or {}).get(e.id, (None, None))[0] is not None
             and (exits or {})[e.id][0] >= 1.0
             for e in spec.edges
         )
         if merged and not face_busy and n <= 3:
-            bands = [0.5] if n == 1 else (
-                [_UPPER_QUARTER, _LOWER_QUARTER] if n == 2
-                else [_UPPER_QUARTER, 0.5, _LOWER_QUARTER])
+            bands = (
+                [0.5]
+                if n == 1
+                else (
+                    [_UPPER_QUARTER, _LOWER_QUARTER]
+                    if n == 2
+                    else [_UPPER_QUARTER, 0.5, _LOWER_QUARTER]
+                )
+            )
         for e in members:
-            out[e.id] = {"above": (above[e.id], n), "below": (below[e.id], n),
-                         "bands": tuple(bands)}
+            out[e.id] = {
+                "above": (above[e.id], n),
+                "below": (below[e.id], n),
+                "bands": tuple(bands),
+            }
     return out
 
 
 def _allocate_nested(
-    allocator: "CorridorAllocator",
+    allocator: CorridorAllocator,
     gap_id: str,
     low: float,
     high: float,
@@ -1447,7 +1486,7 @@ def _allocate_nested(
             k += 1
     if from_high:
         lines = lines[::-1]
-    for line in lines[min(depth, max(len(lines) - 1, 0)):]:
+    for line in lines[min(depth, max(len(lines) - 1, 0)) :]:
         if line not in taken:
             taken.add(line)
             if gap_id in allocator._free:
@@ -1456,7 +1495,7 @@ def _allocate_nested(
     return _allocate_or_first(allocator, gap_id, low, high)
 
 
-def _assign_exit_bands(ranked: List[Tuple[str, int]]) -> Dict[str, float]:
+def _assign_exit_bands(ranked: list[tuple[str, int]]) -> dict[str, float]:
     """Hand out distinct bands on ONE exit face, top to bottom, honouring ranks.
 
     ``ranked`` is ``(edge_id, rank)`` already sorted by ``(rank, marker)``. A
@@ -1477,7 +1516,7 @@ def _assign_exit_bands(ranked: List[Tuple[str, int]]) -> Dict[str, float]:
     return {eid: band for (eid, _r), band in zip(ranked, bands)}
 
 
-def _has_free_left_approach(tgt: Box, obstacles: List[Box]) -> bool:
+def _has_free_left_approach(tgt: Box, obstacles: list[Box]) -> bool:
     """True when the target's LEFT face has a clear horizontal approach.
 
     A cross-region run can enter the target's LEFT face (instead of dropping into
@@ -1497,8 +1536,8 @@ def _has_free_left_approach(tgt: Box, obstacles: List[Box]) -> bool:
 
 
 def _target_container_top(
-    edge: EdgeSpec, containers: Optional[Dict[str, Box]], tgt: Box
-) -> Optional[float]:
+    edge: EdgeSpec, containers: dict[str, Box] | None, tgt: Box
+) -> float | None:
     """Return the top y of the SMALLEST container enclosing the target box.
 
     Superseded for corridor sizing by :func:`_caption_free_band` (v1.6.0), which
@@ -1513,7 +1552,7 @@ def _target_container_top(
     are no containers (synthetic specs) or the target sits in none."""
     if not containers:
         return None
-    best: Optional[Box] = None
+    best: Box | None = None
     for c in containers.values():
         if c.x <= tgt.x and c.y <= tgt.y and tgt.right <= c.right and tgt.bottom <= c.bottom:
             if best is None or (c.right - c.x) < (best.right - best.x):
@@ -1534,9 +1573,9 @@ def _box_contains(outer: Box, inner: Box) -> bool:
 def _caption_free_band(
     row_low: float,
     row_high: float,
-    containers: Optional[Dict[str, Box]],
+    containers: dict[str, Box] | None,
     src: Box,
-) -> Tuple[float, float]:
+) -> tuple[float, float]:
     """Narrow a horizontal corridor band so it excludes every container caption.
 
     A draw.io group draws its caption *inside* its own top edge, so the strip
@@ -1584,7 +1623,7 @@ def _caption_free_band(
 
 
 def _column_is_clear(
-    x: float, y_lo: float, y_hi: float, obstacles: List[Box], skip: Tuple[str, ...]
+    x: float, y_lo: float, y_hi: float, obstacles: list[Box], skip: tuple[str, ...]
 ) -> bool:
     """True when no node box other than ``skip`` sits on the vertical line ``x``
     between ``y_lo`` and ``y_hi``."""
@@ -1597,8 +1636,9 @@ def _column_is_clear(
     return True
 
 
-def _icon_clearance(x: float, y_lo: float, y_hi: float,
-                    obstacles: List[Box], skip: Tuple[str, ...]) -> float:
+def _icon_clearance(
+    x: float, y_lo: float, y_hi: float, obstacles: list[Box], skip: tuple[str, ...]
+) -> float:
     """Nearest side-border clearance of the vertical line ``x`` over ``[y_lo,y_hi]``.
 
     The same measure :func:`rule_engine.geometry.route_cost` uses to detect a
@@ -1618,9 +1658,15 @@ def _icon_clearance(x: float, y_lo: float, y_hi: float,
     return best
 
 
-def _nudge_clear_of_icons(x: float, y_lo: float, y_hi: float,
-                          obstacles: List[Box], skip: Tuple[str, ...],
-                          lo_bound: float, hi_bound: float) -> float:
+def _nudge_clear_of_icons(
+    x: float,
+    y_lo: float,
+    y_hi: float,
+    obstacles: list[Box],
+    skip: tuple[str, ...],
+    lo_bound: float,
+    hi_bound: float,
+) -> float:
     """Theme 38a — push a vertical corridor off a neighbouring icon's footprint.
 
     A chooser (:func:`_gap_column_x`, :func:`_free_drop_column`) picks a corridor
@@ -1650,14 +1696,18 @@ def _nudge_clear_of_icons(x: float, y_lo: float, y_hi: float,
     base = _icon_clearance(x, y_lo, y_hi, obstacles, skip)
     if base >= RAIL_CLEARANCE:
         return x
-    lo_i, hi_i = int(math.ceil(min(lo_bound, hi_bound) / GRID)) * GRID, \
-        int(math.floor(max(lo_bound, hi_bound) / GRID)) * GRID
+    lo_i, hi_i = (
+        int(math.ceil(min(lo_bound, hi_bound) / GRID)) * GRID,
+        int(math.floor(max(lo_bound, hi_bound) / GRID)) * GRID,
+    )
     if hi_i < lo_i:
         return x
     best_x, best_c = x, base
     for cand in range(lo_i, hi_i + 1, GRID):
         c = _icon_clearance(float(cand), y_lo, y_hi, obstacles, skip)
-        if c >= RAIL_CLEARANCE and (c > best_c or (c == best_c and abs(cand - x) < abs(best_x - x))):
+        if c >= RAIL_CLEARANCE and (
+            c > best_c or (c == best_c and abs(cand - x) < abs(best_x - x))
+        ):
             best_x, best_c = float(cand), c
     return _snap(best_x) if best_x != x else x
 
@@ -1666,8 +1716,8 @@ def _free_drop_column(
     tgt: Box,
     across: float,
     from_y: float,
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]],
+    obstacles: list[Box],
+    containers: dict[str, Box] | None,
 ) -> float:
     """Return a free column to descend in before entering ``tgt``'s TOP face.
 
@@ -1709,8 +1759,8 @@ def _hcorridor_band(
     src: Box,
     tgt: Box,
     below: bool,
-    containers: Optional[Dict[str, Box]],
-) -> Tuple[float, float]:
+    containers: dict[str, Box] | None,
+) -> tuple[float, float]:
     """Return the ``(low, high)`` band a long horizontal run may use on one side.
 
     One definition for all three long-haul routers (cross-region, back-edge,
@@ -1745,13 +1795,13 @@ def route_cross_region(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]] = None,
-    lane_above: Optional[bool] = None,
-    corridor_y: Optional[float] = None,
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    containers: dict[str, Box] | None = None,
+    lane_above: bool | None = None,
+    corridor_y: float | None = None,
     turn_near_target: bool = False,
-) -> List[Point]:
+) -> list[Point]:
     """Route a ``cross-region`` A→B hop through its own over-row corridor (Req 7.5).
 
     Shape: step out of the source's right into the gap (the stair moves both
@@ -1784,9 +1834,7 @@ def route_cross_region(
     # vertical, never a slant) AND the straight run is obstacle-free, so any edge
     # that needs a corridor to clear content falls through unchanged below.
     exit_abs0 = _contact_point(src, exit_pt)
-    if abs(exit_abs0[0] - entry[0]) < 1.0 and not _obstacles_between(
-        exit_abs0, entry, others
-    ):
+    if abs(exit_abs0[0] - entry[0]) < 1.0 and not _obstacles_between(exit_abs0, entry, others):
         return []
 
     # Theme 46 (horizontal companion): STRAIGHT same-row cross-region hop. When
@@ -1805,8 +1853,8 @@ def route_cross_region(
     # that needs the corridor falls through to the normal path unchanged.
     if (
         entry_pt[0] is not None
-        and entry_pt[0] <= 0.0                       # target entered on its LEFT face
-        and entry[0] > exit_abs0[0]                  # target is to the RIGHT
+        and entry_pt[0] <= 0.0  # target entered on its LEFT face
+        and entry[0] > exit_abs0[0]  # target is to the RIGHT
         and abs(exit_abs0[1] - entry[1]) <= STAIR_STEP  # same row (within a stair)
     ):
         corner = (_snap(entry[0]), _snap(exit_abs0[1]))  # run across at exit level
@@ -1814,8 +1862,8 @@ def route_cross_region(
             corner, entry, others
         ):
             if abs(corner[1] - entry[1]) < 1.0:
-                return []                             # exactly level → one straight leg
-            return [corner]                           # one short vertical stub into entry
+                return []  # exactly level → one straight leg
+            return [corner]  # one short vertical stub into entry
 
     # Adaptive INTER-ROW corridor + LEFT entry (v1.5.1, edge-11 generalisation).
     # A same-tier cross-region hop whose target has a clear LEFT approach
@@ -1861,8 +1909,7 @@ def route_cross_region(
         # rightmost hop. "Rightmost" = no node lies between the source's right
         # edge and its container's right border.
         src_is_rightmost = outer is not None and not any(
-            o.y == src.y and o.x > src.x and o.right <= outer.right
-            for o in obstacles
+            o.y == src.y and o.x > src.x and o.right <= outer.right for o in obstacles
         )
         if outer is not None and src_is_rightmost and rise_x <= outer.right + GRID:
             # Turn down in the MIDDLE of the inter-region gap: clear of both VPC
@@ -1874,7 +1921,7 @@ def route_cross_region(
                 rise_x = _snap(outer.right + CONTAINER_PAD)
         exit_abs = _contact_point(src, exit_pt)
         entry_left = _contact_point(tgt, entry_pt)
-        left_of_tgt = _snap(tgt.x - STAIR_STEP)   # standardized approach: step in one stair (30px)
+        left_of_tgt = _snap(tgt.x - STAIR_STEP)  # standardized approach: step in one stair (30px)
         if turn_near_target:
             # Theme 38b: run the horizontal leg FIRST, at the source's own exit
             # level, straight to the target's approach column, then ONE long
@@ -1886,18 +1933,18 @@ def route_cross_region(
             # vertical is a single unbroken leg to the entry.
             across_y = _snap(exit_abs[1])
             waypoints = [
-                (left_of_tgt, across_y),            # run across at the source level
-                (left_of_tgt, _snap(entry_left[1])),# single long vertical into target
+                (left_of_tgt, across_y),  # run across at the source level
+                (left_of_tgt, _snap(entry_left[1])),  # single long vertical into target
             ]
             waypoints = _dedupe_axis_collapse(waypoints, exit_abs)
             route = [exit_abs] + waypoints + [entry_left]
             route = _detour_clockwise_if_blocked(route, others)
             return _interior_waypoints(route)
         waypoints = [
-            (rise_x, _snap(exit_abs[1])),       # step out into the gap right of src
-            (rise_x, lane_y),                   # drop into the below-row lane
-            (left_of_tgt, lane_y),              # run across in the inter-row gap
-            (left_of_tgt, _snap(entry_left[1])),# rise/settle to the entry row
+            (rise_x, _snap(exit_abs[1])),  # step out into the gap right of src
+            (rise_x, lane_y),  # drop into the below-row lane
+            (left_of_tgt, lane_y),  # run across in the inter-row gap
+            (left_of_tgt, _snap(entry_left[1])),  # rise/settle to the entry row
         ]
         waypoints = _dedupe_axis_collapse(waypoints, waypoints[0])
         route = [exit_abs] + waypoints + [entry_left]
@@ -1948,14 +1995,14 @@ def route_back_edge(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]] = None,
-    lane_above: Optional[bool] = None,
-    corridor_y: Optional[float] = None,
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    containers: dict[str, Box] | None = None,
+    lane_above: bool | None = None,
+    corridor_y: float | None = None,
     turn_near_target: bool = False,
-    bus: Optional[str] = None,
-) -> List[Point]:
+    bus: str | None = None,
+) -> list[Point]:
     """Route a ``back-edge`` (target left of source) out the right and back (Req 7.6).
 
     ``bus`` (1.10.12 WS5, ``"above"`` / ``"below"``) lays the run on the
@@ -1980,11 +2027,22 @@ def route_back_edge(
 
     entry = _contact_point(tgt, entry_pt)
     if bus is not None:
-        return _route_return_bus(edge, src, tgt, exit_pt, entry_pt, allocator,
-                                 obstacles, others, containers, bus == "above")
+        return _route_return_bus(
+            edge,
+            src,
+            tgt,
+            exit_pt,
+            entry_pt,
+            allocator,
+            obstacles,
+            others,
+            containers,
+            bus == "above",
+        )
     if exit_pt[1] is not None and exit_pt[1] >= 1.0:
-        return _route_back_edge_down(edge, src, tgt, exit_pt, entry_pt, allocator,
-                                     others, containers)
+        return _route_back_edge_down(
+            edge, src, tgt, exit_pt, entry_pt, allocator, others, containers
+        )
     # Loop corridor above the source by default, but BELOW when the source is in
     # the top band (no room above → the loop would rise above the account box) OR
     # when the target sits a full row or more below — the same rule
@@ -1993,7 +2051,7 @@ def route_back_edge(
     # target is two rows below) UP into the edge tier's gap and then back down the
     # length of the diagram, when the clean lane was the inter-row gap right below
     # the source.
-    below = (_hcorridor_below(src, tgt) if lane_above is None else not lane_above)
+    below = _hcorridor_below(src, tgt) if lane_above is None else not lane_above
     first = _stair_first_waypoint(src, exit_pt, toward_down=below)
     # Vertical leg in the gap right of the source, distinct per gap.
     rise_x = _gap_column_x(allocator, src, edge.id)
@@ -2040,16 +2098,16 @@ def route_back_edge(
             # Approach lane above the target's row, from the shared namespace (see
             # route_spine) so it cannot land on another run's corridor.
             band_lo, band_hi = _hcorridor_band(edge, tgt, tgt, False, containers)
-            approach_y = _snap(_allocate_or_first(
-                allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi
-            ))
+            approach_y = _snap(
+                _allocate_or_first(allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi)
+            )
             waypoints = [
                 first,
                 (first[0], loop_y),
-                (drop_x, loop_y),                 # run across to the free column
-                (drop_x, approach_y),             # drop beside the column
-                (across, approach_y),             # step in above the target
-                (across, _snap(entry[1])),        # descend into the top face
+                (drop_x, loop_y),  # run across to the free column
+                (drop_x, approach_y),  # drop beside the column
+                (across, approach_y),  # step in above the target
+                (across, _snap(entry[1])),  # descend into the top face
             ]
     else:
         # LEFT entry: run left in the loop corridor to the gap just left of the
@@ -2067,11 +2125,9 @@ def route_back_edge(
     return _interior_waypoints(route)
 
 
-def _shared_container(
-    src: Box, tgt: Box, containers: Optional[Dict[str, Box]]
-) -> Optional[Box]:
+def _shared_container(src: Box, tgt: Box, containers: dict[str, Box] | None) -> Box | None:
     """The innermost container holding BOTH ``src`` and ``tgt`` (or None)."""
-    best: Optional[Box] = None
+    best: Box | None = None
     for c in (containers or {}).values():
         if _box_contains(c, src) and _box_contains(c, tgt):
             if best is None or (c.w * c.h) < (best.w * best.h):
@@ -2085,12 +2141,12 @@ def _route_return_bus(
     tgt: Box,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    others: List[Box],
-    containers: Optional[Dict[str, Box]],
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    others: list[Box],
+    containers: dict[str, Box] | None,
     above: bool,
-) -> List[Point]:
+) -> list[Point]:
     """1.10.12 WS5 (C2): lay a leftward / response edge on the RETURN BUS.
 
     The ordinary back-edge loops in the row gap next to its SOURCE, so a reply
@@ -2145,18 +2201,30 @@ def _route_return_bus(
     side_rank = nest["above" if above else "below"] if nest else None
     if side_rank is not None:
         depth = side_rank[1] - 1 - side_rank[0]
-        bus_y = _snap(_allocate_nested(allocator, gap, low, high, depth, side_rank[1],
-                                       from_high=above, inclusive=True))
+        bus_y = _snap(
+            _allocate_nested(
+                allocator, gap, low, high, depth, side_rank[1], from_high=above, inclusive=True
+            )
+        )
         gap_lo, gap_hi = allocator.column_gap(src.x, src.x + col_step())
-        rise_x = _snap(_allocate_nested(allocator, f"vcol:{int(src.right)}", gap_lo,
-                                        gap_hi, depth, side_rank[1], from_high=False))
+        rise_x = _snap(
+            _allocate_nested(
+                allocator,
+                f"vcol:{int(src.right)}",
+                gap_lo,
+                gap_hi,
+                depth,
+                side_rank[1],
+                from_high=False,
+            )
+        )
     else:
         bus_y = _snap(_allocate_or_first(allocator, gap, low, high))
         rise_x = _gap_column_x(allocator, src, edge.id)
 
     first = _stair_first_waypoint(src, exit_pt, toward_down=not above)
     first = (rise_x, first[1])
-    waypoints: List[Point] = [first, (rise_x, bus_y)]
+    waypoints: list[Point] = [first, (rise_x, bus_y)]
     if above and entry_pt[1] is not None and entry_pt[1] <= 0.0:
         across = _snap(entry[0])
         drop_x = _free_drop_column(tgt, across, bus_y, others, containers)
@@ -2164,11 +2232,15 @@ def _route_return_bus(
             waypoints += [(across, bus_y), (across, _snap(entry[1]))]
         else:
             band_lo, band_hi = _hcorridor_band(edge, tgt, tgt, False, containers)
-            approach_y = _snap(_allocate_or_first(
-                allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi
-            ))
-            waypoints += [(drop_x, bus_y), (drop_x, approach_y),
-                          (across, approach_y), (across, _snap(entry[1]))]
+            approach_y = _snap(
+                _allocate_or_first(allocator, f"hcorr-above:{int(tgt.y)}", band_lo, band_hi)
+            )
+            waypoints += [
+                (drop_x, bus_y),
+                (drop_x, approach_y),
+                (across, approach_y),
+                (across, _snap(entry[1])),
+            ]
     else:
         host = _enclosing_container(tgt, containers)
         left_bound = tgt.x - gap_w
@@ -2176,19 +2248,24 @@ def _route_return_bus(
             left_bound = max(left_bound, host.x + GRID)
         lo_y, hi_y = sorted((bus_y, entry[1]))
         borders = [
-            bx for c in (containers or {}).values()
-            if not (c.bottom < lo_y or c.y > hi_y) for bx in (c.x, c.right)
+            bx
+            for c in (containers or {}).values()
+            if not (c.bottom < lo_y or c.y > hi_y)
+            for bx in (c.x, c.right)
         ]
         cands = [
-            x for x in range(int(_snap(left_bound)), int(tgt.x - GRID) + 1, GRID)
+            x
+            for x in range(int(_snap(left_bound)), int(tgt.x - GRID) + 1, GRID)
             if x >= left_bound
             and all(abs(x - b) >= GRID for b in borders)
-            and not any(b.x <= x <= b.right and not (b.bottom < lo_y or b.y > hi_y)
-                        for b in others)
+            and not any(b.x <= x <= b.right and not (b.bottom < lo_y or b.y > hi_y) for b in others)
         ]
         centre = (left_bound + tgt.x) / 2.0
-        left_x = (min(cands, key=lambda x: (abs(x - centre), x)) if cands
-                  else _snap(max(tgt.x - gap_w // 2, CONTAINER_PAD)))
+        left_x = (
+            min(cands, key=lambda x: (abs(x - centre), x))
+            if cands
+            else _snap(max(tgt.x - gap_w // 2, CONTAINER_PAD))
+        )
         waypoints += [(left_x, bus_y), (left_x, _snap(entry[1]))]
     waypoints = _dedupe_axis_collapse(waypoints, first)
     route = [ex] + waypoints + [entry]
@@ -2202,10 +2279,10 @@ def _route_back_edge_down(
     tgt: Box,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    others: List[Box],
-    containers: Optional[Dict[str, Box]],
-) -> List[Point]:
+    allocator: CorridorAllocator,
+    others: list[Box],
+    containers: dict[str, Box] | None,
+) -> list[Point]:
     """Rule K (1.10.3): a back-edge to a target BELOW-LEFT, from the BOTTOM face.
 
     Drop from the bottom exit into the row gap below the source, run left, then:
@@ -2228,11 +2305,16 @@ def _route_back_edge_down(
     # run's x-span crosses.
     x_lo, x_hi = min(src.x, tgt.x), max(src.right, tgt.right)
     hborders = [
-        by for c in (containers or {}).values()
-        if not (c.right < x_lo or c.x > x_hi) for by in (c.y, c.bottom)
+        by
+        for c in (containers or {}).values()
+        if not (c.right < x_lo or c.x > x_hi)
+        for by in (c.y, c.bottom)
     ]
-    lanes = [y for y in range(int(_snap(row_low)), int(row_high) + 1, GRID)
-             if row_low <= y <= row_high and all(abs(y - b) >= GRID for b in hborders)]
+    lanes = [
+        y
+        for y in range(int(_snap(row_low)), int(row_high) + 1, GRID)
+        if row_low <= y <= row_high and all(abs(y - b) >= GRID for b in hborders)
+    ]
     left_entry = entry_pt[0] is not None and entry_pt[0] <= 0.0
     if not lanes:
         lane_y = _snap((row_low + row_high) / 2.0)
@@ -2251,14 +2333,16 @@ def _route_back_edge_down(
         left_edge = outer.x if outer is not None else 0.0
         lo_y, hi_y = lane_y, entry[1]
         borders = [
-            bx for c in (containers or {}).values()
-            if not (c.bottom < lo_y or c.y > hi_y) for bx in (c.x, c.right)
+            bx
+            for c in (containers or {}).values()
+            if not (c.bottom < lo_y or c.y > hi_y)
+            for bx in (c.x, c.right)
         ]
         cands = [
-            x for x in range(int(_snap(left_edge + GRID)), int(tgt.x - GRID) + 1, GRID)
+            x
+            for x in range(int(_snap(left_edge + GRID)), int(tgt.x - GRID) + 1, GRID)
             if all(abs(x - b) >= GRID for b in borders)
-            and not any(b.x <= x <= b.right and not (b.bottom < lo_y or b.y > hi_y)
-                        for b in others)
+            and not any(b.x <= x <= b.right and not (b.bottom < lo_y or b.y > hi_y) for b in others)
         ]
         centre = (left_edge + tgt.x) / 2.0
         left_x = min(cands, key=lambda x: (abs(x - centre), x)) if cands else _snap(tgt.x - GRID)
@@ -2279,15 +2363,15 @@ def route_edge(
     edge: EdgeSpec,
     exit_pt: Contact,
     entry_pt: Contact,
-    allocator: "CorridorAllocator",
-    obstacles: List[Box],
-    containers: Optional[Dict[str, Box]] = None,
-    lane_above: Optional[bool] = None,
-    corridor_y: Optional[float] = None,
+    allocator: CorridorAllocator,
+    obstacles: list[Box],
+    containers: dict[str, Box] | None = None,
+    lane_above: bool | None = None,
+    corridor_y: float | None = None,
     turn_near_target: bool = False,
-    bus: Optional[str] = None,
+    bus: str | None = None,
     lift_over: bool = False,
-) -> List[Point]:
+) -> list[Point]:
     """Classify ``edge`` and dispatch to the matching ``route_<kind>`` router.
 
     ``bus`` (1.10.12 WS5) routes a leftward / response edge on the return bus
@@ -2312,18 +2396,30 @@ def route_edge(
     in the pipeline). Forwarded only to those two routers; the others ignore it,
     so a router called directly is unchanged."""
     if bus is not None:
-        return route_back_edge(edge, exit_pt, entry_pt, allocator, obstacles,
-                               containers, bus=bus)
+        return route_back_edge(edge, exit_pt, entry_pt, allocator, obstacles, containers, bus=bus)
     placed = {b.id: b for b in obstacles}
     kind = classify_edge(edge, placed)
     if kind in ("cross-region", "back-edge"):
         return ROUTERS[kind](
-            edge, exit_pt, entry_pt, allocator, obstacles, containers, lane_above,
-            corridor_y, turn_near_target,
+            edge,
+            exit_pt,
+            entry_pt,
+            allocator,
+            obstacles,
+            containers,
+            lane_above,
+            corridor_y,
+            turn_near_target,
         )
     if kind == "fan-out-row":
         return ROUTERS[kind](
-            edge, exit_pt, entry_pt, allocator, obstacles, containers, lane_above,
+            edge,
+            exit_pt,
+            entry_pt,
+            allocator,
+            obstacles,
+            containers,
+            lane_above,
             lift_over,
         )
     if kind == "spine":
@@ -2334,7 +2430,7 @@ def route_edge(
 # -- boundary-to-boundary edges (1.10.12 WS10, C15) -------------------------
 
 
-def container_edge_contacts(src: Box, tgt: Box) -> Tuple[Contact, Contact]:
+def container_edge_contacts(src: Box, tgt: Box) -> tuple[Contact, Contact]:
     """Return ``(exit, entry)`` faces for an edge anchored on container boxes.
 
     A boundary-to-boundary relationship (VPC/VCN peering, a transit-gateway
@@ -2354,8 +2450,8 @@ def container_edge_contacts(src: Box, tgt: Box) -> Tuple[Contact, Contact]:
     # the face pair; the contract then fixes which face.
     cols_disjoint = tgt.x >= src.right or src.x >= tgt.right
     rows_disjoint = tgt.y >= src.bottom or src.y >= tgt.bottom
-    below = tgt.y >= src.bottom          # target clearly below the source
-    right = tgt.x >= src.x               # target not to the left of the source
+    below = tgt.y >= src.bottom  # target clearly below the source
+    right = tgt.x >= src.x  # target not to the left of the source
     if rows_disjoint and not cols_disjoint and below:
         # Stacked with overlapping columns → a clean vertical: bottom → top.
         return (0.5, 1.0), (0.5, 0.0)
@@ -2364,10 +2460,10 @@ def container_edge_contacts(src: Box, tgt: Box) -> Tuple[Contact, Contact]:
     # AND to the left (no contract-legal right route without a long loop).
     if right or not below:
         return (1.0, 0.5), (0.0, 0.5)
-    return (0.5, 1.0), (0.0, 0.5)         # below-left: bottom exit, left entry
+    return (0.5, 1.0), (0.0, 0.5)  # below-left: bottom exit, left entry
 
 
-def route_container_edge(src: Box, tgt: Box, exit_pt: Contact, entry_pt: Contact) -> List[Point]:
+def route_container_edge(src: Box, tgt: Box, exit_pt: Contact, entry_pt: Contact) -> list[Point]:
     """Route a boundary-to-boundary edge as one orthogonal L between two faces.
 
     Deterministic and contract-legal: the exit contact leaves the source face
@@ -2384,7 +2480,7 @@ def route_container_edge(src: Box, tgt: Box, exit_pt: Contact, entry_pt: Contact
     nx, ny = _contact_point(tgt, entry_pt)
     if abs(ex - nx) < 1e-9 or abs(ey - ny) < 1e-9:
         return []  # already aligned on one axis → one straight segment
-    exit_horizontal = exit_pt[0] in (0.0, 1.0)    # right/left face → leave H
+    exit_horizontal = exit_pt[0] in (0.0, 1.0)  # right/left face → leave H
     entry_horizontal = entry_pt[0] in (0.0, 1.0)  # left/right face → arrive H
     if exit_horizontal and entry_horizontal:
         # right → left: H out, drop/rise in a mid corridor, H into the target.
@@ -2404,7 +2500,7 @@ def route_container_edge(src: Box, tgt: Box, exit_pt: Contact, entry_pt: Contact
 # -- small shared router utilities ------------------------------------------
 
 
-def obstacle_box(node_id: str, obstacles: List[Box]) -> Box:
+def obstacle_box(node_id: str, obstacles: list[Box]) -> Box:
     """Return the placed box for ``node_id`` from the obstacle list."""
     for b in obstacles:
         if b.id == node_id:
@@ -2413,7 +2509,7 @@ def obstacle_box(node_id: str, obstacles: List[Box]) -> Box:
 
 
 def _pin_corridor(
-    allocator: "CorridorAllocator", gap_id: str, low: float, high: float, y: float
+    allocator: CorridorAllocator, gap_id: str, low: float, high: float, y: float
 ) -> float:
     """Reserve an EXPLICIT corridor line ``y`` in a gap, marking it taken.
 
@@ -2438,9 +2534,7 @@ def _pin_corridor(
     return float(line)
 
 
-def _allocate_or_first(
-    allocator: "CorridorAllocator", gap_id: str, low: float, high: float
-) -> float:
+def _allocate_or_first(allocator: CorridorAllocator, gap_id: str, low: float, high: float) -> float:
     """Allocate a corridor line, tolerating a degenerate (empty) gap.
 
     A router occasionally faces a gap too narrow to hold a stride-spaced line
@@ -2469,13 +2563,13 @@ def _allocate_or_first(
         return _snap((low + high) / 2.0)
 
 
-def _dedupe_axis_collapse(waypoints: List[Point], first: Point) -> List[Point]:
+def _dedupe_axis_collapse(waypoints: list[Point], first: Point) -> list[Point]:
     """Drop consecutive duplicate waypoints while preserving the first stair step.
 
     The first waypoint (``first``) always changes both axes off the exit (the
     no-collapse rule); this only removes *later* points that coincide with their
     predecessor, keeping the emitted polyline minimal and orthogonal."""
-    out: List[Point] = []
+    out: list[Point] = []
     for pt in waypoints:
         if not out or out[-1] != pt:
             out.append(pt)
@@ -2493,12 +2587,12 @@ _BORDER_CLEAR_MIN_LEN = STAIR_STEP
 
 def nudge_off_container_borders(
     exit_pt: Point,
-    points: List[Point],
+    points: list[Point],
     entry_pt: Point,
     src: Box,
     tgt: Box,
-    containers: Optional[Dict[str, Box]],
-) -> List[Point]:
+    containers: dict[str, Box] | None,
+) -> list[Point]:
     """Step any long axis-aligned leg that RIDES a container border one grid line
     deeper into the gap, away from the box. Returns the rewritten **interior**
     waypoints (the contacts are passed in for context but never moved).
@@ -2538,7 +2632,7 @@ def nudge_off_container_borders(
             horizontal = abs(yj - y0) < 1 and abs(xj - x0) >= _BORDER_CLEAR_MIN_LEN
             if not (vertical or horizontal):
                 continue
-            lo, hi = (sorted((y0, yj)) if vertical else sorted((x0, xj)))
+            lo, hi = sorted((y0, yj)) if vertical else sorted((x0, xj))
             for c in boxes:
                 if vertical:
                     if hi < c.y or lo > c.bottom:
@@ -2570,10 +2664,10 @@ def nudge_off_container_borders(
                             for k in (i, j):
                                 if _movable(k) and abs(poly[k][1] - y0) < 1:
                                     poly[k][1] = new_y
-    return [tuple(p) for p in poly[1:n + 1]]
+    return [tuple(p) for p in poly[1 : n + 1]]
 
 
-def _corner_detour(p: Point, q: Point, obstacles: List[Box]) -> List[Point]:
+def _corner_detour(p: Point, q: Point, obstacles: list[Box]) -> list[Point]:
     """Return the detour waypoint(s) that route a blocked ``p``→``q`` run around.
 
     A straight segment with no interior vertex is bent into an orthogonal detour
@@ -2590,9 +2684,11 @@ def _corner_detour(p: Point, q: Point, obstacles: List[Box]) -> List[Point]:
     Endpoints are never returned, so the edge stays pinned to both node faces."""
     blockers = _obstacles_between(p, q, obstacles)
     for corner in ((_snap(p[0]), _snap(q[1])), (_snap(q[0]), _snap(p[1]))):
-        if corner not in (p, q) and not _obstacles_between(
-            p, corner, obstacles
-        ) and not _obstacles_between(corner, q, obstacles):
+        if (
+            corner not in (p, q)
+            and not _obstacles_between(p, corner, obstacles)
+            and not _obstacles_between(corner, q, obstacles)
+        ):
             return [corner]
     # Collinear run: a two-waypoint staple past the blockers' band, clockwise.
     if abs(p[1] - q[1]) <= 1 and blockers:  # horizontal → lift up
@@ -2604,7 +2700,7 @@ def _corner_detour(p: Point, q: Point, obstacles: List[Box]) -> List[Point]:
     return [(_snap(p[0]), _snap(q[1]))]
 
 
-def _detour_clockwise_if_blocked(route: List[Point], obstacles: List[Box]) -> List[Point]:
+def _detour_clockwise_if_blocked(route: list[Point], obstacles: list[Box]) -> list[Point]:
     """Nudge any blocked straight segment clockwise by one corridor, in place.
 
     Walks the emitted polyline; where a segment would cut an unrelated obstacle
@@ -2637,19 +2733,19 @@ def _detour_clockwise_if_blocked(route: List[Point], obstacles: List[Box]) -> Li
             # an interior vertex of a blocked segment may shift onto the next
             # corridor lane, so the edge remains connected to both node faces.
             if abs(x1 - x0) <= 1:  # vertical segment → shift x clockwise (right)
-                if 0 < i:
+                if i > 0:
                     route[i] = (_snap(x0 + GRID), y0)
                 if i + 1 < len(route) - 1:
                     route[i + 1] = (_snap(x1 + GRID), y1)
             else:  # horizontal segment → shift y clockwise (up)
-                if 0 < i:
+                if i > 0:
                     route[i] = (x0, _snap(y0 - GRID))
                 if i + 1 < len(route) - 1:
                     route[i + 1] = (x1, _snap(y1 - GRID))
     return route
 
 
-def _interior_waypoints(route: List[Point]) -> List[Point]:
+def _interior_waypoints(route: list[Point]) -> list[Point]:
     """Return a route's interior corridor waypoints (drop the pinned endpoints).
 
     A router emits ``[exit_contact] + waypoints + [entry_contact]`` and stores

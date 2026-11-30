@@ -312,9 +312,7 @@ def _index_snapshot(
     produced when this raises.
     """
     if not isinstance(snapshot, list):
-        raise SnapshotInputError(
-            name, f"snapshot must be a list, got {type(snapshot).__name__}"
-        )
+        raise SnapshotInputError(name, f"snapshot must be a list, got {type(snapshot).__name__}")
     index: dict[_IdentityTuple, dict[str, Any]] = {}
     counts: dict[_IdentityTuple, int] = {}
     for entry in snapshot:
@@ -342,9 +340,7 @@ def _digest_of(resource: dict[str, Any] | None) -> str | None:
 # --------------------------------------------------------------------------- #
 
 
-def compute_delta(
-    current_snapshot: Any, previous_snapshot: Any = None
-) -> list[DeltaRecord]:
+def compute_delta(current_snapshot: Any, previous_snapshot: Any = None) -> list[DeltaRecord]:
     """Compare ``current_snapshot`` against ``previous_snapshot``.
 
     Returns a list of :class:`DeltaRecord`, one per distinct identity present in
@@ -452,9 +448,7 @@ def compute_delta(
     return records
 
 
-def _duplicate_record(
-    key: _IdentityTuple, per_snapshot: dict[str, int]
-) -> DeltaRecord:
+def _duplicate_record(key: _IdentityTuple, per_snapshot: dict[str, int]) -> DeltaRecord:
     """Build the single ``duplicate`` :class:`DeltaRecord` for ``key`` (AC8).
 
     ``per_snapshot`` maps each snapshot the identity is duplicated in (``current``

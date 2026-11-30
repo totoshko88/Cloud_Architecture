@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rule_engine.diagram_layout import OciStencilIcon  # noqa: E402
 from genai_pipeline_common import GenaiSkin, run_cli  # noqa: E402
+from rule_engine.diagram_layout import OciStencilIcon  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STENCILS = REPO_ROOT / "assets" / "vendor" / "oci-stencils" / "stencils.json"
@@ -31,17 +31,27 @@ OUT = REPO_ROOT / "examples" / "oci" / "01-oci-genai-stack.drawio"
 OCI_BRAND = "#F80000"
 
 _SLUGS = {
-    "api": "functions", "lb": "load-balancer", "queue": "streaming",
-    "sec": "vault", "ingest": "functions",
+    "api": "functions",
+    "lb": "load-balancer",
+    "queue": "streaming",
+    "sec": "vault",
+    "ingest": "functions",
     # No dedicated Generative AI stencil in the pack: Analytics and AI category.
     "hub": "analytics-and-ai",
-    "train": "container-engine-for-kubernetes", "sql": "autonomous-db",
+    "train": "container-engine-for-kubernetes",
+    "sql": "autonomous-db",
     "obj": "object-storage",
 }
 LABELS = {
-    "api": "api-function", "lb": "load-balancer", "queue": "streaming-events",
-    "sec": "vault-secrets", "ingest": "ingest-function", "hub": "generative-ai",
-    "train": "training-oke", "sql": "autonomous-db", "obj": "model-storage",
+    "api": "api-function",
+    "lb": "load-balancer",
+    "queue": "streaming-events",
+    "sec": "vault-secrets",
+    "ingest": "ingest-function",
+    "hub": "generative-ai",
+    "train": "training-oke",
+    "sql": "autonomous-db",
+    "obj": "model-storage",
 }
 FLOW_LINES = (
     "Flow",
@@ -61,10 +71,14 @@ def skin() -> GenaiSkin:
     stencils = json.loads(STENCILS.read_text(encoding="utf-8"))
     return GenaiSkin(
         provider="oci",
-        renderers={nid: OciStencilIcon(stencils, slug, brand_hex=OCI_BRAND)
-                   for nid, slug in _SLUGS.items()},
-        labels=LABELS, account_label="compartment-acme-prod", region="us-ashburn-1",
-        network_name="prod", flow_lines=FLOW_LINES,
+        renderers={
+            nid: OciStencilIcon(stencils, slug, brand_hex=OCI_BRAND) for nid, slug in _SLUGS.items()
+        },
+        labels=LABELS,
+        account_label="compartment-acme-prod",
+        region="us-ashburn-1",
+        network_name="prod",
+        flow_lines=FLOW_LINES,
         title="oci genai-stack — acme-prod / us-ashburn-1 | 2026-09-30 | v2",
         diagram_id="oci-genai-stack",
     )
@@ -72,8 +86,11 @@ def skin() -> GenaiSkin:
 
 def main() -> int:
     if not STENCILS.is_file():
-        print(f"build_oci_example: error: extracted stencils not found at {STENCILS}. "
-              "Run: python scripts/fetch_assets.py --only oci", file=sys.stderr)
+        print(
+            f"build_oci_example: error: extracted stencils not found at {STENCILS}. "
+            "Run: python scripts/fetch_assets.py --only oci",
+            file=sys.stderr,
+        )
         return 2
     try:
         return run_cli(skin, OUT, "build_oci_example")

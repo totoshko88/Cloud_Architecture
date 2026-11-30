@@ -26,7 +26,7 @@ from __future__ import annotations
 import functools
 import warnings
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any
 
 import yaml
 
@@ -60,10 +60,10 @@ __all__ = [
 #: Cluster and its ``namespace`` leaf container holds workloads directly (see
 #: :data:`CONTAINER_KINDS`). It carries the k8s brand blue ``#326CE5`` and the
 #: official Kubernetes Icons Set (Apache-2.0 / CC-BY-4.0).
-PROVIDERS: Tuple[str, ...] = ("aws", "azure", "gcp", "oci", "generic", "kubernetes")
+PROVIDERS: tuple[str, ...] = ("aws", "azure", "gcp", "oci", "generic", "kubernetes")
 
 #: The nine neutral Normalized Resource Types (schemas/inventory.schema.json).
-NEUTRAL_RESOURCE_TYPES: Tuple[str, ...] = (
+NEUTRAL_RESOURCE_TYPES: tuple[str, ...] = (
     "boundary",
     "network_boundary",
     "serverless_fn",
@@ -80,7 +80,7 @@ NEUTRAL_RESOURCE_TYPES: Tuple[str, ...] = (
 #: inventory types; they are declared as roles in ``mappings/roles.yaml`` and, as
 #: of 1.7.0 (design D4), also carry a native-type row in ``profiles/terminology.yaml``
 #: so a collector can normalize them.
-DIAGRAM_ROLE_TYPES: Tuple[str, ...] = (
+DIAGRAM_ROLE_TYPES: tuple[str, ...] = (
     "compute_instance",
     "file_system",
     "cdn",
@@ -93,7 +93,7 @@ DIAGRAM_ROLE_TYPES: Tuple[str, ...] = (
 #: The full 16-value resource-type vocabulary — the single source of truth for the
 #: ``schemas/inventory.schema.json`` ``resource_type.enum`` and the
 #: ``mappings/roles.yaml`` role set (a test asserts all three are the same set).
-RESOURCE_TYPES: Tuple[str, ...] = NEUTRAL_RESOURCE_TYPES + DIAGRAM_ROLE_TYPES
+RESOURCE_TYPES: tuple[str, ...] = NEUTRAL_RESOURCE_TYPES + DIAGRAM_ROLE_TYPES
 
 #: The two structural container kinds.
 #: Container kinds a mapping's ``containers`` table may declare. The first two
@@ -103,7 +103,7 @@ RESOURCE_TYPES: Tuple[str, ...] = NEUTRAL_RESOURCE_TYPES + DIAGRAM_ROLE_TYPES
 #: Domain ⊃ Fault Domain, plus Subnet). A profile that omits them keeps the
 #: two-kind behaviour — ``draw_cli._container_style`` falls back to
 #: ``network_boundary`` for an ``az`` when no level-specific style exists.
-CONTAINER_KINDS: Tuple[str, ...] = (
+CONTAINER_KINDS: tuple[str, ...] = (
     "boundary",
     "network_boundary",
     "region",
@@ -150,10 +150,10 @@ CONTAINER_KINDS: Tuple[str, ...] = (
 
 #: The two container kinds EVERY profile must declare (Requirement 2 AC6). The
 #: remaining members of :data:`CONTAINER_KINDS` are optional nested-level styles.
-REQUIRED_CONTAINER_KINDS: Tuple[str, ...] = ("boundary", "network_boundary")
+REQUIRED_CONTAINER_KINDS: tuple[str, ...] = ("boundary", "network_boundary")
 
 #: Accepted values for a mapping's top-level ``icon_source`` field.
-ICON_SOURCES: Tuple[str, ...] = ("builtin", "custom")
+ICON_SOURCES: tuple[str, ...] = ("builtin", "custom")
 
 # --------------------------------------------------------------------------- #
 # Shared secret-material vocabulary — moved to ``secret_safety`` (1.7.0, R3)
@@ -188,9 +188,11 @@ def __getattr__(name: str) -> Any:  # noqa: D401 (module-level deprecation shim)
         return secret_safety.CREDENTIAL_SUFFIXES
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
+
 # --------------------------------------------------------------------------- #
 # Terminology source of truth (C1)
 # --------------------------------------------------------------------------- #
+
 
 def _resolve_terminology_path() -> Path:
     """Locate ``profiles/terminology.yaml`` for both the repo and installed cases.
@@ -253,9 +255,9 @@ def resolve_bundled_dir(name: str) -> Path:
     """
     here = Path(__file__).resolve()
     for candidate in (
-        here.parents[2] / name,          # repo checkout
+        here.parents[2] / name,  # repo checkout
         here.parent / "_bootstrap" / name,  # bundled package payload
-        Path.cwd() / name,               # bootstrapped workspace
+        Path.cwd() / name,  # bootstrapped workspace
     ):
         if candidate.is_dir():
             return candidate
@@ -263,7 +265,7 @@ def resolve_bundled_dir(name: str) -> Path:
 
 
 @functools.lru_cache(maxsize=1)
-def load_terminology() -> Dict[str, Any]:
+def load_terminology() -> dict[str, Any]:
     """Load and cache ``profiles/terminology.yaml``.
 
     Raises :class:`FileNotFoundError` if the file is missing (it is required —
@@ -277,14 +279,14 @@ def load_terminology() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
-def _brand_hex_from_terminology() -> Dict[str, str]:
+def _brand_hex_from_terminology() -> dict[str, str]:
     data = load_terminology()
     return dict(data.get("brand_hex") or {})
 
 
 #: Per-provider brand anchor hex. Sourced from the terminology file; falls back
 #: to the built-in defaults if the file omits an entry.
-BRAND_HEX: Dict[str, str] = {
+BRAND_HEX: dict[str, str] = {
     "aws": "#232F3E",
     "azure": "#0078D4",
     "gcp": "#4285F4",
@@ -377,25 +379,22 @@ def is_boundary_container_style(cell_id: str, style: str) -> bool:
 def is_text_cell_style(style: str) -> bool:
     """Return True when a cell is a text/label cell (title, legend, free text)."""
     low = (style or "").lower()
-    return low.startswith("text;") or "text;" in low or "text" == low.strip()
+    return low.startswith("text;") or "text;" in low or low.strip() == "text"
 
 
-def provider_labels() -> Dict[str, Dict[str, str]]:
+def provider_labels() -> dict[str, dict[str, str]]:
     """Return ``{neutral_type -> {provider -> native label}}`` from the source."""
     data = load_terminology()
-    out: Dict[str, Dict[str, str]] = {}
+    out: dict[str, dict[str, str]] = {}
     for rtype, per_provider in data["resources"].items():
-        out[rtype] = {
-            prov: str(spec.get("label", rtype))
-            for prov, spec in per_provider.items()
-        }
+        out[rtype] = {prov: str(spec.get("label", rtype)) for prov, spec in per_provider.items()}
     return out
 
 
-def native_aliases() -> Dict[str, Dict[str, Tuple[str, ...]]]:
+def native_aliases() -> dict[str, dict[str, tuple[str, ...]]]:
     """Return ``{neutral_type -> {provider -> (native alias, ...)}}``."""
     data = load_terminology()
-    out: Dict[str, Dict[str, Tuple[str, ...]]] = {}
+    out: dict[str, dict[str, tuple[str, ...]]] = {}
     for rtype, per_provider in data["resources"].items():
         out[rtype] = {
             prov: tuple(str(a) for a in (spec.get("aliases") or ()))
@@ -404,14 +403,14 @@ def native_aliases() -> Dict[str, Dict[str, Tuple[str, ...]]]:
     return out
 
 
-def seed_icons() -> Dict[str, Dict[str, Tuple[str, str, str]]]:
+def seed_icons() -> dict[str, dict[str, tuple[str, str, str]]]:
     """Return ``{provider -> {neutral_type -> (icon_id, name, brand_hex)}}``.
 
     Only providers/types that declare an ``icon`` block contribute (the
     ``generic`` profile has no vendor icon).
     """
     data = load_terminology()
-    out: Dict[str, Dict[str, Tuple[str, str, str]]] = {p: {} for p in PROVIDERS}
+    out: dict[str, dict[str, tuple[str, str, str]]] = {p: {} for p in PROVIDERS}
     for rtype, per_provider in data["resources"].items():
         for prov, spec in per_provider.items():
             icon = spec.get("icon")

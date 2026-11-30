@@ -33,8 +33,9 @@ that would silently do nothing is named (``rule-engine-build-icon-sets
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any
 
 import yaml
 
@@ -71,9 +72,7 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
-def overlay_dirs(
-    bundled: Optional[Path] = None, extra: Sequence[Path] = ()
-) -> List[Path]:
+def overlay_dirs(bundled: Path | None = None, extra: Sequence[Path] = ()) -> list[Path]:
     """Existing overlay dirs in merge order, deduplicated by resolved path.
 
     ``<bundled>/local`` first, then ``<cwd>/mappings/local``, then ``extra``.
@@ -82,7 +81,7 @@ def overlay_dirs(
     base = Path(bundled) if bundled is not None else bundled_dir()
     candidates = [base / LOCAL_SUBDIR, Path.cwd() / "mappings" / LOCAL_SUBDIR]
     candidates.extend(Path(p) for p in extra)
-    out: List[Path] = []
+    out: list[Path] = []
     for cand in candidates:
         if not cand.is_dir():
             continue
@@ -103,7 +102,7 @@ def _read_yaml(path: Path) -> Any:
         raise MappingTreeError(path, f"cannot parse: {exc}") from exc
 
 
-def _read_overlay(path: Path) -> Dict[str, Any]:
+def _read_overlay(path: Path) -> dict[str, Any]:
     data = _read_yaml(path)
     if data is None:
         return {}
@@ -112,13 +111,13 @@ def _read_overlay(path: Path) -> Dict[str, Any]:
     return data
 
 
-def merge_provider_mapping(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
+def merge_provider_mapping(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     """Overlay one provider mapping onto ``base`` (per-key wins; ``base`` untouched).
 
     ``resources`` / ``containers`` merge entry by entry; every other top-level
     key is replaced when the overlay defines it.
     """
-    merged: Dict[str, Any] = dict(base)
+    merged: dict[str, Any] = dict(base)
     for key, value in overlay.items():
         if key in _ENTRY_TABLES and isinstance(value, dict):
             sub = merged.get(key)
@@ -130,9 +129,9 @@ def merge_provider_mapping(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dic
     return merged
 
 
-def merge_roles(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]:
+def merge_roles(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     """Overlay a ``roles.yaml`` onto ``base``: the ``roles`` table merges per role."""
-    merged: Dict[str, Any] = dict(base)
+    merged: dict[str, Any] = dict(base)
     for key, value in overlay.items():
         if key == "roles" and isinstance(value, dict):
             sub = merged.get("roles")
@@ -144,19 +143,17 @@ def merge_roles(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]
     return merged
 
 
-def overlay_files(
-    name: str, bundled: Optional[Path] = None, extra: Sequence[Path] = ()
-) -> List[Path]:
+def overlay_files(name: str, bundled: Path | None = None, extra: Sequence[Path] = ()) -> list[Path]:
     """Every existing overlay file called ``name``, in merge order."""
     return [d / name for d in overlay_dirs(bundled, extra) if (d / name).is_file()]
 
 
 def apply_provider_overlays(
     provider: str,
-    data: Dict[str, Any],
-    bundled: Optional[Path] = None,
+    data: dict[str, Any],
+    bundled: Path | None = None,
     extra: Sequence[Path] = (),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Merge every ``local/<provider>-icons.yaml`` overlay onto ``data``.
 
     Raises :class:`MappingTreeError` naming the overlay path when one is
@@ -168,8 +165,8 @@ def apply_provider_overlays(
 
 
 def load_provider_mapping(
-    provider: str, bundled: Optional[Path] = None, extra: Sequence[Path] = ()
-) -> Optional[Dict[str, Any]]:
+    provider: str, bundled: Path | None = None, extra: Sequence[Path] = ()
+) -> dict[str, Any] | None:
     """The effective ``<provider>-icons.yaml`` (bundled + overlays), or ``None``.
 
     ``None`` when neither the bundled file nor any overlay exists. An unreadable
@@ -178,7 +175,7 @@ def load_provider_mapping(
     """
     base_dir = Path(bundled) if bundled is not None else bundled_dir()
     path = base_dir / f"{provider}-icons.yaml"
-    data: Optional[Dict[str, Any]] = None
+    data: dict[str, Any] | None = None
     if path.is_file():
         try:
             loaded = _read_yaml(path)
@@ -192,9 +189,7 @@ def load_provider_mapping(
     return apply_provider_overlays(provider, data or {}, base_dir, extra)
 
 
-def provider_mapping_names(
-    bundled: Optional[Path] = None, extra: Sequence[Path] = ()
-) -> List[str]:
+def provider_mapping_names(bundled: Path | None = None, extra: Sequence[Path] = ()) -> list[str]:
     """Sorted ``<provider>-icons.yaml`` file names present in the bundled dir or any overlay."""
     base_dir = Path(bundled) if bundled is not None else bundled_dir()
     names = {p.name for p in base_dir.glob("*-icons.yaml")}
@@ -204,11 +199,11 @@ def provider_mapping_names(
 
 
 def effective_mappings(
-    bundled: Optional[Path] = None, extra: Sequence[Path] = ()
-) -> Dict[str, Dict[str, Any]]:
+    bundled: Path | None = None, extra: Sequence[Path] = ()
+) -> dict[str, dict[str, Any]]:
     """``{<provider>-icons.yaml: effective mapping}`` for every mapping in the tree."""
     base_dir = Path(bundled) if bundled is not None else bundled_dir()
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for name in provider_mapping_names(base_dir, extra):
         provider = name[: -len("-icons.yaml")]
         data = load_provider_mapping(provider, base_dir, extra)
@@ -218,10 +213,10 @@ def effective_mappings(
 
 
 def load_roles(
-    bundled: Optional[Path] = None,
+    bundled: Path | None = None,
     extra: Sequence[Path] = (),
-    roles_path: Optional[Path] = None,
-) -> Dict[str, Any]:
+    roles_path: Path | None = None,
+) -> dict[str, Any]:
     """The effective ``roles.yaml`` (bundled + ``local/roles.yaml`` overlays).
 
     ``roles_path`` overrides the bundled base file (the overlays still apply
@@ -229,7 +224,7 @@ def load_roles(
     """
     base_dir = Path(bundled) if bundled is not None else bundled_dir()
     base_file = Path(roles_path) if roles_path is not None else base_dir / ROLES_FILE
-    data: Dict[str, Any] = {}
+    data: dict[str, Any] = {}
     if base_file.is_file():
         loaded = _read_yaml(base_file)
         if isinstance(loaded, dict):
@@ -244,8 +239,8 @@ def load_roles(
 # --------------------------------------------------------------------------- #
 
 
-def _entries(data: Any, tables: Iterable[str]) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
+def _entries(data: Any, tables: Iterable[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
     if not isinstance(data, dict):
         return out
     for table in tables:
@@ -257,9 +252,9 @@ def _entries(data: Any, tables: Iterable[str]) -> Dict[str, Dict[str, Any]]:
 
 def no_effect_edits(
     workspace_mappings: Path,
-    bundled: Optional[Path] = None,
+    bundled: Path | None = None,
     extra: Sequence[Path] = (),
-) -> List[str]:
+) -> list[str]:
     """Warnings for workspace ``mappings/`` entries the effective tree ignores.
 
     ``workspace_mappings`` is a workspace's top-level ``mappings/`` dir (the
@@ -275,7 +270,7 @@ def no_effect_edits(
     base_dir = Path(bundled) if bundled is not None else bundled_dir()
     if not ws.is_dir() or _same(ws, base_dir):
         return []
-    warnings: List[str] = []
+    warnings: list[str] = []
 
     def _hint(name: str) -> str:
         return f"move it to mappings/{LOCAL_SUBDIR}/{name}"
@@ -308,7 +303,7 @@ def no_effect_edits(
             mine = _read_yaml(roles_path)
         except MappingTreeError:
             mine = None
-        effective_roles = (load_roles(base_dir, extra).get("roles") or {})
+        effective_roles = load_roles(base_dir, extra).get("roles") or {}
         mine_roles = (mine or {}).get("roles") if isinstance(mine, dict) else None
         if isinstance(mine_roles, dict):
             for key, value in mine_roles.items():

@@ -23,9 +23,9 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Sequence, Tuple
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
@@ -38,27 +38,34 @@ class Generator:
 
     script: str
     #: Committed ``.drawio`` paths (relative to ``examples/``) this script writes.
-    examples: Tuple[str, ...]
-    extra_args: Tuple[str, ...] = field(default_factory=tuple)
+    examples: tuple[str, ...]
+    extra_args: tuple[str, ...] = field(default_factory=tuple)
 
 
 #: Every Example_Generator (11) and the Generated_Examples it owns (15). Every
 #: example — including aws/01 and azure/01, previously hand-authored — is now
 #: engine-generated (layout() + build_diagram()), so an engine change regenerates
 #: them all.
-GENERATORS: Tuple[Generator, ...] = (
-    Generator("build_aws_ha_example.py",
-              ("aws/02-aws-ha-multiregion-summary.drawio",
-               "aws/02-aws-ha-multiregion-landscape.drawio")),
-    Generator("build_azure_ha_example.py",
-              ("azure/02-azure-ha-multiregion-summary.drawio",
-               "azure/02-azure-ha-multiregion-landscape.drawio")),
-    Generator("build_gcp_ha_example.py",
-              ("gcp/02-gcp-ha-multiregion-summary.drawio",
-               "gcp/02-gcp-ha-multiregion-landscape.drawio")),
-    Generator("build_oci_ha_example.py",
-              ("oci/02-oci-ha-multiregion-summary.drawio",
-               "oci/02-oci-ha-multiregion-landscape.drawio")),
+GENERATORS: tuple[Generator, ...] = (
+    Generator(
+        "build_aws_ha_example.py",
+        ("aws/02-aws-ha-multiregion-summary.drawio", "aws/02-aws-ha-multiregion-landscape.drawio"),
+    ),
+    Generator(
+        "build_azure_ha_example.py",
+        (
+            "azure/02-azure-ha-multiregion-summary.drawio",
+            "azure/02-azure-ha-multiregion-landscape.drawio",
+        ),
+    ),
+    Generator(
+        "build_gcp_ha_example.py",
+        ("gcp/02-gcp-ha-multiregion-summary.drawio", "gcp/02-gcp-ha-multiregion-landscape.drawio"),
+    ),
+    Generator(
+        "build_oci_ha_example.py",
+        ("oci/02-oci-ha-multiregion-summary.drawio", "oci/02-oci-ha-multiregion-landscape.drawio"),
+    ),
     Generator("build_aws_infra_example.py", ("aws/03-aws-hybrid-infrastructure.drawio",)),
     Generator("build_gcp_example.py", ("gcp/01-gcp-vertex-pipeline.drawio",)),
     Generator("build_oci_example.py", ("oci/01-oci-genai-stack.drawio",)),
@@ -67,9 +74,13 @@ GENERATORS: Tuple[Generator, ...] = (
     # Engine-generated flow examples (were hand-authored until this release).
     Generator("build_aws_agent_platform_example.py", ("aws/01-aws-agent-platform.drawio",)),
     Generator("build_azure_openai_rag_example.py", ("azure/01-azure-openai-rag.drawio",)),
-    Generator("build_kubernetes_example.py",
-              ("kubernetes/01-kubernetes-architecture-summary.drawio",
-               "kubernetes/01-kubernetes-architecture-landscape.drawio")),
+    Generator(
+        "build_kubernetes_example.py",
+        (
+            "kubernetes/01-kubernetes-architecture-summary.drawio",
+            "kubernetes/01-kubernetes-architecture-landscape.drawio",
+        ),
+    ),
 )
 
 #: The Snapshot data generator (per-domain JSON + per-resource docs); not a diagram.
@@ -83,7 +94,10 @@ def run_script(script: str, *args: str) -> subprocess.CompletedProcess:
     """Run ``python scripts/<script> <args>`` with the current interpreter."""
     return subprocess.run(
         [sys.executable, str(SCRIPTS / script), *args],
-        cwd=REPO, capture_output=True, text=True, timeout=300,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
 
 
@@ -92,10 +106,10 @@ def is_missing_pack(result: subprocess.CompletedProcess) -> bool:
     return result.returncode == 2 and any(m in message for m in MISSING_PACK_MARKERS)
 
 
-def _run_generators(check: bool) -> Tuple[List[str], List[str]]:
+def _run_generators(check: bool) -> tuple[list[str], list[str]]:
     """Return ``(failures, skipped)`` after running every generator."""
-    failures: List[str] = []
-    skipped: List[str] = []
+    failures: list[str] = []
+    skipped: list[str] = []
     scripts = [g.script for g in GENERATORS] + [SNAPSHOT_GENERATOR]
     for script in scripts:
         result = run_script(script, *(["--check"] if check else []))
@@ -105,11 +119,15 @@ def _run_generators(check: bool) -> Tuple[List[str], List[str]]:
             print(f"  ok       {script}")
         elif is_missing_pack(result):
             skipped.append(script)
-            print(f"  SKIPPED  {script} (OCI stencil pack not fetched: "
-                  "python scripts/fetch_assets.py --only oci)")
+            print(
+                f"  SKIPPED  {script} (OCI stencil pack not fetched: "
+                "python scripts/fetch_assets.py --only oci)"
+            )
         else:
             failures.append(script)
-            state = "STALE" if check and result.returncode == 1 else f"FAILED(exit {result.returncode})"
+            state = (
+                "STALE" if check and result.returncode == 1 else f"FAILED(exit {result.returncode})"
+            )
             print(f"  {state:<8} {script}: {last}")
     return failures, skipped
 
@@ -122,10 +140,10 @@ def _stale_rasters() -> list:
     return [r for r in check_rasters(EXAMPLES, REPO) if not r.exists or not r.provenance_ok]
 
 
-def _export(stale: list) -> List[str]:
+def _export(stale: list) -> list[str]:
     from rule_engine.export_raster import export_one
 
-    failures: List[str] = []
+    failures: list[str] = []
     for ref in stale:
         try:
             out = export_one(REPO / ref.source, repo_root=REPO)
@@ -138,10 +156,16 @@ def _export(stale: list) -> List[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="regen_examples", description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true",
-                    help="write nothing; exit 1 when any example or raster is stale")
-    ap.add_argument("--no-raster", action="store_true",
-                    help="skip the raster step (diagrams and snapshots only)")
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; exit 1 when any example or raster is stale",
+    )
+    ap.add_argument(
+        "--no-raster",
+        action="store_true",
+        help="skip the raster step (diagrams and snapshots only)",
+    )
     args = ap.parse_args(argv)
 
     print("generators" + (" (--check)" if args.check else ""))
@@ -165,8 +189,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if failures:
         print(f"BLOCKING: {len(failures)} item(s) stale or failed", file=sys.stderr)
         return 1
-    print("OK: every generated example" + ("" if args.no_raster else " and raster")
-          + (" is fresh" if args.check else " is regenerated"))
+    print(
+        "OK: every generated example"
+        + ("" if args.no_raster else " and raster")
+        + (" is fresh" if args.check else " is regenerated")
+    )
     return 0
 
 

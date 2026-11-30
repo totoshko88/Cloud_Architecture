@@ -34,8 +34,9 @@ import importlib.util
 import json
 import os
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, List, Mapping, Optional, Sequence
+from typing import Any
 
 from rule_engine.layout.model import ContainerSpec, DiagramSpec, EdgeSpec, NodeSpec
 
@@ -88,7 +89,7 @@ class _Captured(Exception):
         self.spec = spec
 
 
-def _capture_from_builder(module) -> List[DiagramSpec]:
+def _capture_from_builder(module) -> list[DiagramSpec]:
     """Run a builder's entry point with ``layout`` intercepted."""
     import rule_engine.layout as layout_pkg
     import rule_engine.layout.pipeline as pipeline
@@ -118,7 +119,7 @@ def _capture_from_builder(module) -> List[DiagramSpec]:
     raise SpecLoadError("builder finished without calling layout()")
 
 
-def load_specs(arg: str) -> List[DiagramSpec]:
+def load_specs(arg: str) -> list[DiagramSpec]:
     """Resolve one SPEC argument (see the module docstring)."""
     target, _, attr = arg.partition(":") if not os.path.exists(arg) else (arg, "", "")
     path = Path(target)
@@ -131,6 +132,7 @@ def load_specs(arg: str) -> List[DiagramSpec]:
             data = json.loads(text)
         else:
             import yaml
+
             data = yaml.safe_load(text)
         items = data if isinstance(data, list) else [data]
         return [spec_from_mapping(d) for d in items]
@@ -165,7 +167,7 @@ def load_specs(arg: str) -> List[DiagramSpec]:
         os.chdir(cwd)
 
 
-def propose_flow_groups(spec: DiagramSpec, max_size: int = 4) -> List[dict]:
+def propose_flow_groups(spec: DiagramSpec, max_size: int = 4) -> list[dict]:
     """Propose a DRAFT flow_groups list (1.11.0 WS2) for the owner to confirm.
 
     Heuristic: cluster nodes that share a lane into runs of CONSECUTIVE slots,
@@ -177,15 +179,17 @@ def propose_flow_groups(spec: DiagramSpec, max_size: int = 4) -> List[dict]:
     by_lane: dict = {}
     for n in spec.nodes:
         by_lane.setdefault((n.lane, n.region), []).append(n)
-    proposals: List[dict] = []
+    proposals: list[dict] = []
     for (lane, region), group in sorted(by_lane.items()):
         members = sorted(group, key=lambda n: n.slot)
-        run: List[str] = []
-        prev_slot: Optional[int] = None
+        run: list[str] = []
+        prev_slot: int | None = None
+
         def _flush():
             if len(run) >= 2:
                 label = f"{lane.replace('_', ' ').title()} group"
                 proposals.append({"label": label, "members": list(run)})
+
         for n in members:
             if prev_slot is not None and (n.slot != prev_slot + 1 or len(run) >= max_size):
                 _flush()
@@ -202,16 +206,22 @@ def advise(spec: DiagramSpec) -> dict:
 
     if spec.order == "manual":
         placed = layout(spec)
-        return {"diagram_id": spec.diagram_id, "order": "manual",
-                "report": ["auto-order: skipped (order: manual)"],
-                "entry_face_suggestions": entry_face_suggestions(placed)}
+        return {
+            "diagram_id": spec.diagram_id,
+            "order": "manual",
+            "report": ["auto-order: skipped (order: manual)"],
+            "entry_face_suggestions": entry_face_suggestions(placed),
+        }
     placed = layout(spec)
-    return {"diagram_id": spec.diagram_id, "order": spec.order,
-            "report": list(placed.order_report),
-            "entry_face_suggestions": entry_face_suggestions(placed)}
+    return {
+        "diagram_id": spec.diagram_id,
+        "order": spec.order,
+        "report": list(placed.order_report),
+        "entry_face_suggestions": entry_face_suggestions(placed),
+    }
 
 
-def entry_face_suggestions(placed) -> List[dict]:
+def entry_face_suggestions(placed) -> list[dict]:
     """Propose the alternative legal entry face for each ``end-to-end-merge``
     collinear pair (1.13.0 phase 3 item 19).
 
@@ -236,45 +246,56 @@ def entry_face_suggestions(placed) -> List[dict]:
     if not merges:
         return []
     by_id = {e.id: e for e in geo.edges}
-    out: List[dict] = []
+    out: list[dict] = []
     for a, b in merges:
         later = max(a, b)  # deterministic: the later-id edge is the one to move
         e = by_id.get(later)
         if e is None:
             continue
         # The edge's entry face from its pinned entry contact.
-        ex, ey = (e.entry if getattr(e, "entry", None) else (0.0, 0.5))
+        ex, ey = e.entry if getattr(e, "entry", None) else (0.0, 0.5)
         if ey <= 0.0:
             cur, alt = "top", "left"
         elif ex <= 0.0:
             cur, alt = "left", "top"
         else:
             cur, alt = "left", "top"  # default assumption for an unpinned entry
-        out.append({
-            "edge": later,
-            "pair": sorted((a, b)),
-            "from_face": cur,
-            "to_face": alt,
-            "hint": (f"move edge {later!r} to a {alt}-face entry (pin a different "
-                     f"slot / sub on its target, or a {alt}-entry route) to break "
-                     f"the end-to-end merge with {min(a, b)!r}"),
-        })
+        out.append(
+            {
+                "edge": later,
+                "pair": sorted((a, b)),
+                "from_face": cur,
+                "to_face": alt,
+                "hint": (
+                    f"move edge {later!r} to a {alt}-face entry (pin a different "
+                    f"slot / sub on its target, or a {alt}-entry route) to break "
+                    f"the end-to-end merge with {min(a, b)!r}"
+                ),
+            }
+        )
     return out
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="rule-engine-advise",
         description="Report what automatic flow-aware ordering changes in a "
-                    "DiagramSpec, and why (back-edges / crossings before and after).",
+        "DiagramSpec, and why (back-edges / crossings before and after).",
     )
-    ap.add_argument("specs", nargs="+", metavar="SPEC",
-                    help="a .json/.yaml spec, module.py:NAME, or a builder script")
+    ap.add_argument(
+        "specs",
+        nargs="+",
+        metavar="SPEC",
+        help="a .json/.yaml spec, module.py:NAME, or a builder script",
+    )
     ap.add_argument("--json", action="store_true", help="emit JSON records")
-    ap.add_argument("--flow-groups", action="store_true",
-                    help="propose a DRAFT flow_groups list (1.11.0 WS2) to "
-                    "confirm and paste into DiagramSpec.flow_groups, instead of "
-                    "the ordering report")
+    ap.add_argument(
+        "--flow-groups",
+        action="store_true",
+        help="propose a DRAFT flow_groups list (1.11.0 WS2) to "
+        "confirm and paste into DiagramSpec.flow_groups, instead of "
+        "the ordering report",
+    )
     args = ap.parse_args(argv)
 
     records = []
@@ -286,8 +307,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
         for spec in specs:
             if args.flow_groups:
-                rec = {"diagram_id": spec.diagram_id,
-                       "flow_groups": propose_flow_groups(spec)}
+                rec = {"diagram_id": spec.diagram_id, "flow_groups": propose_flow_groups(spec)}
             else:
                 rec = advise(spec)
             rec["source"] = arg

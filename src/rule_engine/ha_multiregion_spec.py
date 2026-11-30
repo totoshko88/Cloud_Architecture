@@ -92,8 +92,12 @@ _SUMMARY_EDGES = (
 # The two region (network-boundary) frames. No account container in the summary
 # — the frames are the only boundaries, and dns sits outside them.
 _SUMMARY_CONTAINERS = (
-    ContainerSpec(id="boundary-region-a", kind="vpc", region="a", parent=None, label_key="boundary-region-a"),
-    ContainerSpec(id="boundary-region-b", kind="vpc", region="b", parent=None, label_key="boundary-region-b"),
+    ContainerSpec(
+        id="boundary-region-a", kind="vpc", region="a", parent=None, label_key="boundary-region-a"
+    ),
+    ContainerSpec(
+        id="boundary-region-b", kind="vpc", region="b", parent=None, label_key="boundary-region-b"
+    ),
 )
 
 _SUMMARY_FLOW = (
@@ -162,25 +166,65 @@ _LANDSCAPE_NODES = (
     # is declared, so the AZ boxes wrap exactly their declared nodes regardless
     # of geometry.
     NodeSpec(id="lb_a", role="lb", lane="router", region="a", slot=0, container="boundary-vpc-a"),
-    NodeSpec(id="queue_a", role="queue", lane="async", region="a", slot=0, container="boundary-region-a"),
-    NodeSpec(id="fn_a", role="fn", lane="workers", region="a", slot=0, container="boundary-region-a"),
-    NodeSpec(id="sec_a", role="sec", lane="platform", region="a", slot=0, container="boundary-region-a"),
+    NodeSpec(
+        id="queue_a", role="queue", lane="async", region="a", slot=0, container="boundary-region-a"
+    ),
+    NodeSpec(
+        id="fn_a", role="fn", lane="workers", region="a", slot=0, container="boundary-region-a"
+    ),
+    NodeSpec(
+        id="sec_a", role="sec", lane="platform", region="a", slot=0, container="boundary-region-a"
+    ),
     # region A — AZ-1 (slots 0..2) — declared members of az-a1.
     NodeSpec(id="db_a1", role="sql", lane="data", region="a", slot=0, container="boundary-az-a1"),
-    NodeSpec(id="obj_a", role="obj", lane="data", region="a", slot=1, container="boundary-region-a"),
-    NodeSpec(id="app_a1", role="k8s", lane="workers", region="a", slot=1, container="boundary-az-a1"),
+    NodeSpec(
+        id="obj_a", role="obj", lane="data", region="a", slot=1, container="boundary-region-a"
+    ),
+    NodeSpec(
+        id="app_a1", role="k8s", lane="workers", region="a", slot=1, container="boundary-az-a1"
+    ),
     # api / observability form the AZ's SECOND row (sub=1): the engine lays each
     # band out horizontally (one column per lane) and drops sub=1 nodes to a
     # sub-row beneath the main row, reproducing the reference's app/cache/db/obj
     # main row + api/mon sub-row (see layout_engine._place_base north-south).
-    NodeSpec(id="api_a1", role="k8s", lane="workers", region="a", slot=2, sub=1, container="boundary-az-a1"),
-    NodeSpec(id="cache_a1", role="cache", lane="platform", region="a", slot=1, container="boundary-az-a1"),
-    NodeSpec(id="mon_a", role="fn", lane="platform", region="a", slot=2, sub=1, container="boundary-region-a"),
+    NodeSpec(
+        id="api_a1",
+        role="k8s",
+        lane="workers",
+        region="a",
+        slot=2,
+        sub=1,
+        container="boundary-az-a1",
+    ),
+    NodeSpec(
+        id="cache_a1", role="cache", lane="platform", region="a", slot=1, container="boundary-az-a1"
+    ),
+    NodeSpec(
+        id="mon_a",
+        role="fn",
+        lane="platform",
+        region="a",
+        slot=2,
+        sub=1,
+        container="boundary-region-a",
+    ),
     # region A — AZ-2 (same slots as AZ-1; distinguished by its lower tier band).
     NodeSpec(id="db_a2", role="sql", lane="data", region="a", slot=0, container="boundary-az-a2"),
-    NodeSpec(id="app_a2", role="k8s", lane="workers", region="a", slot=1, container="boundary-az-a2"),
-    NodeSpec(id="api_a2", role="k8s", lane="workers", region="a", slot=2, sub=1, container="boundary-az-a2"),
-    NodeSpec(id="cache_a2", role="cache", lane="platform", region="a", slot=1, container="boundary-az-a2"),
+    NodeSpec(
+        id="app_a2", role="k8s", lane="workers", region="a", slot=1, container="boundary-az-a2"
+    ),
+    NodeSpec(
+        id="api_a2",
+        role="k8s",
+        lane="workers",
+        region="a",
+        slot=2,
+        sub=1,
+        container="boundary-az-a2",
+    ),
+    NodeSpec(
+        id="cache_a2", role="cache", lane="platform", region="a", slot=1, container="boundary-az-a2"
+    ),
     # region B — VPC service row.
     #
     # The PASSIVE region is an active-passive mirror of the primary: every peer
@@ -195,21 +239,108 @@ _LANDSCAPE_NODES = (
     # label token, and a Legend entry, so it survives grayscale and colour-vision
     # deficiency.
     NodeSpec(id="lb_b", role="lb", lane="router", region="b", slot=0, container="boundary-vpc-b"),
-    NodeSpec(id="queue_b", role="queue", lane="async", region="b", slot=0, container="boundary-region-b", overlay="standby"),
-    NodeSpec(id="fn_b", role="fn", lane="workers", region="b", slot=0, container="boundary-region-b", overlay="standby"),
-    NodeSpec(id="sec_b", role="sec", lane="platform", region="b", slot=0, container="boundary-region-b", overlay="standby"),
+    NodeSpec(
+        id="queue_b",
+        role="queue",
+        lane="async",
+        region="b",
+        slot=0,
+        container="boundary-region-b",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="fn_b",
+        role="fn",
+        lane="workers",
+        region="b",
+        slot=0,
+        container="boundary-region-b",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="sec_b",
+        role="sec",
+        lane="platform",
+        region="b",
+        slot=0,
+        container="boundary-region-b",
+        overlay="standby",
+    ),
     # region B — AZ-1 (slots 0..2).
     NodeSpec(id="db_b1", role="sql", lane="data", region="b", slot=0, container="boundary-az-b1"),
-    NodeSpec(id="obj_b", role="obj", lane="data", region="b", slot=1, container="boundary-region-b"),
-    NodeSpec(id="app_b1", role="k8s", lane="workers", region="b", slot=1, container="boundary-az-b1"),
-    NodeSpec(id="api_b1", role="k8s", lane="workers", region="b", slot=2, sub=1, container="boundary-az-b1", overlay="standby"),
-    NodeSpec(id="cache_b1", role="cache", lane="platform", region="b", slot=1, container="boundary-az-b1", overlay="standby"),
-    NodeSpec(id="mon_b", role="fn", lane="platform", region="b", slot=2, sub=1, container="boundary-region-b", overlay="standby"),
+    NodeSpec(
+        id="obj_b", role="obj", lane="data", region="b", slot=1, container="boundary-region-b"
+    ),
+    NodeSpec(
+        id="app_b1", role="k8s", lane="workers", region="b", slot=1, container="boundary-az-b1"
+    ),
+    NodeSpec(
+        id="api_b1",
+        role="k8s",
+        lane="workers",
+        region="b",
+        slot=2,
+        sub=1,
+        container="boundary-az-b1",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="cache_b1",
+        role="cache",
+        lane="platform",
+        region="b",
+        slot=1,
+        container="boundary-az-b1",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="mon_b",
+        role="fn",
+        lane="platform",
+        region="b",
+        slot=2,
+        sub=1,
+        container="boundary-region-b",
+        overlay="standby",
+    ),
     # region B — AZ-2 (same slots as AZ-1; distinguished by its lower tier band).
-    NodeSpec(id="db_b2", role="sql", lane="data", region="b", slot=0, container="boundary-az-b2", overlay="standby"),
-    NodeSpec(id="app_b2", role="k8s", lane="workers", region="b", slot=1, container="boundary-az-b2", overlay="standby"),
-    NodeSpec(id="api_b2", role="k8s", lane="workers", region="b", slot=2, sub=1, container="boundary-az-b2", overlay="standby"),
-    NodeSpec(id="cache_b2", role="cache", lane="platform", region="b", slot=1, container="boundary-az-b2", overlay="standby"),
+    NodeSpec(
+        id="db_b2",
+        role="sql",
+        lane="data",
+        region="b",
+        slot=0,
+        container="boundary-az-b2",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="app_b2",
+        role="k8s",
+        lane="workers",
+        region="b",
+        slot=1,
+        container="boundary-az-b2",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="api_b2",
+        role="k8s",
+        lane="workers",
+        region="b",
+        slot=2,
+        sub=1,
+        container="boundary-az-b2",
+        overlay="standby",
+    ),
+    NodeSpec(
+        id="cache_b2",
+        role="cache",
+        lane="platform",
+        region="b",
+        slot=1,
+        container="boundary-az-b2",
+        overlay="standby",
+    ),
 )
 
 _LANDSCAPE_EDGES = (
@@ -220,7 +351,9 @@ _LANDSCAPE_EDGES = (
     # in-region fan-out span the same raw dx as the old cross-region threshold.
     # Hinting the three genuine cross-region edges keeps classify_edge's geometric
     # fallback for everything else (diagram-standards: no guessed route).
-    EdgeSpec(id="l2", source="dns", target="lb_b", marker="2", dashed=True, kind_hint="cross-region"),
+    EdgeSpec(
+        id="l2", source="dns", target="lb_b", marker="2", dashed=True, kind_hint="cross-region"
+    ),
     EdgeSpec(id="l3", source="lb_a", target="app_a1", marker="3"),
     EdgeSpec(id="l4", source="lb_a", target="app_a2", marker="4"),
     EdgeSpec(id="l5", source="app_a1", target="db_a1", marker="5"),
@@ -228,8 +361,12 @@ _LANDSCAPE_EDGES = (
     EdgeSpec(id="l7", source="db_a1", target="db_a2", marker="7", dashed=True),
     EdgeSpec(id="l8", source="app_a1", target="obj_a", marker="8"),
     EdgeSpec(id="l9", source="lb_b", target="app_b1", marker="9"),
-    EdgeSpec(id="l10", source="db_a1", target="db_b1", marker="10", dashed=True, kind_hint="cross-region"),
-    EdgeSpec(id="l11", source="obj_a", target="obj_b", marker="11", dashed=True, kind_hint="cross-region"),
+    EdgeSpec(
+        id="l10", source="db_a1", target="db_b1", marker="10", dashed=True, kind_hint="cross-region"
+    ),
+    EdgeSpec(
+        id="l11", source="obj_a", target="obj_b", marker="11", dashed=True, kind_hint="cross-region"
+    ),
     EdgeSpec(id="l12", source="queue_a", target="fn_a", marker="12", dashed=True),
     # --- v1.6.0: connect the account edge tier and the primary region --------
     # Before 1.6.0 this landscape drew 34 nodes joined by 12 edges, leaving 20
@@ -260,15 +397,41 @@ _LANDSCAPE_EDGES = (
 
 # Nested containers: account ⊃ region VPC ⊃ availability zone.
 _LANDSCAPE_CONTAINERS = (
-    ContainerSpec(id="boundary-account", kind="account", region="", parent=None, label_key="account"),
-    ContainerSpec(id="boundary-region-a", kind="region", region="a", parent="boundary-account", label_key="region_a"),
-    ContainerSpec(id="boundary-region-b", kind="region", region="b", parent="boundary-account", label_key="region_b"),
-    ContainerSpec(id="boundary-vpc-a", kind="vpc", region="a", parent="boundary-region-a", label_key="vpc_a"),
-    ContainerSpec(id="boundary-vpc-b", kind="vpc", region="b", parent="boundary-region-b", label_key="vpc_b"),
-    ContainerSpec(id="boundary-az-a1", kind="az", region="a", parent="boundary-vpc-a", label_key="az_a1"),
-    ContainerSpec(id="boundary-az-a2", kind="az", region="a", parent="boundary-vpc-a", label_key="az_a2"),
-    ContainerSpec(id="boundary-az-b1", kind="az", region="b", parent="boundary-vpc-b", label_key="az_b1"),
-    ContainerSpec(id="boundary-az-b2", kind="az", region="b", parent="boundary-vpc-b", label_key="az_b2"),
+    ContainerSpec(
+        id="boundary-account", kind="account", region="", parent=None, label_key="account"
+    ),
+    ContainerSpec(
+        id="boundary-region-a",
+        kind="region",
+        region="a",
+        parent="boundary-account",
+        label_key="region_a",
+    ),
+    ContainerSpec(
+        id="boundary-region-b",
+        kind="region",
+        region="b",
+        parent="boundary-account",
+        label_key="region_b",
+    ),
+    ContainerSpec(
+        id="boundary-vpc-a", kind="vpc", region="a", parent="boundary-region-a", label_key="vpc_a"
+    ),
+    ContainerSpec(
+        id="boundary-vpc-b", kind="vpc", region="b", parent="boundary-region-b", label_key="vpc_b"
+    ),
+    ContainerSpec(
+        id="boundary-az-a1", kind="az", region="a", parent="boundary-vpc-a", label_key="az_a1"
+    ),
+    ContainerSpec(
+        id="boundary-az-a2", kind="az", region="a", parent="boundary-vpc-a", label_key="az_a2"
+    ),
+    ContainerSpec(
+        id="boundary-az-b1", kind="az", region="b", parent="boundary-vpc-b", label_key="az_b1"
+    ),
+    ContainerSpec(
+        id="boundary-az-b2", kind="az", region="b", parent="boundary-vpc-b", label_key="az_b2"
+    ),
 )
 
 _LANDSCAPE_FLOW = (

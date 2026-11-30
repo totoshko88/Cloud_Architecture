@@ -26,36 +26,35 @@ byte-identical to the pre-split output (R1.1, R1.2).
 from __future__ import annotations
 
 import contextvars as _contextvars
-from typing import Dict, List, Optional, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.base``
     from ..diagram_layout import (
-        ICON_SIZE,
-        GRID,
         COL_STEP,
-        ROW_STEP,
         CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        ROW_STEP,
     )
     from ..geometry import (
-        Box,
-        LABEL_BAND,
-        CONTAINER_LABEL_BAND,
         _SPILL_REACH,
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        Box,
     )
     from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
     from diagram_layout import (  # type: ignore[no-redef]
-        ICON_SIZE,
-        GRID,
         COL_STEP,
-        ROW_STEP,
         CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        ROW_STEP,
     )
     from geometry import (  # type: ignore[no-redef]
-        Box,
-        LABEL_BAND,
-        CONTAINER_LABEL_BAND,
         _SPILL_REACH,
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        Box,
     )
     from layout.model import DiagramSpec  # type: ignore[no-redef]
 
@@ -68,7 +67,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
 #: → Lane Order). The lane's position in this tuple is its stable index; that
 #: index maps to the primary layout axis (row for North–South, column for
 #: left→right), while a node's ``slot`` maps to the secondary axis.
-LANES: Tuple[str, ...] = (
+LANES: tuple[str, ...] = (
     "actors",
     "edge",
     "router",
@@ -103,21 +102,30 @@ class SpecError(ValueError):
 #: services sit at the edge. Keys are the neutral/presentation role names plus
 #: the short role aliases the shipped specs use. A role not listed is not
 #: judged (a spec may use roles this table has not classified yet).
-ROLE_SCOPE: Dict[str, str] = {
+ROLE_SCOPE: dict[str, str] = {
     # network-scoped (VPC / VNet / VCN)
-    "managed_sql": "network", "sql": "network",
-    "managed_k8s": "network", "k8s": "network",
-    "compute_instance": "network", "lb": "network",
-    "cache": "network", "file_system": "network",
+    "managed_sql": "network",
+    "sql": "network",
+    "managed_k8s": "network",
+    "k8s": "network",
+    "compute_instance": "network",
+    "lb": "network",
+    "cache": "network",
+    "file_system": "network",
     # network plumbing (Theme 15) — all live inside the Network Boundary
-    "vpc": "network", "nat_gateway": "network",
-    "internet_gateway": "network", "vpc_endpoint": "network",
-    "vpc_peering": "network", "batch": "network",
+    "vpc": "network",
+    "nat_gateway": "network",
+    "internet_gateway": "network",
+    "vpc_endpoint": "network",
+    "vpc_peering": "network",
+    "batch": "network",
     # 1.11.0 WS6 network diagram type — gateways/plumbing live at the VPC edge,
     # route table and firewall inside it; all network-scoped. Extended roles
     # only (never added to constants.RESOURCE_TYPES; the 16-value core holds).
-    "transit_gateway": "network", "vpn_gateway": "network",
-    "direct_connect": "network", "route_table": "network",
+    "transit_gateway": "network",
+    "vpn_gateway": "network",
+    "direct_connect": "network",
+    "route_table": "network",
     "network_firewall": "network",
     # 1.11.0 ITEM B (F7): egress-only IGW sits at the VPC edge. New, unused
     # this wave (the AZ/subnet CORE is deferred, REVIEW.md G40) — added for
@@ -126,27 +134,40 @@ ROLE_SCOPE: Dict[str, str] = {
     # 1.11.0 WS7 access diagram type — identity/IAM is account-wide, not pinned
     # to a region or network, so principal/policy/resource are global-scoped.
     # Extended roles only (constants.RESOURCE_TYPES stays the 16-value core).
-    "principal": "global", "policy": "global", "resource": "global",
+    "principal": "global",
+    "policy": "global",
+    "resource": "global",
     # regional managed services
-    "object_store": "regional", "obj": "regional",
-    "message_queue": "regional", "queue": "regional",
-    "serverless_fn": "regional", "fn": "regional",
-    "secrets_store": "regional", "sec": "regional",
-    "llm_platform": "regional", "ecr": "regional",
+    "object_store": "regional",
+    "obj": "regional",
+    "message_queue": "regional",
+    "queue": "regional",
+    "serverless_fn": "regional",
+    "fn": "regional",
+    "secrets_store": "regional",
+    "sec": "regional",
+    "llm_platform": "regional",
+    "ecr": "regional",
     # 1.13.0 feedback (A): three mapping-coverage roles. Neptune is a graph DB
     # inside the network boundary; OpenSearch and ACM are regional managed
     # services. Aliases carry the same scope.
     "neptune": "network",
-    "opensearch": "regional", "elasticsearch_service": "regional",
-    "acm": "regional", "certificate_manager": "regional",
+    "opensearch": "regional",
+    "elasticsearch_service": "regional",
+    "acm": "regional",
+    "certificate_manager": "regional",
     # global / edge
-    "cdn": "global", "dns": "global", "waf": "global",
+    "cdn": "global",
+    "dns": "global",
+    "waf": "global",
 }
 
 
-def role_scope(role: str) -> Optional[str]:
+def role_scope(role: str) -> str | None:
     """Return ``network`` / ``regional`` / ``global`` for ``role`` (else None)."""
     return ROLE_SCOPE.get(role)
+
+
 #: 1.13.0 E-EDGE (VPC-edge service scope). The VPC-edge devices — internet,
 #: NAT, VPN and transit gateways and the egress-only IGW — attach to the VPC and
 #: route traffic across its boundary, so they belong at the VPC level, OUTSIDE
@@ -156,32 +177,35 @@ def role_scope(role: str) -> Optional[str]:
 #: VPC-edge device must not be drawn inside a subnet" without introducing a new
 #: scope tier. Additive and default-inert: nothing reads the predicate unless a
 #: caller opts in (the ``scope-placement`` lint passes it explicitly).
-VPC_EDGE_ROLES: frozenset = frozenset({
-    "internet_gateway",
-    "nat_gateway",
-    "vpn_gateway",
-    "transit_gateway",
-    "egress_only_igw",
-})
-_PROVIDER_SCOPE_CACHE: Optional[Dict[str, Dict[str, str]]] = None
+VPC_EDGE_ROLES: frozenset = frozenset(
+    {
+        "internet_gateway",
+        "nat_gateway",
+        "vpn_gateway",
+        "transit_gateway",
+        "egress_only_igw",
+    }
+)
+_PROVIDER_SCOPE_CACHE: dict[str, dict[str, str]] | None = None
 
 
-def _provider_scope_table() -> Dict[str, Dict[str, str]]:
+def _provider_scope_table() -> dict[str, dict[str, str]]:
     """``{provider: {role: 'network' | 'outside_vpc'}}`` from
     ``profiles/service-scope.yaml`` (1.13.0), loaded once. A missing file yields
     an empty table (no node is judged by role)."""
     global _PROVIDER_SCOPE_CACHE
     if _PROVIDER_SCOPE_CACHE is None:
         import yaml
+
         from rule_engine.constants import resolve_profile_file
 
-        table: Dict[str, Dict[str, str]] = {}
+        table: dict[str, dict[str, str]] = {}
         path = resolve_profile_file("service-scope.yaml")
         if path.is_file():
             raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
             for provider in sorted(raw):
                 rows = raw[provider] or {}
-                per: Dict[str, str] = {}
+                per: dict[str, str] = {}
                 for scope in ("network", "outside_vpc"):
                     for role in rows.get(scope) or ():
                         per[str(role)] = scope
@@ -190,7 +214,7 @@ def _provider_scope_table() -> Dict[str, Dict[str, str]]:
     return _PROVIDER_SCOPE_CACHE
 
 
-def provider_role_scope(role: str, provider: str) -> Optional[str]:
+def provider_role_scope(role: str, provider: str) -> str | None:
     """``'network'`` / ``'outside_vpc'`` for ``role`` on ``provider`` (1.13.0).
 
     The provider-aware scope of ``profiles/service-scope.yaml`` (the
@@ -210,7 +234,7 @@ def is_vpc_edge(role: str) -> bool:
     return role in VPC_EDGE_ROLES
 
 
-def effective_scope(node) -> Optional[str]:
+def effective_scope(node) -> str | None:
     """Scope of ``node``: its per-node override if set, else its role default.
 
     Theme 14: a VPC-attached ``serverless_fn`` sets ``scope="network"`` on that
@@ -238,9 +262,7 @@ _FOREIGN_LEAF_KINDS: frozenset = frozenset({"namespace", "security_group"})
 #: F14), so the band has children to size around; a cloud container on an
 #: external node is still ignored. ``edge_lane`` (item 15d) is the caption-only
 #: band for the global/edge nodes above the account.
-_EXTERNAL_BAND_KINDS: frozenset = frozenset(
-    {"peer_account", "external_cloud", "edge_lane"}
-)
+_EXTERNAL_BAND_KINDS: frozenset = frozenset({"peer_account", "external_cloud", "edge_lane"})
 
 #: The container kinds a foreign leaf boundary may be parented to (Req 3.1/3.4).
 #: Two legitimate hosts:
@@ -291,7 +313,10 @@ def _validate_spec(spec: DiagramSpec) -> None:
             f"{spec.order!r}; order must be 'auto' or 'manual'"
         )
     if getattr(spec, "vpc_side", "auto") not in (
-        "auto", "left", "right", "right-keep-regional-left"
+        "auto",
+        "left",
+        "right",
+        "right-keep-regional-left",
     ):
         raise SpecError(
             f"diagram {spec.diagram_id!r} declares unknown vpc_side "
@@ -318,15 +343,13 @@ def _validate_spec(spec: DiagramSpec) -> None:
             return cid
         return ""
 
-    seen_slots: dict[Tuple[str, str, int, int, str], str] = {}
+    seen_slots: dict[tuple[str, str, int, int, str], str] = {}
     for node in spec.nodes:
         if node.lane not in LANE_INDEX:
             raise SpecError(
-                f"node {node.id!r} declares unknown lane {node.lane!r}; "
-                f"lane must be one of {LANES}"
+                f"node {node.id!r} declares unknown lane {node.lane!r}; lane must be one of {LANES}"
             )
-        key = (node.lane, node.region, node.slot, az_band[node.id],
-               _slot_container(node))
+        key = (node.lane, node.region, node.slot, az_band[node.id], _slot_container(node))
         if key in seen_slots:
             raise SpecError(
                 f"duplicate slot (lane={node.lane!r}, region={node.region!r}, "
@@ -337,7 +360,9 @@ def _validate_spec(spec: DiagramSpec) -> None:
 
         # Per-node scope override must be a recognized scope (Theme 14).
         if getattr(node, "scope", None) is not None and node.scope not in (
-            "network", "regional", "global",
+            "network",
+            "regional",
+            "global",
         ):
             raise SpecError(
                 f"node {node.id!r} declares unknown scope {node.scope!r}; "
@@ -346,7 +371,9 @@ def _validate_spec(spec: DiagramSpec) -> None:
 
         # 1.13.0 (L2): external-fan exit-face hint must be a recognized face.
         if getattr(node, "exit_face", None) is not None and node.exit_face not in (
-            "right", "up", "left",
+            "right",
+            "up",
+            "left",
         ):
             raise SpecError(
                 f"node {node.id!r} declares unknown exit_face "
@@ -388,10 +415,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
                 and effective_scope(node) in ("regional", "global")
                 and (
                     target.kind in ("subnet", "public_subnet")
-                    or any(
-                        c.kind == "region" and c.region == node.region
-                        for c in spec.containers
-                    )
+                    or any(c.kind == "region" and c.region == node.region for c in spec.containers)
                 )
             ):
                 raise SpecError(
@@ -400,7 +424,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
                     f"{node.container!r}; a {effective_scope(node)} service is not "
                     "deployed in a subnet — declare the region container instead "
                     "(provider-profiles → Service Scope Classification). A genuinely "
-                    "VPC-attached function may set scope=\"network\" on that node."
+                    'VPC-attached function may set scope="network" on that node.'
                 )
             if target.region != node.region:
                 raise SpecError(
@@ -502,8 +526,8 @@ SUB_STEP = ROW_STEP // 2  # 80, a whole GRID multiple
 #: ``None`` when the spec set no override (the common path → canonical steps).
 #: Resolved ONCE at the ``layout()`` entry (:func:`resolve_spacing`) and set for
 #: the whole placement+routing run by :class:`_spacing_scope`.
-_SPACING: "_contextvars.ContextVar[Optional[Tuple[int, int, int]]]" = (
-    _contextvars.ContextVar("rule_engine_layout_spacing", default=None)
+_SPACING: _contextvars.ContextVar[tuple[int, int, int] | None] = _contextvars.ContextVar(
+    "rule_engine_layout_spacing", default=None
 )
 
 
@@ -535,7 +559,7 @@ def region_step() -> int:
     return 3 * col_step()
 
 
-def resolve_spacing(spec) -> Optional[Tuple[int, int, int]]:
+def resolve_spacing(spec) -> tuple[int, int, int] | None:
     """Resolve a spec's optional spacing override to an active ``(col, row, sub)``.
 
     Returns ``None`` when the spec sets no ``col_step`` / ``row_step`` /
@@ -561,13 +585,10 @@ def resolve_spacing(spec) -> Optional[Tuple[int, int, int]]:
         if value is None:
             return floor
         if not isinstance(value, int) or isinstance(value, bool):
-            raise ValueError(
-                f"spacing override {name}={value!r} must be an int"
-            )
+            raise ValueError(f"spacing override {name}={value!r} must be an int")
         if value % GRID != 0:
             raise ValueError(
-                f"spacing override {name}={value} must be a whole GRID "
-                f"({GRID}) multiple"
+                f"spacing override {name}={value} must be a whole GRID ({GRID}) multiple"
             )
         if value < floor:
             raise ValueError(
@@ -595,7 +616,7 @@ class _spacing_scope:
 
     __slots__ = ("_value", "_token")
 
-    def __init__(self, value: Optional[Tuple[int, int, int]]):
+    def __init__(self, value: tuple[int, int, int] | None):
         self._value = value
         self._token = None
 
@@ -641,9 +662,7 @@ def _grid_ceil(value: float) -> int:
 _EXTERNAL_TOP_STEP = _grid_ceil(
     ICON_SIZE + LABEL_BAND + _SPILL_REACH + CONTAINER_PAD + CONTAINER_LABEL_BAND + GRID
 )
-_EXTERNAL_BOTTOM_STEP = _grid_ceil(
-    ICON_SIZE + LABEL_BAND + _SPILL_REACH + CONTAINER_PAD + GRID
-)
+_EXTERNAL_BOTTOM_STEP = _grid_ceil(ICON_SIZE + LABEL_BAND + _SPILL_REACH + CONTAINER_PAD + GRID)
 
 
 def _snap(value: float, grid: int = GRID) -> int:
@@ -664,8 +683,7 @@ def _secondary_axis(axis: str) -> str:
     if axis == "left-right":
         return "y"
     raise SpecError(
-        f"diagram declares unknown axis {axis!r}; "
-        "axis must be 'north-south' or 'left-right'"
+        f"diagram declares unknown axis {axis!r}; axis must be 'north-south' or 'left-right'"
     )
 
 
@@ -680,7 +698,7 @@ def _secondary_axis(axis: str) -> str:
 BANDED_KINDS: frozenset = frozenset({"az", "vpc", "subnet", "public_subnet"})
 
 
-def _az_ordinals(spec: DiagramSpec) -> Dict[str, int]:
+def _az_ordinals(spec: DiagramSpec) -> dict[str, int]:
     """Map each ``az`` container id → its 0-indexed ordinal within its parent VPC.
 
     The AZ boxes of one VPC are ordered by their declaration order (the same
@@ -689,8 +707,8 @@ def _az_ordinals(spec: DiagramSpec) -> Dict[str, int]:
     the ordinal is what maps a declared AZ membership to a distinct primary-axis
     **tier band** so peer AZs of one VPC stack (one below the other for a
     North–South diagram) rather than spreading side-by-side (Req 12.1, 12.5)."""
-    ordinal: Dict[str, int] = {}
-    seen: Dict[Optional[str], int] = {}
+    ordinal: dict[str, int] = {}
+    seen: dict[str | None, int] = {}
     for c in spec.containers:
         if c.kind != "az":
             continue
@@ -699,7 +717,7 @@ def _az_ordinals(spec: DiagramSpec) -> Dict[str, int]:
     return ordinal
 
 
-def _subnet_ordinals(spec: DiagramSpec) -> Dict[str, int]:
+def _subnet_ordinals(spec: DiagramSpec) -> dict[str, int]:
     """Map each ``subnet`` / ``public_subnet`` container id → its 0-indexed
     ordinal within its parent AZ (G40, 1.12.0).
 
@@ -710,8 +728,8 @@ def _subnet_ordinals(spec: DiagramSpec) -> Dict[str, int]:
     four subnets per AZ in that canonical order so the tier bands read top→bottom
     correctly; declaring them in another order silently re-orders the bands. Pure
     and deterministic (Req 11.1)."""
-    ordinal: Dict[str, int] = {}
-    seen: Dict[Optional[str], int] = {}
+    ordinal: dict[str, int] = {}
+    seen: dict[str | None, int] = {}
     for c in spec.containers:
         if c.kind not in ("subnet", "public_subnet"):
             continue
@@ -738,7 +756,7 @@ def _vpcs_with_service_row(spec: DiagramSpec) -> set:
     }
 
 
-def _node_az_band(spec: DiagramSpec) -> Dict[str, int]:
+def _node_az_band(spec: DiagramSpec) -> dict[str, int]:
     """Map each node id → its primary-axis tier band (0 when it has none).
 
     Bands stack a region's content down the primary axis (North–South: top→bottom)
@@ -763,11 +781,11 @@ def _node_az_band(spec: DiagramSpec) -> Dict[str, int]:
       band 0 and gets no primary-axis offset, so its placement is unchanged.
     """
     az_ord = _az_ordinals(spec)
-    sub_ord = _subnet_ordinals(spec)                    # G40, 1.12.0
+    sub_ord = _subnet_ordinals(spec)  # G40, 1.12.0
     kind_of = {c.id: c.kind for c in spec.containers}
     parent_of = {c.id: c.parent for c in spec.containers}
     svc_vpcs = _vpcs_with_service_row(spec)
-    band: Dict[str, int] = {}
+    band: dict[str, int] = {}
     for node in spec.nodes:
         cid = node.container
         k = kind_of.get(cid)
@@ -788,7 +806,7 @@ def _node_az_band(spec: DiagramSpec) -> Dict[str, int]:
     return band
 
 
-def _band_within(spec: DiagramSpec) -> Dict[str, Tuple[int, int]]:
+def _band_within(spec: DiagramSpec) -> dict[str, tuple[int, int]]:
     """Map each **banded** node id → its ``(column, sub_row)`` within its band.
 
     A north-south landscape reads each tier band **horizontally**: one column per
@@ -811,7 +829,7 @@ def _band_within(spec: DiagramSpec) -> Dict[str, Tuple[int, int]]:
     # Group banded nodes by (band, region, sub); within each group, rank by
     # (lane, slot) to assign the column. Region is part of the key so A and B
     # rank independently (identical structure → identical ranks → symmetric).
-    groups: Dict[Tuple[int, str, int], list] = {}
+    groups: dict[tuple[int, str, int], list] = {}
     for n in spec.nodes:
         if n.container is not None and kind_of.get(n.container) in banded_kinds:
             key = (band_of[n.id], n.region, n.sub)
@@ -820,11 +838,11 @@ def _band_within(spec: DiagramSpec) -> Dict[str, Tuple[int, int]]:
     # is CENTRED over it (the way vendor references draw a load balancer that
     # spans its zones). A row pinned to column 0 put every top-entry drop into
     # it right under the left-aligned region / VPC captions.
-    widest: Dict[str, int] = {}
+    widest: dict[str, int] = {}
     for (_band, region, _sub), members in groups.items():
         if any(kind_of.get(m.container) == "az" for m in members):
             widest[region] = max(widest.get(region, 0), len(members))
-    within: Dict[str, Tuple[int, int]] = {}
+    within: dict[str, tuple[int, int]] = {}
     for (_band, region, sub), members in groups.items():
         offset = 0
         if all(kind_of.get(m.container) == "vpc" for m in members):
@@ -871,7 +889,7 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
     band_of = _node_az_band(spec)
     within = _band_within(spec)
     nodes = {n.id: n for n in spec.nodes}
-    top_sub: Dict[Tuple[str, int], int] = {}
+    top_sub: dict[tuple[str, int], int] = {}
     for n in spec.nodes:
         if n.id in within and n.container is not None:
             key = (n.container, band_of[n.id])
@@ -881,11 +899,12 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
     # judged by lane: a region's first row is its lowest lane, and its box is the
     # region's single leaf container.
     leaves = _leaf_region_containers(spec)
-    free_first: Dict[str, int] = {}
+    free_first: dict[str, int] = {}
     for n in spec.nodes:
         if n.region and n.container is None and n.id not in within:
-            free_first[n.region] = min(free_first.get(n.region, LANE_INDEX[n.lane]),
-                                       LANE_INDEX[n.lane])
+            free_first[n.region] = min(
+                free_first.get(n.region, LANE_INDEX[n.lane]), LANE_INDEX[n.lane]
+            )
     if spec.axis == "north-south":
         for e in spec.edges:
             s, t = nodes.get(e.source), nodes.get(e.target)
@@ -897,9 +916,13 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
             if not s.region:
                 if s.lane not in ("actors", "on-premises"):
                     out.add(leaf[0].id)
-            elif s.region == t.region and s.container is None and (
-                LANE_INDEX[s.lane] > LANE_INDEX[t.lane]
-                or (s.lane == t.lane and s.slot > t.slot)
+            elif (
+                s.region == t.region
+                and s.container is None
+                and (
+                    LANE_INDEX[s.lane] > LANE_INDEX[t.lane]
+                    or (s.lane == t.lane and s.slot > t.slot)
+                )
             ):
                 out.add(leaf[0].id)
     for e in spec.edges:
@@ -907,7 +930,7 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
         if s is None or t is None or t.id not in within or t.container is None:
             continue
         if within[t.id][1] != top_sub.get((t.container, band_of[t.id])):
-            continue                                   # not the container's first row
+            continue  # not the container's first row
         if not s.region:
             # An account-level source (the edge row above the regions) reaches the
             # row from above; when it sits to the side it loops into the target's
@@ -917,21 +940,21 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
             out.add(t.container)
             continue
         if s.region != t.region:
-            continue                                   # another region: cross-region
+            continue  # another region: cross-region
         if s.id in within:
             if band_of[s.id] != band_of[t.id]:
                 continue
             s_col, s_sub = within[s.id]
             t_col, t_sub = within[t.id]
             if s_sub == t_sub and s_col <= t_col:
-                continue                               # a forward hop along the row
+                continue  # a forward hop along the row
         elif kind_of.get(s.container) != "region":
             continue
         out.add(t.container)
     return out
 
 
-def _band_packing(spec: DiagramSpec) -> Tuple[Dict[int, int], Dict[int, int]]:
+def _band_packing(spec: DiagramSpec) -> tuple[dict[int, int], dict[int, int]]:
     """Return ``(band_start, band_min_lane)`` for per-band primary-axis packing.
 
     **Per-band packing (Req 12.5 quality refinement, Task 20).** The Task-19
@@ -978,18 +1001,18 @@ def _band_packing(spec: DiagramSpec) -> Tuple[Dict[int, int], Dict[int, int]]:
     band_of = _node_az_band(spec)
     kind_of = {c.id: c.kind for c in spec.containers}
     banded_kinds = BANDED_KINDS
-    lanes_by_band: Dict[int, list] = {}
+    lanes_by_band: dict[int, list] = {}
     # Whether a band's content is wrapped by its own container box. AZ nodes sit
     # inside an ``az`` box, and (G40) subnet-member nodes inside a ``subnet`` /
     # ``public_subnet`` box (top+bottom padding of their own); a VPC-direct
     # service-row band has NO box of its own (it lives loose in the VPC above the
     # AZ boxes), so it contributes no box padding to an inter-band gap.
-    band_has_box: Dict[int, bool] = {}
+    band_has_box: dict[int, bool] = {}
     #: max sub-row index per band — a horizontal band is one row per ``sub``
     #: (main row sub=0, api/observability sub=1), so a band's vertical extent is
     #: driven by its sub-row count, NOT by how many lanes it spans (lanes now read
     #: horizontally across the band; see :func:`_band_within`).
-    sub_rows_by_band: Dict[int, int] = {}
+    sub_rows_by_band: dict[int, int] = {}
     for n in spec.nodes:
         if n.container is not None and kind_of.get(n.container) in banded_kinds:
             b = band_of[n.id]
@@ -998,12 +1021,14 @@ def _band_packing(spec: DiagramSpec) -> Tuple[Dict[int, int], Dict[int, int]]:
             # container), so four stacked subnet bands sit 3*CONTAINER_PAD apart
             # — identical inter-box geometry to the two stacked az bands.
             band_has_box[b] = band_has_box.get(b, False) or kind_of.get(n.container) in (
-                "az", "subnet", "public_subnet"
+                "az",
+                "subnet",
+                "public_subnet",
             )
             sub_rows_by_band[b] = max(sub_rows_by_band.get(b, 0), n.sub)
 
-    band_min_lane: Dict[int, int] = {}
-    band_start: Dict[int, int] = {}
+    band_min_lane: dict[int, int] = {}
+    band_start: dict[int, int] = {}
     if not lanes_by_band:
         # Container-free synthetic spec: a single band 0, no packing offset, and
         # a zero min-lane so relative == absolute lane index (byte-unchanged).
@@ -1012,7 +1037,7 @@ def _band_packing(spec: DiagramSpec) -> Tuple[Dict[int, int], Dict[int, int]]:
     # (``_top_lane_containers``) starts that lane lower, so the container's top
     # border stays where it was and the lane opens INSIDE it.
     lane_containers = _top_lane_containers(spec)
-    band_lane: Dict[int, int] = {}
+    band_lane: dict[int, int] = {}
     for n in spec.nodes:
         if n.container in lane_containers:
             band_lane[band_of[n.id]] = TOP_LANE
@@ -1087,13 +1112,13 @@ def _band_packing(spec: DiagramSpec) -> Tuple[Dict[int, int], Dict[int, int]]:
 #: straight drops or level hops — the shape a reviewer drags it to by hand (the
 #: ``agent-task-queue`` dragged under its Lambda, the OCI ``streaming-events``
 #: dragged from the column bottom up to the row its feeds arrive on).
-CELL_TURN = 80        # one corner the route must make
-CELL_BLOCKED = 400    # aligned, but another node stands on the straight line
-CELL_BACK = 250       # target left of its source → a back-edge loop
-CELL_UP = 400         # target above its source → against the North–South flow
-CELL_ABOVE = 40       # a row above the region's first banded row (grows it up)
+CELL_TURN = 80  # one corner the route must make
+CELL_BLOCKED = 400  # aligned, but another node stands on the straight line
+CELL_BACK = 250  # target left of its source → a back-edge loop
+CELL_UP = 400  # target above its source → against the North–South flow
+CELL_ABOVE = 40  # a row above the region's first banded row (grows it up)
 CELL_EXTRA_COL = 300  # a third regional column (widens the region)
-CELL_SPLIT = 400      # the cell sits on another placed pair's straight line
+CELL_SPLIT = 400  # the cell sits on another placed pair's straight line
 
 #: Regional column offsets past the widest banded column: inner, outer, extra.
 _REGIONAL_COLS = (1, 2, 3)
@@ -1105,9 +1130,7 @@ _REGIONAL_COLS = (1, 2, 3)
 FEEDER_RISE = 200
 
 
-def _link_cost(
-    s: Tuple[int, int], t: Tuple[int, int], occupied: List[Tuple[int, int]]
-) -> int:
+def _link_cost(s: tuple[int, int], t: tuple[int, int], occupied: list[tuple[int, int]]) -> int:
     """Price one edge ``s → t`` between two node origins (see :data:`CELL_TURN`).
 
     The corner count is the route the router must draw under the directional
@@ -1148,13 +1171,13 @@ def _link_cost(
 def _place_loose_regional(
     loose: list,
     edges: tuple,
-    known: Dict[str, Tuple[int, int]],
-    col_x: Dict[int, int],
-    rows: List[int],
-    above_row: Optional[int],
+    known: dict[str, tuple[int, int]],
+    col_x: dict[int, int],
+    rows: list[int],
+    above_row: int | None,
     default_col: int,
     fallback_y: int,
-) -> Dict[str, Tuple[int, int]]:
+) -> dict[str, tuple[int, int]]:
     """Place unanchored regional nodes beside their placed neighbours (1.10.6).
 
     ``loose`` are the region's regional nodes with no banded anchor, in ``slot``
@@ -1179,16 +1202,14 @@ def _place_loose_regional(
     ties prefer the inner column, then the higher row. A pure, deterministic
     function of its inputs: every iteration is over declared or sorted order.
     """
-    pos: Dict[str, Tuple[int, int]] = dict(known)
-    out: Dict[str, Tuple[int, int]] = {}
+    pos: dict[str, tuple[int, int]] = dict(known)
+    out: dict[str, tuple[int, int]] = {}
     loose_ids = [m.id for m in loose]
     remaining = list(loose_ids)
-    placed_stack: List[str] = []
+    placed_stack: list[str] = []
 
-    def _neighbours(nid: str) -> List[Tuple[int, "object"]]:
-        return [
-            (i, e) for i, e in enumerate(edges) if nid in (e.source, e.target)
-        ]
+    def _neighbours(nid: str) -> list[tuple[int, object]]:
+        return [(i, e) for i, e in enumerate(edges) if nid in (e.source, e.target)]
 
     def _other(e, nid: str) -> str:
         return e.target if e.source == nid else e.source
@@ -1200,15 +1221,11 @@ def _place_loose_regional(
     min_row = min(base_rows) if base_rows else fallback_y
     regional_xs = set(col_x.values())
 
-    def _candidate_rows() -> List[int]:
+    def _candidate_rows() -> list[int]:
         # The lattice rows, plus one ROW_STEP either side of every node already in
         # a regional column — so a chain grows in straight drops from a node the
         # fallback stacked off the lattice (an AZ band row is not on it).
-        extra = {
-            y + d * row_step()
-            for (x, y) in pos.values() if x in regional_xs
-            for d in (-1, 1)
-        }
+        extra = {y + d * row_step() for (x, y) in pos.values() if x in regional_xs for d in (-1, 1)}
         return sorted(r for r in base_rows | extra if r >= min_row)
 
     def _cell_cost(nid: str, x: int, y: int) -> int:
@@ -1226,15 +1243,18 @@ def _place_loose_regional(
             a, b = pos.get(e.source), pos.get(e.target)
             if a is None or b is None:
                 continue
-            if a[0] == b[0] == x and min(a[1], b[1]) < y < max(a[1], b[1]):
-                cost += CELL_SPLIT
-            elif a[1] == b[1] == y and min(a[0], b[0]) < x < max(a[0], b[0]):
+            if (
+                a[0] == b[0] == x
+                and min(a[1], b[1]) < y < max(a[1], b[1])
+                or a[1] == b[1] == y
+                and min(a[0], b[0]) < x < max(a[0], b[0])
+            ):
                 cost += CELL_SPLIT
         return cost
 
     while remaining:
-        pick: Optional[str] = None
-        for anchor in reversed(placed_stack):          # depth-first: keep a chain together
+        pick: str | None = None
+        for anchor in reversed(placed_stack):  # depth-first: keep a chain together
             for _i, e in _neighbours(anchor):
                 other = _other(e, anchor)
                 if other in remaining:
@@ -1242,7 +1262,7 @@ def _place_loose_regional(
                     break
             if pick is not None:
                 break
-        if pick is None:                                # next edge from the placed set
+        if pick is None:  # next edge from the placed set
             for e in edges:
                 for a, b in ((e.source, e.target), (e.target, e.source)):
                     if a in pos and b in remaining:
@@ -1250,7 +1270,7 @@ def _place_loose_regional(
                         break
                 if pick is not None:
                     break
-        if pick is None:                                # isolated chain: stack below
+        if pick is None:  # isolated chain: stack below
             pick = remaining[0]
             x = col_x[default_col]
             y = fallback_y
@@ -1258,7 +1278,7 @@ def _place_loose_regional(
                 y += row_step()
             out[pick] = (default_col, y)
         else:
-            best: Optional[Tuple[int, int, int]] = None
+            best: tuple[int, int, int] | None = None
             candidate_rows = _candidate_rows()
             for col in _REGIONAL_COLS:
                 x = col_x[col]
@@ -1281,7 +1301,7 @@ def _place_loose_regional(
     return out
 
 
-def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
+def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
     """Place every node with **no** region offset, at the base origin.
 
     Pure index→coordinate mapping from ``(lane, region, slot, sub)`` and the
@@ -1331,9 +1351,8 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
     # vpc / az boxes but no region container (the pre-1.10.3 nesting) sizes its
     # zone boxes around tier bands, and compacting those bands would stack the
     # zone boxes on top of each other.
-    account_only = (
-        any(c.kind == "account" for c in spec.containers)
-        and all(c.kind == "account" for c in spec.containers)
+    account_only = any(c.kind == "account" for c in spec.containers) and all(
+        c.kind == "account" for c in spec.containers
     )
     compact = spec.compact or account_only
     #: Primary-axis offset of each occupied lane when compacting: its rank times
@@ -1342,7 +1361,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
     #: ``_EXTERNAL_TOP_STEP`` / ``_EXTERNAL_BOTTOM_STEP`` away, so the external
     #: row stays clear of the account border (no straddle, no spill). A spec that
     #: is not account-only gets exactly ``rank * primary_step``.
-    lane_offset: Dict[int, int] = {}
+    lane_offset: dict[int, int] = {}
     if compact:
         occupied = sorted({LANE_INDEX[n.lane] for n in spec.nodes})
         offset, prev = 0, None
@@ -1386,31 +1405,36 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
     # Excluding it here keeps the default columnar placement byte-identical for
     # every spec that sets no ``band``.
     _band_nodes = {
-        n.id: n.band for n in spec.nodes
+        n.id: n.band
+        for n in spec.nodes
         if getattr(n, "band", None) in ("south", "account-south", "north", "account-north")
-        and n.container is not None and kind_of.get(n.container) == "region"
+        and n.container is not None
+        and kind_of.get(n.container) == "region"
     }
     region_direct = {
-        n.id for n in spec.nodes
-        if n.container is not None and kind_of.get(n.container) == "region"
+        n.id
+        for n in spec.nodes
+        if n.container is not None
+        and kind_of.get(n.container) == "region"
         and n.id not in _band_nodes
     }
-    regional_col_x: Dict[str, int] = {}
-    regional_y: Dict[str, int] = {}
+    regional_col_x: dict[str, int] = {}
+    regional_y: dict[str, int] = {}
     #: Regional column offset past the widest banded column (1 inner, 2 outer,
     #: 3 extra), per regional node; 0 for a node placed at an absolute x.
-    regional_col: Dict[str, int] = {}
+    regional_col: dict[str, int] = {}
     #: 1.10.6: regional nodes placed directly above a banded anchor (absolute x).
-    regional_abs_x: Dict[str, int] = {}
+    regional_abs_x: dict[str, int] = {}
 
     # 1.10.7 (M4): per-lane slot ranks for an account-only spec (see above).
     # Only non-banded, non-region-direct nodes are ranked; every other node keeps
     # its declared slot.
-    slot_rank: Dict[str, int] = {}
+    slot_rank: dict[str, int] = {}
     if account_only:
-        lane_slots: Dict[Tuple[str, str], List[int]] = {}
+        lane_slots: dict[tuple[str, str], list[int]] = {}
         free_nodes = [
-            n for n in spec.nodes
+            n
+            for n in spec.nodes
             if n.id not in region_direct
             and not (n.container is not None and kind_of.get(n.container) in banded_kinds)
         ]
@@ -1422,42 +1446,43 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
         }
         slot_rank = {n.id: rank_of[(n.lane, n.region)][n.slot] for n in free_nodes}
 
-    def _free_origin(node) -> Tuple[int, int]:
+    def _free_origin(node) -> tuple[int, int]:
         """The non-banded (lane → primary, slot → secondary) origin of ``node``."""
         lane_i = LANE_INDEX[node.lane]
         primary = lane_offset[lane_i] if compact else lane_i * primary_step
         slot = slot_rank.get(node.id, node.slot)
         if spec.axis == "north-south":
-            return (base_x + slot * col_step() + node.sub * sub_step(),
-                    base_y + primary)
-        return (base_x + primary,
-                base_y + slot * row_step() + node.sub * sub_step())
+            return (base_x + slot * col_step() + node.sub * sub_step(), base_y + primary)
+        return (base_x + primary, base_y + slot * row_step() + node.sub * sub_step())
 
     if region_direct and spec.axis == "north-south":
-        banded_y: Dict[str, int] = {}
-        banded_x: Dict[str, int] = {}
+        banded_y: dict[str, int] = {}
+        banded_x: dict[str, int] = {}
         for n in spec.nodes:
             if n.id in band_within and n.container is not None:
                 regional_col_x[n.region] = max(
                     regional_col_x.get(n.region, 0), band_within[n.id][0]
                 )
-                banded_y[n.id] = base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
+                banded_y[n.id] = (
+                    base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
+                )
                 banded_x[n.id] = base_x + band_within[n.id][0] * col_step()
         # Account-level / external nodes keep their lane-grid origin; they are
         # known positions a regional node may be placed next to.
         free_xy = {
-            n.id: _free_origin(n) for n in spec.nodes
+            n.id: _free_origin(n)
+            for n in spec.nodes
             if n.region == "" and n.id not in band_within and n.id not in region_direct
         }
         region_of = {n.id: n.region for n in spec.nodes}
-        by_region: Dict[str, list] = {}
+        by_region: dict[str, list] = {}
         for n in spec.nodes:
             if n.id in region_direct:
                 by_region.setdefault(n.region, []).append(n)
-        anchored_count: Dict[str, int] = {}
+        anchored_count: dict[str, int] = {}
         for region, members in by_region.items():
             member_ids = {m.id for m in members}
-            anchors: Dict[str, List[int]] = {m.id: [] for m in members}
+            anchors: dict[str, list[int]] = {m.id: [] for m in members}
             for e in spec.edges:
                 for reg, other in ((e.source, e.target), (e.target, e.source)):
                     if reg in member_ids and other in banded_y and region_of.get(other) == region:
@@ -1490,22 +1515,28 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             above_ok = feeder_y is not None and all(
                 feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
                 >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
-                for (_x, y) in free_xy.values() if y < first_banded
+                for (_x, y) in free_xy.values()
+                if y < first_banded
             )
-            feeder: List = []
+            feeder: list = []
             for m in list(single):
                 if any(e.target == m.id for e in spec.edges):
-                    continue                    # not an entry point of the flow
+                    continue  # not an entry point of the flow
                 partners = [
-                    (e.source, e.target) for e in spec.edges
+                    (e.source, e.target)
+                    for e in spec.edges
                     if m.id in (e.source, e.target)
                     and (e.target if e.source == m.id else e.source) in banded_y
                     and region_of.get(e.target if e.source == m.id else e.source) == region
                 ]
                 anchor_ids = {t for s, t in partners if s == m.id}
-                if (above_ok and partners and all(s == m.id for s, _t in partners)
-                        and len(anchor_ids) == 1
-                        and banded_y[next(iter(anchor_ids))] == first_banded):
+                if (
+                    above_ok
+                    and partners
+                    and all(s == m.id for s, _t in partners)
+                    and len(anchor_ids) == 1
+                    and banded_y[next(iter(anchor_ids))] == first_banded
+                ):
                     feeder.append((m, next(iter(anchor_ids))))
             taken_above: set = set()
             for m, anchor in feeder:
@@ -1537,17 +1568,21 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
                 regional_col[m.id] = 2 if two_cols else 1
             if not two_cols:
                 used |= {regional_y[m.id] for m in single}
-            nxt = (max(used) + row_step()) if used else (
-                base_y + (min(band_start.values()) if band_start else 0))
+            nxt = (
+                (max(used) + row_step())
+                if used
+                else (base_y + (min(band_start.values()) if band_start else 0))
+            )
             if loose:
                 # 1.10.6: place the unanchored nodes beside their placed
                 # neighbours instead of stacking them all under the column.
                 col_x = {
-                    off: base_x + (regional_col_x.get(region, 0) + off) * col_step()
+                    off: base_x
+                    + (regional_col_x.get(region, 0) + off) * col_step()
                     + 2 * CONTAINER_PAD
                     for off in _REGIONAL_COLS
                 }
-                known: Dict[str, Tuple[int, int]] = dict(free_xy)
+                known: dict[str, tuple[int, int]] = dict(free_xy)
                 for n in spec.nodes:
                     if n.id in banded_x and n.region == region:
                         known[n.id] = (banded_x[n.id], banded_y[n.id])
@@ -1557,17 +1592,19 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
                     if m.id in regional_abs_x:
                         known[m.id] = (regional_abs_x[m.id], regional_y[m.id])
                 region_rows = sorted(
-                    {banded_y[n.id] for n in spec.nodes
-                     if n.id in banded_y and n.region == region}
+                    {banded_y[n.id] for n in spec.nodes if n.id in banded_y and n.region == region}
                     | {regional_y[m.id] for m in single + multi}
                 )
                 feeder_rows = {regional_y[m.id] for m, _a in feeder if m.id in regional_abs_x}
                 first_row = region_rows[0] if region_rows else nxt
                 last_row = max(region_rows + [nxt])
                 rows = sorted(
-                    set(region_rows) | feeder_rows
-                    | {first_row + k * row_step()
-                       for k in range(0, (last_row - first_row) // row_step() + len(loose) + 2)}
+                    set(region_rows)
+                    | feeder_rows
+                    | {
+                        first_row + k * row_step()
+                        for k in range(0, (last_row - first_row) // row_step() + len(loose) + 2)
+                    }
                 )
                 # The row above the first banded row is usable only when the
                 # region can grow up into it and still clear every account-level
@@ -1579,12 +1616,23 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
                     (y + ICON_SIZE + LABEL_BAND for (_x, y) in free_xy.values() if y < first_row),
                     default=None,
                 )
-                above_row = above if (
-                    region_rows and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD)
-                ) else None
+                above_row = (
+                    above
+                    if (
+                        region_rows
+                        and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD)
+                    )
+                    else None
+                )
                 cells = _place_loose_regional(
-                    loose, spec.edges, known, col_x, rows, above_row,
-                    default_col=2 if two_cols else 1, fallback_y=nxt,
+                    loose,
+                    spec.edges,
+                    known,
+                    col_x,
+                    rows,
+                    above_row,
+                    default_col=2 if two_cols else 1,
+                    fallback_y=nxt,
                 )
                 for m in loose:
                     regional_col[m.id], regional_y[m.id] = cells[m.id]
@@ -1598,7 +1646,10 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             ref = max(sorted(anchored_count), key=lambda r: anchored_count[r])
             ref_pos = {
                 (m.role, m.lane, m.slot, m.sub): (
-                    regional_y[m.id], regional_col[m.id], regional_abs_x.get(m.id))
+                    regional_y[m.id],
+                    regional_col[m.id],
+                    regional_abs_x.get(m.id),
+                )
                 for m in by_region[ref]
             }
             for region, members in by_region.items():
@@ -1619,7 +1670,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
     # running width would exceed the band width budget; a declared band group
     # (``spec.band_groups``) keeps its members CONTIGUOUS (laid out as a block,
     # never split across the wrap). Pure, deterministic function of the spec.
-    band_xy: Dict[str, Tuple[int, int]] = {}
+    band_xy: dict[str, tuple[int, int]] = {}
     if _band_nodes and spec.axis == "north-south":
         # The banded (VPC/AZ/subnet) content top and bottom, and the
         # regional-column content bottom, in model coordinates relative to
@@ -1640,8 +1691,11 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
         # the band wraps at roughly the VPC width (it never runs narrower than a
         # four-column row, so a short CI/CD strip stays on one row).
         max_band_col = max(
-            (band_within[n.id][0] for n in spec.nodes
-             if n.id in band_within and n.id not in _band_nodes),
+            (
+                band_within[n.id][0]
+                for n in spec.nodes
+                if n.id in band_within and n.id not in _band_nodes
+            ),
             default=3,
         )
         # Width budget = VPC banded columns wide, at least 4 columns, so a band
@@ -1649,7 +1703,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
         width_cols = max(max_band_col + 1, 4)
         # Group membership: a node in a declared band_group is laid as a
         # contiguous block, ordered by the group's declaration index.
-        group_of: Dict[str, int] = {}
+        group_of: dict[str, int] = {}
         for gi, (_cap, members_ids) in enumerate(getattr(spec, "band_groups", ()) or ()):
             for mid in members_ids:
                 group_of[mid] = gi
@@ -1659,20 +1713,22 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
         acct_north_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "account-north"]
         slot_of = {n.id: (n.band_row, n.slot, n.id) for n in spec.nodes}
 
-        def _lay_band(ids: List[str], y0: int) -> int:
+        def _lay_band(ids: list[str], y0: int) -> int:
             """Lay ``ids`` left→right from ``y0``, wrapping at ``width_cols``;
             grouped members stay contiguous (sorted by group index). Returns the
             bottom y used."""
+
             def _order_key(nid: str):
                 # Grouped nodes sort ahead by group index; ungrouped follow by
                 # their own (band_row, slot, id). Within either, slot order wins.
                 gi = group_of.get(nid, 10_000 + slot_of[nid][1])
                 return (gi, slot_of[nid])
+
             ordered = sorted(ids, key=_order_key)
             col = 0
             row = 0
             bottom = y0
-            prev_band_row: Optional[int] = None
+            prev_band_row: int | None = None
             for nid in ordered:
                 # 1.13.0 (feedback D, rev-i/rev-k): honour an explicit
                 # ``band_row`` change as a HARD row break — a node whose
@@ -1687,8 +1743,9 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
                 # wrap fires, exactly as before. The width-cols wrap still applies
                 # WITHIN a band_row, so a row wider than the budget wraps too.
                 this_band_row = slot_of[nid][0]
-                if (prev_band_row is not None and this_band_row != prev_band_row) \
-                        or col >= width_cols:
+                if (
+                    prev_band_row is not None and this_band_row != prev_band_row
+                ) or col >= width_cols:
                     row += 1
                     col = 0
                 prev_band_row = this_band_row
@@ -1699,7 +1756,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
                 col += 1
             return bottom
 
-        def _lay_band_up(ids: List[str], y_bottom: int) -> None:
+        def _lay_band_up(ids: list[str], y_bottom: int) -> None:
             """Lay ``ids`` as horizontal rows ABOVE ``y_bottom`` (band_row 0 just
             above it, higher band_row further up), left→right by slot within each
             declared band_row. Rows are the author's ``band_row`` groups so a
@@ -1709,8 +1766,9 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             # sits just above y_bottom; larger band_row rises further.
             step = row_step() + LABEL_BAND
             for ri, br in enumerate(rows):
-                row_ids = sorted((n for n in ids if slot_of[n][0] == br),
-                                 key=lambda nid: slot_of[nid][1])
+                row_ids = sorted(
+                    (n for n in ids if slot_of[n][0] == br), key=lambda nid: slot_of[nid][1]
+                )
                 y = y_bottom - (ri + 1) * step
                 for col, nid in enumerate(row_ids):
                     band_xy[nid] = (base_x + col * col_step(), y)
@@ -1741,21 +1799,22 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             # Region caption chrome), not to a lane index the external rows share.
             region_top = banded_top
             if any(c.kind == "region" for c in spec.containers):
-                region_top -= (CONTAINER_LABEL_BAND + CONTAINER_PAD)
+                region_top -= CONTAINER_LABEL_BAND + CONTAINER_PAD
             _lay_band_up(acct_north_ids, region_top - row_step())
 
     # 1.10.6: a region of container-free nodes whose box reserves a caption lane
     # (``_top_lane_containers``) starts its rows one lane lower, so the box's top
     # border stays put and the lane opens inside it.
     lane_ids = _top_lane_containers(spec)
-    free_lane_shift: Dict[str, int] = {
+    free_lane_shift: dict[str, int] = {
         region: TOP_LANE
         for region, leaf in _leaf_region_containers(spec).items()
-        if len(leaf) == 1 and leaf[0].id in lane_ids
+        if len(leaf) == 1
+        and leaf[0].id in lane_ids
         and any(n.region == region and n.container is None for n in spec.nodes)
     }
 
-    placed: Dict[str, Box] = {}
+    placed: dict[str, Box] = {}
     # Theme 18 (1.10.11): on a NON-compact North–South spec that still has an
     # account/boundary envelope (e.g. cluster ⊃ namespace, or account ⊃ region ⊃
     # vpc) with an external row (actors / on-premises) above it, the in-boundary
@@ -1838,17 +1897,22 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
     # split.
     _right_modes = ("right", "right-keep-regional-left")
     _vpc_side = getattr(spec, "vpc_side", "auto")
-    if (_vpc_side in _right_modes and spec.axis == "north-south"
-            and regional_col):
+    if _vpc_side in _right_modes and spec.axis == "north-south" and regional_col:
         _keep_regional_left = _vpc_side == "right-keep-regional-left"
         for region in sorted({n.region for n in spec.nodes if n.id in regional_col}):
-            reg_ids = [n.id for n in spec.nodes
-                       if n.region == region and n.id in regional_col
-                       and n.id not in regional_abs_x]
-            band_ids = [n.id for n in spec.nodes
-                        if n.region == region and n.id in band_within
-                        and n.container is not None
-                        and kind_of.get(n.container) in banded_kinds]
+            reg_ids = [
+                n.id
+                for n in spec.nodes
+                if n.region == region and n.id in regional_col and n.id not in regional_abs_x
+            ]
+            band_ids = [
+                n.id
+                for n in spec.nodes
+                if n.region == region
+                and n.id in band_within
+                and n.container is not None
+                and kind_of.get(n.container) in banded_kinds
+            ]
             if not reg_ids or not band_ids:
                 continue
             # The network block is inserted right after the last regional
@@ -1861,8 +1925,11 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             # right of the region's RIGHTMOST column, so no regional column is
             # moved and the spine is not split.
             band_set = set(band_ids)
-            feeders = [regional_col[e.source] for e in spec.edges
-                       if e.source in reg_ids and e.target in band_set]
+            feeders = [
+                regional_col[e.source]
+                for e in spec.edges
+                if e.source in reg_ids and e.target in band_set
+            ]
             if _keep_regional_left:
                 k = max(regional_col[i] for i in reg_ids)
             else:
@@ -1873,15 +1940,18 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> Dict[str, Box]:
             moved = [(i, band_shift) for i in band_ids]
             if not _keep_regional_left:
                 moved += [(i, tail_shift) for i in reg_ids if regional_col[i] > k]
-            moved += [(i, band_shift) for i in regional_abs_x
-                      if any(n.id == i and n.region == region for n in spec.nodes)]
+            moved += [
+                (i, band_shift)
+                for i in regional_abs_x
+                if any(n.id == i and n.region == region for n in spec.nodes)
+            ]
             for nid, dx in moved:
                 b = placed[nid]
                 placed[nid] = Box(nid, _snap(b.x + dx), b.y, b.w, b.h)
     return placed
 
 
-def _region_secondary_offset(spec: DiagramSpec, base: Dict[str, Box]) -> int:
+def _region_secondary_offset(spec: DiagramSpec, base: dict[str, Box]) -> int:
     """Return the content-derived, grid-aligned secondary-axis step for region B.
 
     Region B is region A **translated along the secondary axis** so the two
@@ -1894,9 +1964,7 @@ def _region_secondary_offset(spec: DiagramSpec, base: Dict[str, Box]) -> int:
     and is never smaller than :data:`REGION_GAP`.
     """
     secondary = _secondary_axis(spec.axis)
-    a_boxes = [
-        base[n.id].footprint(LABEL_BAND) for n in spec.nodes if n.region == "a"
-    ]
+    a_boxes = [base[n.id].footprint(LABEL_BAND) for n in spec.nodes if n.region == "a"]
     if not a_boxes:
         return _snap(region_gap())
     lo = min(_extent(b, secondary)[0] for b in a_boxes)
@@ -1905,7 +1973,7 @@ def _region_secondary_offset(spec: DiagramSpec, base: Dict[str, Box]) -> int:
     return _snap(extent + region_gap())
 
 
-def _region_primary_rebase(spec: DiagramSpec, base: Dict[str, Box]) -> int:
+def _region_primary_rebase(spec: DiagramSpec, base: dict[str, Box]) -> int:
     """Return the primary-axis shift that lifts region B's top band level with A.
 
     Theme 45 (1.10.11). A peer region sits beside region A along the *secondary*
@@ -1944,9 +2012,7 @@ def _region_primary_rebase(spec: DiagramSpec, base: Dict[str, Box]) -> int:
     return _snap(top_a - top_b)
 
 
-def _region_band_offsets(
-    spec: DiagramSpec, base: Dict[str, Box]
-) -> Dict[str, Tuple[int, int]]:
+def _region_band_offsets(spec: DiagramSpec, base: dict[str, Box]) -> dict[str, tuple[int, int]]:
     """Return ``region token -> (secondary_offset, primary_lift)`` for N peer bands.
 
     The generalisation (1.13.0) of the two-region placement
@@ -1982,12 +2048,8 @@ def _region_band_offsets(
     if not regions:
         return {}
 
-    def _foot_extent(token: str) -> Tuple[float, float]:
-        boxes = [
-            base[n.id].footprint(LABEL_BAND)
-            for n in spec.nodes
-            if n.region == token
-        ]
+    def _foot_extent(token: str) -> tuple[float, float]:
+        boxes = [base[n.id].footprint(LABEL_BAND) for n in spec.nodes if n.region == token]
         lo = min(_extent(b, secondary)[0] for b in boxes)
         hi = max(_extent(b, secondary)[0] + _extent(b, secondary)[1] for b in boxes)
         return lo, hi
@@ -1998,7 +2060,7 @@ def _region_band_offsets(
 
     top_first = _primary_top(regions[0])
     gap = region_gap()
-    out: Dict[str, Tuple[int, int]] = {}
+    out: dict[str, tuple[int, int]] = {}
     # ``secondary_offset`` is a DELTA added to each band node's own secondary low
     # (place_nodes applies ``low + offset``), exactly as the two-region path did.
     # Band k's delta is the cumulative ``sum(extent(j) + gap for j < k)`` of every
@@ -2019,7 +2081,7 @@ def _region_band_offsets(
 # ---------------------------------------------------------------------------
 
 
-def _container_axes(spec: DiagramSpec) -> Tuple[str, str]:
+def _container_axes(spec: DiagramSpec) -> tuple[str, str]:
     """Return ``(primary, secondary)`` axis letters for the diagram.
 
     The **primary** axis is the one lanes/tiers step along (so az/tier bands
@@ -2039,16 +2101,16 @@ def _container_axes(spec: DiagramSpec) -> Tuple[str, str]:
     )
 
 
-def _children_of(spec: DiagramSpec) -> Dict[Optional[str], list]:
+def _children_of(spec: DiagramSpec) -> dict[str | None, list]:
     """Map each container id (and ``None`` for the roots) to its child container
     specs, via the declared ``parent`` links."""
-    kids: Dict[Optional[str], list] = {}
+    kids: dict[str | None, list] = {}
     for c in spec.containers:
         kids.setdefault(c.parent, []).append(c)
     return kids
 
 
-def _leaf_region_containers(spec: DiagramSpec) -> Dict[str, list]:
+def _leaf_region_containers(spec: DiagramSpec) -> dict[str, list]:
     """Return, per region, the ordered list of its **deepest** containers.
 
     A node of region *r* is wrapped by the deepest container of region *r*. When
@@ -2058,10 +2120,10 @@ def _leaf_region_containers(spec: DiagramSpec) -> Dict[str, list]:
     leaf. Declaration order is preserved so az/subnet bands map deterministically
     to tier bands.
     """
-    by_region_kind: Dict[Tuple[str, str], list] = {}
+    by_region_kind: dict[tuple[str, str], list] = {}
     for c in spec.containers:
         by_region_kind.setdefault((c.region, c.kind), []).append(c)
-    leaves: Dict[str, list] = {}
+    leaves: dict[str, list] = {}
     for c in spec.containers:
         if c.kind == "account":
             continue
@@ -2084,9 +2146,7 @@ def _leaf_region_containers(spec: DiagramSpec) -> Dict[str, list]:
     return leaves
 
 
-def _assign_nodes_to_leaves(
-    spec: DiagramSpec, placed: Dict[str, Box]
-) -> Dict[str, list]:
+def _assign_nodes_to_leaves(spec: DiagramSpec, placed: dict[str, Box]) -> dict[str, list]:
     """Assign each region-scoped node to its owning container id.
 
     Membership is **declared-first, geometric-fallback**:
@@ -2121,7 +2181,7 @@ def _assign_nodes_to_leaves(
     account_id = next((c.id for c in spec.containers if c.kind == "account"), None)
     external_lanes = {"actors", "on-premises"}
 
-    assignment: Dict[str, list] = {c.id: [] for c in spec.containers}
+    assignment: dict[str, list] = {c.id: [] for c in spec.containers}
 
     # 1. Declared membership is authoritative — assign those nodes directly.
     #    EXCEPT an ``external=True`` node (1.11.0 ITEM B, correction R2-2): it is
@@ -2146,12 +2206,13 @@ def _assign_nodes_to_leaves(
     for n in spec.nodes:
         _is_external = getattr(n, "external", False)
         _external_band = (
-            n.container is not None
-            and kind_of_container.get(n.container) in _EXTERNAL_BAND_KINDS
+            n.container is not None and kind_of_container.get(n.container) in _EXTERNAL_BAND_KINDS
         )
         if n.container is not None and (not _is_external or _external_band):
-            if (getattr(n, "band", None) in ("account-south", "account-north")
-                    and account_id is not None):
+            if (
+                getattr(n, "band", None) in ("account-south", "account-north")
+                and account_id is not None
+            ):
                 assignment[account_id].append(n.id)
             else:
                 assignment[n.container].append(n.id)
@@ -2194,7 +2255,7 @@ def _assign_nodes_to_leaves(
         n_leaves = len(leaf_list)
         # Partition the tier coordinates evenly across the leaves (ceil split).
         per = (len(tiers) + n_leaves - 1) // n_leaves
-        tier_to_leaf: Dict[float, str] = {}
+        tier_to_leaf: dict[float, str] = {}
         for i, tier in enumerate(tiers):
             leaf_i = min(i // per, n_leaves - 1)
             tier_to_leaf[tier] = leaf_list[leaf_i].id
@@ -2203,7 +2264,7 @@ def _assign_nodes_to_leaves(
     return assignment
 
 
-def membership_from(spec: DiagramSpec, nodes: Dict[str, Box]) -> Dict[str, str]:
+def membership_from(spec: DiagramSpec, nodes: dict[str, Box]) -> dict[str, str]:
     """``{node_id: container_id}`` for every placed node — ``""`` for a node no
     container owns (1.13.0, task item 13).
 
@@ -2215,7 +2276,7 @@ def membership_from(spec: DiagramSpec, nodes: Dict[str, Box]) -> Dict[str, str]:
     present = tuple(n for n in spec.nodes if n.id in nodes)
     sub = spec if len(present) == len(spec.nodes) else _replace_nodes(spec, present)
     assignment = _assign_nodes_to_leaves(sub, nodes)
-    out: Dict[str, str] = {n.id: "" for n in present}
+    out: dict[str, str] = {n.id: "" for n in present}
     for c in spec.containers:
         for nid in assignment.get(c.id, ()):
             if nid in out and not out[nid]:
@@ -2229,18 +2290,18 @@ def _replace_nodes(spec: DiagramSpec, nodes: tuple) -> DiagramSpec:
     return _dc_replace(spec, nodes=nodes)
 
 
-def container_chain(spec: DiagramSpec, cid: str) -> Tuple[str, ...]:
+def container_chain(spec: DiagramSpec, cid: str) -> tuple[str, ...]:
     """``cid`` and every ancestor container (declared ``parent`` links)."""
     parent_of = {c.id: c.parent for c in spec.containers}
-    out: List[str] = []
-    cur: Optional[str] = cid or None
+    out: list[str] = []
+    cur: str | None = cid or None
     while cur and cur not in out:
         out.append(cur)
         cur = parent_of.get(cur)
     return tuple(out)
 
 
-def _bbox(boxes: list) -> Tuple[float, float, float, float]:
+def _bbox(boxes: list) -> tuple[float, float, float, float]:
     """Return ``(x, y, right, bottom)`` bounding box of node **footprints**
     (icon + LABEL_BAND), matching the label-aware geometry validators."""
     fps = [b.footprint(LABEL_BAND) for b in boxes]
@@ -2252,9 +2313,7 @@ def _bbox(boxes: list) -> Tuple[float, float, float, float]:
     )
 
 
-
-
-def _extent(box: Box, axis: str) -> Tuple[float, float]:
+def _extent(box: Box, axis: str) -> tuple[float, float]:
     """Return ``(low, size)`` of a box along ``axis`` ('x' or 'y')."""
     if axis == "x":
         return box.x, box.w
@@ -2268,7 +2327,7 @@ def _with_extent(box: Box, axis: str, low: float, size: float) -> Box:
     return Box(box.id, box.x, low, box.w, size)
 
 
-def _stack_peer_azs_in_vpc(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) -> None:
+def _stack_peer_azs_in_vpc(boxes: dict[str, Box], spec: DiagramSpec, axis: str) -> None:
     """Give the peer AZ boxes of one VPC a shared secondary-axis range (Req 12.1/2).
 
     Peer AZs of a VPC are stacked along the **primary** axis (the AZ-band offset
@@ -2293,7 +2352,8 @@ def _stack_peer_azs_in_vpc(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) 
         if c.kind != "vpc":
             continue
         az_ids = [
-            ch.id for ch in child_containers.get(c.id, [])
+            ch.id
+            for ch in child_containers.get(c.id, [])
             if kind_of.get(ch.id) == "az" and ch.id in boxes
         ]
         # G40 ([r3-nit5]): PARTITION a VPC's az children BY REGION and share a
@@ -2301,7 +2361,7 @@ def _stack_peer_azs_in_vpc(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) 
         # per region) → two groups of 1 → both skipped → the East-West region
         # spread is preserved. HA (two az of one region) → each region-group of 2
         # still shares its x-range → the N-S stack is preserved byte-identically.
-        by_region: Dict[Optional[str], list] = {}
+        by_region: dict[str | None, list] = {}
         for a in az_ids:
             by_region.setdefault(region_of.get(a), []).append(a)
         for group in by_region.values():
@@ -2314,7 +2374,7 @@ def _stack_peer_azs_in_vpc(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) 
                 boxes[a] = _with_extent(boxes[a], axis, low, size)
 
 
-def _equalize_peer_widths(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) -> None:
+def _equalize_peer_widths(boxes: dict[str, Box], spec: DiagramSpec, axis: str) -> None:
     """Give peer containers (same ``kind``, region-siblings) equal secondary-axis
     size (Req 4.3), widening the smaller band toward the pair's shared centre so
     each band's outer edge stays put.
@@ -2333,14 +2393,14 @@ def _equalize_peer_widths(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) -
 
     # Group peers: same kind, and the same "role" within the region so az bands
     # pair by tier ordinal. Use (kind, ordinal-within-region-kind).
-    ordinal: Dict[str, int] = {}
-    seen: Dict[Tuple[str, str], int] = {}
+    ordinal: dict[str, int] = {}
+    seen: dict[tuple[str, str], int] = {}
     for c in spec.containers:
         key = (c.kind, c.region)
         ordinal[c.id] = seen.get(key, 0)
         seen[key] = ordinal[c.id] + 1
 
-    groups: Dict[Tuple[str, int], list] = {}
+    groups: dict[tuple[str, int], list] = {}
     for cid, box in boxes.items():
         if kind_of.get(cid) == "account":
             continue
@@ -2359,8 +2419,7 @@ def _equalize_peer_widths(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) -
         target = max(_extent(boxes[cid], axis)[1] for cid in eligible)
         # Overall pair centre along the axis (mean of member centres).
         centres = [
-            _extent(boxes[cid], axis)[0] + _extent(boxes[cid], axis)[1] / 2.0
-            for cid in peers
+            _extent(boxes[cid], axis)[0] + _extent(boxes[cid], axis)[1] / 2.0 for cid in peers
         ]
         pair_centre = (min(centres) + max(centres)) / 2.0
         # 1.13.0 (N-region): with THREE OR MORE peer bands, widening every band
@@ -2384,17 +2443,17 @@ def _equalize_peer_widths(boxes: Dict[str, Box], spec: DiagramSpec, axis: str) -
             elif centre <= pair_centre:
                 new_low = low - grow  # keep right edge (low + size) fixed
             else:
-                new_low = low         # keep low edge fixed, extend outward
+                new_low = low  # keep low edge fixed, extend outward
             new_low = _snap(new_low)
             boxes[cid] = _with_extent(boxes[cid], axis, new_low, target)
 
 
 def _size_account(
     cid: str,
-    child_containers: Dict[Optional[str], list],
-    leaf_nodes: Dict[str, list],
-    placed: Dict[str, Box],
-    boxes: Dict[str, Box],
+    child_containers: dict[str | None, list],
+    leaf_nodes: dict[str, list],
+    placed: dict[str, Box],
+    boxes: dict[str, Box],
     pad: int,
 ) -> None:
     """Size the account envelope to wrap every child band + ``pad``, snug (Req 4.5).
@@ -2420,5 +2479,10 @@ def _size_account(
     # Same caption strip as ``_size`` (v1.6.0): the account's own caption is drawn
     # inside its top edge, so the top pad reserves the band plus real clearance.
     top = pad + CONTAINER_LABEL_BAND
-    boxes[cid] = Box(cid, _snap(x0 - pad), _snap(y0 - top),
-                     _snap((x1 - x0) + 2 * pad), _snap((y1 - y0) + top + pad))
+    boxes[cid] = Box(
+        cid,
+        _snap(x0 - pad),
+        _snap(y0 - top),
+        _snap((x1 - x0) + 2 * pad),
+        _snap((y1 - y0) + top + pad),
+    )

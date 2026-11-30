@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import struct
 from pathlib import Path
-from typing import List, Optional, Set
 
 from rule_engine.constants import resolve_bundled_dir
 
@@ -42,8 +41,8 @@ DEFAULT_MANIFEST = resolve_bundled_dir("mappings") / "azure2-shapes.json"
 # Default draw.io desktop asar locations by platform (best-effort).
 _ASAR_CANDIDATES = (
     "/Applications/draw.io.app/Contents/Resources/app.asar",  # macOS
-    "/usr/lib/drawio/resources/app.asar",                     # Linux (deb)
-    "/opt/drawio/resources/app.asar",                         # Linux (alt)
+    "/usr/lib/drawio/resources/app.asar",  # Linux (deb)
+    "/opt/drawio/resources/app.asar",  # Linux (alt)
 )
 
 
@@ -70,7 +69,7 @@ def _read_asar_header(asar_path: Path) -> dict:
     return json.loads(raw[:end])
 
 
-def _find_node(node: dict, target: str) -> Optional[dict]:
+def _find_node(node: dict, target: str) -> dict | None:
     """Depth-first search for the sub-tree named ``target`` (a directory)."""
     for name, child in node.get("files", {}).items():
         if name == target and "files" in child:
@@ -82,7 +81,7 @@ def _find_node(node: dict, target: str) -> Optional[dict]:
     return None
 
 
-def extract_azure2_paths(asar_path: str | Path) -> List[str]:
+def extract_azure2_paths(asar_path: str | Path) -> list[str]:
     """Return every ``img/lib/azure2/*.svg`` path bundled in ``app.asar``.
 
     Raises :class:`FileNotFoundError` if the asar is missing, or ``ValueError``
@@ -94,7 +93,7 @@ def extract_azure2_paths(asar_path: str | Path) -> List[str]:
     node = _find_node(header, "azure2")
     if node is None:
         raise ValueError(f"no azure2 shape directory found in {asar_path}")
-    out: List[str] = []
+    out: list[str] = []
 
     def walk(n: dict, path: str) -> None:
         for name, child in n.get("files", {}).items():
@@ -108,7 +107,7 @@ def extract_azure2_paths(asar_path: str | Path) -> List[str]:
     return sorted(out)
 
 
-def find_asar() -> Optional[Path]:
+def find_asar() -> Path | None:
     """Return the first draw.io ``app.asar`` found in a default location."""
     for cand in _ASAR_CANDIDATES:
         p = Path(cand)
@@ -117,7 +116,7 @@ def find_asar() -> Optional[Path]:
     return None
 
 
-def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Optional[Set[str]]:
+def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> set[str] | None:
     """Load the committed azure2 path manifest as a set, or ``None`` if absent."""
     path = Path(path)
     if not path.is_file():
@@ -132,12 +131,10 @@ def load_manifest(path: str | Path = DEFAULT_MANIFEST) -> Optional[Set[str]]:
     return set(paths) or None
 
 
-def write_manifest(paths: List[str], out: str | Path = DEFAULT_MANIFEST) -> None:
+def write_manifest(paths: list[str], out: str | Path = DEFAULT_MANIFEST) -> None:
     """Write the sorted azure2 path manifest to ``out`` (deterministic JSON)."""
     payload = {"library": "azure2", "count": len(paths), "paths": sorted(paths)}
-    Path(out).write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    Path(out).write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -149,7 +146,7 @@ import re as _re
 AWS4_MANIFEST = resolve_bundled_dir("mappings") / "aws4-icons.json"
 
 
-def extract_aws4_ids(asar_path: str | Path) -> List[str]:
+def extract_aws4_ids(asar_path: str | Path) -> list[str]:
     """Return every ``mxgraph.aws4.<id>`` stencil id referenced in ``app.asar``.
 
     The aws4 library registers service ``resIcon``s, group ``grIcon``s, and shape
@@ -164,7 +161,7 @@ def extract_aws4_ids(asar_path: str | Path) -> List[str]:
     return sorted(set(_re.findall(r"mxgraph\.aws4\.([A-Za-z0-9_]+)", data)))
 
 
-def _curated_aws4_ids(mappings_dir: Optional[Path] = None) -> Set[str]:
+def _curated_aws4_ids(mappings_dir: Path | None = None) -> set[str]:
     """The verified aws4 ids listed in the curated mappings/aws-icons.yaml.
 
     ``mappings_dir`` defaults to the shared repo → bundled-payload → CWD
@@ -178,7 +175,7 @@ def _curated_aws4_ids(mappings_dir: Optional[Path] = None) -> Set[str]:
     return set(_re.findall(r"mxgraph\.aws4\.([A-Za-z0-9_]+)", text))
 
 
-def build_aws4_manifest(asar_path: str | Path, mappings_dir: Optional[Path] = None) -> List[str]:
+def build_aws4_manifest(asar_path: str | Path, mappings_dir: Path | None = None) -> list[str]:
     """Return the union of asar-extracted and curated aws4 ids (sorted).
 
     The union covers ids the asar scan misses (e.g. ``bedrock``, ``group_account``,
@@ -190,7 +187,7 @@ def build_aws4_manifest(asar_path: str | Path, mappings_dir: Optional[Path] = No
     return sorted(extracted | curated)
 
 
-def load_aws4_manifest(path: str | Path = AWS4_MANIFEST) -> Optional[Set[str]]:
+def load_aws4_manifest(path: str | Path = AWS4_MANIFEST) -> set[str] | None:
     """Load the committed aws4 id manifest as a set, or ``None`` if absent."""
     path = Path(path)
     if not path.is_file():
@@ -205,12 +202,10 @@ def load_aws4_manifest(path: str | Path = AWS4_MANIFEST) -> Optional[Set[str]]:
     return set(ids) or None
 
 
-def write_aws4_manifest(ids: List[str], out: str | Path = AWS4_MANIFEST) -> None:
+def write_aws4_manifest(ids: list[str], out: str | Path = AWS4_MANIFEST) -> None:
     """Write the sorted aws4 id manifest to ``out`` (deterministic JSON)."""
     payload = {"library": "mxgraph.aws4", "count": len(ids), "ids": sorted(ids)}
-    Path(out).write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    Path(out).write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -233,7 +228,7 @@ DRAWIO_STENCILS_MANIFEST = resolve_bundled_dir("mappings") / "drawio-stencils.js
 _DRAWIO_STENCIL_RE = _re.compile(r"mxgraph\.[a-z0-9_]+(?:\.[A-Za-z0-9_\-]+)+")
 
 
-def extract_drawio_stencil_ids(asar_path: str | Path) -> List[str]:
+def extract_drawio_stencil_ids(asar_path: str | Path) -> list[str]:
     """Return every ``mxgraph.<lib>.<id>`` stencil id referenced in ``app.asar``.
 
     A library name that is only a prefix of other ids (``mxgraph.ios7.icons``
@@ -251,7 +246,7 @@ def extract_drawio_stencil_ids(asar_path: str | Path) -> List[str]:
 
 def load_drawio_stencils_manifest(
     path: str | Path = DRAWIO_STENCILS_MANIFEST,
-) -> Optional[Set[str]]:
+) -> set[str] | None:
     """Load the committed built-in stencil id manifest, or ``None`` if absent."""
     path = Path(path)
     if not path.is_file():
@@ -267,7 +262,7 @@ def load_drawio_stencils_manifest(
 
 
 def write_drawio_stencils_manifest(
-    ids: List[str], out: str | Path = DRAWIO_STENCILS_MANIFEST
+    ids: list[str], out: str | Path = DRAWIO_STENCILS_MANIFEST
 ) -> None:
     """Write the sorted built-in stencil id manifest to ``out`` (deterministic JSON)."""
     payload = {
@@ -276,9 +271,7 @@ def write_drawio_stencils_manifest(
         "count": len(ids),
         "ids": sorted(ids),
     }
-    Path(out).write_text(
-        json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    Path(out).write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 __all__ = [

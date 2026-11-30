@@ -40,9 +40,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
 
 from rule_engine.assets.fetch import (
     ASSET_SOURCES,
@@ -50,8 +50,7 @@ from rule_engine.assets.fetch import (
     default_assets_root,
     provider_asset_pack,
 )
-from rule_engine.constants import BRAND_HEX
-from rule_engine.constants import NEUTRAL_RESOURCE_TYPES
+from rule_engine.constants import BRAND_HEX, NEUTRAL_RESOURCE_TYPES
 from rule_engine.constants import seed_icons as _seed_icons_source
 
 __all__ = [
@@ -280,7 +279,9 @@ def _discover_icons(provider: str, provider_dir: Path) -> list[IconEntry]:
 # --------------------------------------------------------------------------- #
 
 
-def _merge_icons(seed: Iterable[IconEntry], discovered: Iterable[IconEntry]) -> tuple[IconEntry, ...]:
+def _merge_icons(
+    seed: Iterable[IconEntry], discovered: Iterable[IconEntry]
+) -> tuple[IconEntry, ...]:
     """Merge seed and discovered icons, de-duplicating on ``icon_id``.
 
     Seed icons take precedence: a discovered entry whose ``icon_id`` collides

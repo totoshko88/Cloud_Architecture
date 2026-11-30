@@ -20,10 +20,10 @@ holds by construction: ``find_secrets(redact(x)) == []`` for every input.
 
 from __future__ import annotations
 
-import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any
 
 __all__ = [
     "REDACTED",
@@ -68,7 +68,7 @@ def normalize_key(name: str) -> str:
 #: ``PasswordLastUsed`` (``passwordlastused``), ``privateKeyType``
 #: (``privatekeytype``) and ``CustomerMasterKeySpec`` (``customermasterkeyspec``)
 #: stay metadata (R3.4).
-CREDENTIAL_SUFFIXES: Tuple[str, ...] = (
+CREDENTIAL_SUFFIXES: tuple[str, ...] = (
     "password",
     "passwd",
     "secret",
@@ -197,7 +197,7 @@ def _is_leaking_value(value: Any) -> bool:
 # over-matched. Public material is explicitly *not* here (see
 # :func:`value_secret_kind`): a CERTIFICATE / PUBLIC KEY block and the bare
 # label ``SecureString`` do not match (R3.4).
-_VALUE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+_VALUE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # PEM / OpenSSH / PGP PRIVATE KEY blocks. ``[A-Z]*`` covers RSA/EC/DSA/etc;
     # OPENSSH and PGP are spelled out. A PUBLIC KEY block does not match.
     (
@@ -255,7 +255,7 @@ _VALUE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def value_secret_kind(value: str) -> Optional[str]:
+def value_secret_kind(value: str) -> str | None:
     """Return the secret *kind* a string value embeds, or ``None``.
 
     Recognises, case-insensitively: PEM/OpenSSH/PGP ``PRIVATE KEY`` blocks;
@@ -273,7 +273,7 @@ def value_secret_kind(value: str) -> Optional[str]:
     return None
 
 
-def _decode_bytes(value: bytes) -> Optional[str]:
+def _decode_bytes(value: bytes) -> str | None:
     """Best-effort UTF-8 decode of a byte value (else ``None``)."""
     try:
         return value.decode("utf-8")
@@ -299,17 +299,13 @@ def _aws_key_pair_secret_keys(mapping: Mapping[Any, Any]) -> frozenset:
     not swept up.
     """
     values = list(mapping.values())
-    has_id = any(
-        isinstance(v, str) and _AWS_ACCESS_KEY_ID_RE.match(v) for v in values
-    )
+    has_id = any(isinstance(v, str) and _AWS_ACCESS_KEY_ID_RE.match(v) for v in values)
     if not has_id:
         return frozenset()
     return frozenset(
         k
         for k, v in mapping.items()
-        if isinstance(v, str)
-        and _AWS_SECRET_RE.match(v)
-        and not _AWS_ACCESS_KEY_ID_RE.match(v)
+        if isinstance(v, str) and _AWS_SECRET_RE.match(v) and not _AWS_ACCESS_KEY_ID_RE.match(v)
     )
 
 
@@ -318,7 +314,7 @@ def _aws_key_pair_secret_keys(mapping: Mapping[Any, Any]) -> frozenset:
 # ---------------------------------------------------------------------------
 
 
-def pair_redactions(mapping: Mapping[Any, Any]) -> Tuple[frozenset, frozenset]:
+def pair_redactions(mapping: Mapping[Any, Any]) -> tuple[frozenset, frozenset]:
     """Decide how a name/value-pair record is redacted (moved from collector).
 
     Returns ``(redact, passthrough)`` as sets of **lowercased** key names:
@@ -384,7 +380,7 @@ def _escape_pointer_token(token: str) -> str:
     return token.replace("~", "~0").replace("/", "~1")
 
 
-def _find(obj: Any, pointer: str, hits: List[SecretHit]) -> None:
+def _find(obj: Any, pointer: str, hits: list[SecretHit]) -> None:
     if isinstance(obj, Mapping):
         redact, passthrough = pair_redactions(obj)
         aws_secret_keys = _aws_key_pair_secret_keys(obj)
@@ -400,10 +396,7 @@ def _find(obj: Any, pointer: str, hits: List[SecretHit]) -> None:
             if isinstance(k, str) and k in aws_secret_keys and _is_leaking_value(v):
                 hits.append(SecretHit(location=child_ptr, kind="value:aws-secret-key"))
                 continue
-            if (
-                low is not None
-                and low in passthrough
-            ):
+            if low is not None and low in passthrough:
                 _find(v, child_ptr, hits)
                 continue
             if isinstance(k, str) and is_credential_key(k) and _is_leaking_value(v):
@@ -434,7 +427,7 @@ def _find(obj: Any, pointer: str, hits: List[SecretHit]) -> None:
         return
 
 
-def find_secrets(obj: Any) -> List[SecretHit]:
+def find_secrets(obj: Any) -> list[SecretHit]:
     """Return every secret in a parsed JSON/YAML object, with RFC 6901 pointers.
 
     Walks mappings and sequences recursively. A credential key with a leaking
@@ -443,7 +436,7 @@ def find_secrets(obj: Any) -> List[SecretHit]:
     :func:`value_secret_kind` recognises are all reported. The root pointer is
     ``""``.
     """
-    hits: List[SecretHit] = []
+    hits: list[SecretHit] = []
     _find(obj, "", hits)
     return hits
 
@@ -458,14 +451,14 @@ _ASSIGN_RE = re.compile(r"^\s*(?P<key>[A-Za-z0-9_.\-]+)\s*[:=]\s*(?P<val>.+?)\s*
 _TABLE_ROW_RE = re.compile(r"^\s*\|(?P<cells>[^|].*)\|\s*$")
 
 
-def _table_cells(line: str) -> Optional[List[str]]:
+def _table_cells(line: str) -> list[str] | None:
     m = _TABLE_ROW_RE.match(line)
     if not m:
         return None
     return [c.strip() for c in m.group("cells").split("|")]
 
 
-def scan_text(text: str) -> List[SecretHit]:
+def scan_text(text: str) -> list[SecretHit]:
     """Scan non-JSON text for secrets, locating each as ``line:<n>`` (1-based).
 
     Handles three shapes per line, plus a bare value scan:
@@ -476,7 +469,7 @@ def scan_text(text: str) -> List[SecretHit]:
     * any line whose raw text embeds a secret value (a PEM block line, an inline
       assignment) via :func:`value_secret_kind`.
     """
-    hits: List[SecretHit] = []
+    hits: list[SecretHit] = []
     for idx, line in enumerate(text.splitlines(), start=1):
         loc = f"line:{idx}"
         reported = False
@@ -485,9 +478,7 @@ def scan_text(text: str) -> List[SecretHit]:
         if cells is not None and len(cells) >= 2:
             key, val = cells[0], cells[1]
             if is_credential_key(key) and val and val != REDACTED:
-                hits.append(
-                    SecretHit(location=loc, kind=f"credential-key:{normalize_key(key)}")
-                )
+                hits.append(SecretHit(location=loc, kind=f"credential-key:{normalize_key(key)}"))
                 reported = True
         else:
             m = _ASSIGN_RE.match(line)
@@ -528,9 +519,12 @@ def redact(obj: Any) -> Any:
         result: dict = {}
         for k, v in obj.items():
             low = k.lower() if isinstance(k, str) else None
-            if low is not None and low in redact_keys:
-                result[k] = REDACTED
-            elif isinstance(k, str) and k in aws_secret_keys:
+            if (
+                low is not None
+                and low in redact_keys
+                or isinstance(k, str)
+                and k in aws_secret_keys
+            ):
                 result[k] = REDACTED
             elif low is not None and low in passthrough:
                 result[k] = redact(v)

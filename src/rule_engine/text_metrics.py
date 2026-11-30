@@ -18,11 +18,11 @@ shorter. Changing :data:`FURNITURE_CHAR_W` would resize every golden legend.
 
 All helpers are pure.
 """
+
 from __future__ import annotations
 
 import html as _html
 import re
-from typing import List, Optional
 
 #: Conservative per-character advance of 12px caption text (Helvetica averages
 #: ~6.3px, bold ~6.9px). Used by every lint / obstacle estimator: node captions,
@@ -56,7 +56,7 @@ _HTML_BR_RE = re.compile(r"<br\s*/?>", re.I)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
-def text_lines(label: str) -> List[str]:
+def text_lines(label: str) -> list[str]:
     """The non-empty rendered lines of a label.
 
     ``<br>`` / ``<br/>`` and newlines are line breaks, every other tag is removed
@@ -66,13 +66,13 @@ def text_lines(label: str) -> List[str]:
     return [ln.strip() for ln in text.split("\n") if ln.strip()]
 
 
-def style_token(style: Optional[str], key: str, default: Optional[str] = None) -> Optional[str]:
+def style_token(style: str | None, key: str, default: str | None = None) -> str | None:
     """The value of ``key`` in a draw.io ``style`` string, else ``default``."""
     m = re.search(rf"(?:^|;){re.escape(key)}=([^;]*)", style or "")
     return m.group(1) if m else default
 
 
-def _style_float(style: Optional[str], key: str, default: float) -> float:
+def _style_float(style: str | None, key: str, default: float) -> float:
     raw = style_token(style, key)
     try:
         return float(raw) if raw not in (None, "") else default
@@ -89,7 +89,7 @@ def caption_text_width(label: str, style: str = "") -> float:
     return max((len(ln) for ln in lines), default=0) * CAPTION_CHAR_W
 
 
-def container_caption_extent(label: str, style: Optional[str]) -> float:
+def container_caption_extent(label: str, style: str | None) -> float:
     """Horizontal extent of a left-aligned container caption, from the box's left.
 
     ``spacingLeft`` (draw.io default 0) + ``2 x spacing`` + the longest line at

@@ -27,14 +27,13 @@ import copy
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 import yaml
 
-from rule_engine.constants import CONTAINER_KINDS, ICON_SOURCES, PROVIDERS
-from rule_engine.constants import NEUTRAL_RESOURCE_TYPES as RESOURCE_TYPES
-from rule_engine.constants import resolve_bundled_dir
 from rule_engine import mapping_tree
+from rule_engine.constants import CONTAINER_KINDS, ICON_SOURCES, PROVIDERS, resolve_bundled_dir
+from rule_engine.constants import NEUTRAL_RESOURCE_TYPES as RESOURCE_TYPES  # noqa: F401  (public re-export)
 
 # ---------------------------------------------------------------------------
 # Domain constants (re-exported from rule_engine.constants, the single source)
@@ -97,9 +96,7 @@ class AssetSourceError(IconResolverError):
     def __init__(self, provider: str, reason: str) -> None:
         self.provider = provider
         self.reason = reason
-        super().__init__(
-            f"asset-source: provider {provider!r} asset pack unavailable: {reason}"
-        )
+        super().__init__(f"asset-source: provider {provider!r} asset pack unavailable: {reason}")
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +108,7 @@ def _mapping_path(provider: str) -> Path:
     return _MAPPINGS_DIR / f"{provider}-icons.yaml"
 
 
-def load_mapping(provider: str) -> Dict[str, Any]:
+def load_mapping(provider: str) -> dict[str, Any]:
     """Load and return the parsed icon mapping for ``provider``.
 
     Returns a fresh deep copy each call (so a caller cannot corrupt the cache),
@@ -127,7 +124,7 @@ def load_mapping(provider: str) -> Dict[str, Any]:
 
 
 @lru_cache(maxsize=len(PROVIDERS) or None)
-def _load_mapping_cached(provider: str) -> Dict[str, Any]:
+def _load_mapping_cached(provider: str) -> dict[str, Any]:
     if provider not in PROVIDERS:
         raise AssetSourceError(
             provider,
@@ -156,9 +153,7 @@ def _load_mapping_cached(provider: str) -> Dict[str, Any]:
     try:
         data = mapping_tree.apply_provider_overlays(provider, data, _MAPPINGS_DIR)
     except mapping_tree.MappingTreeError as exc:
-        raise AssetSourceError(
-            provider, f"local overlay {exc.path}: {exc.reason}"
-        ) from exc
+        raise AssetSourceError(provider, f"local overlay {exc.path}: {exc.reason}") from exc
 
     # Provenance keys must be present so every resolved icon/color can be
     # attributed to the declared asset pack (Requirement 2 AC9).
@@ -184,7 +179,7 @@ def _require_str(value: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def resolve_icon(resource_type: str, provider: str) -> Dict[str, str]:
+def resolve_icon(resource_type: str, provider: str) -> dict[str, str]:
     """Resolve ``resource_type`` for ``provider`` to a draw.io icon.
 
     Returns a dict with keys ``style_string`` (non-empty draw.io style),
@@ -228,17 +223,13 @@ def resolve_icon(resource_type: str, provider: str) -> Dict[str, str]:
         raise UnresolvedTypeError(resource_type, provider)
 
     if not isinstance(entry, dict):
-        raise AssetSourceError(
-            provider, f"mapping entry for {resource_type!r} is malformed"
-        )
+        raise AssetSourceError(provider, f"mapping entry for {resource_type!r} is malformed")
 
     style = entry.get("style")
     brand_hex = entry.get("brand_hex")
 
     if not _require_str(style):
-        raise AssetSourceError(
-            provider, f"mapping entry for {resource_type!r} has no style string"
-        )
+        raise AssetSourceError(provider, f"mapping entry for {resource_type!r} has no style string")
     if not _require_str(brand_hex) or not _HEX_COLOR_RE.match(brand_hex):
         raise AssetSourceError(
             provider,
@@ -257,7 +248,7 @@ def glyph_key_of_style(style: str) -> str:
     (an inlined asset keeps its source path there), else the ``image`` path,
     else the aws4 ``resIcon``. ``""`` when the style names none. An inline
     ``data:`` image without ``iconRef`` is not a key (nothing names it)."""
-    found: Dict[str, str] = {}
+    found: dict[str, str] = {}
     for m in re.finditer(r"(?:^|;)(iconRef|image|resIcon)=([^;]+)", style or ""):
         found.setdefault(m.group(1), m.group(2).strip())
     for k in ("iconRef", "image", "resIcon"):
@@ -267,7 +258,7 @@ def glyph_key_of_style(style: str) -> str:
     return ""
 
 
-def role_glyph(role: str, provider: str) -> Optional[Dict[str, str]]:
+def role_glyph(role: str, provider: str) -> dict[str, str] | None:
     """``{"glyph", "family", "badge"}`` for ``role`` under ``provider`` (1.14.0,
     RE-FB-002), or ``None`` when the role is not in the provider's mapping.
 
@@ -290,7 +281,7 @@ def role_glyph(role: str, provider: str) -> Optional[Dict[str, str]]:
     return {"glyph": glyph, "family": family, "badge": badge}
 
 
-def resolve_container(kind: str, provider: str) -> Dict[str, str]:
+def resolve_container(kind: str, provider: str) -> dict[str, str]:
     """Resolve the container group style for ``kind`` under ``provider``.
 
     ``kind`` must be one of :data:`~rule_engine.constants.CONTAINER_KINDS`: the
@@ -324,8 +315,6 @@ def resolve_container(kind: str, provider: str) -> Dict[str, str]:
     if not _require_str(style):
         # A profile that declares no container group style for its Boundary or
         # Network Boundary is a profile-convention / asset-source error.
-        raise AssetSourceError(
-            provider, f"container {kind!r} declares no group style"
-        )
+        raise AssetSourceError(provider, f"container {kind!r} declares no group style")
 
     return {"style_string": style}

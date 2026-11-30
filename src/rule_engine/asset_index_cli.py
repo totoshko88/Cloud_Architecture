@@ -30,8 +30,8 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict
-from typing import Dict, Optional, Sequence
 
 from .asset_index import build_index, index_to_json, resolve_asset
 
@@ -51,9 +51,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--root",
         default=None,
         help="base directory containing the unpacked packs (REQUIRED). Previously "
-             "defaulted to the CWD ('.'), which silently indexed whatever packs "
-             "happened to be under the current directory on a pip/Power install; "
-             "it is now explicit (v1.5.1).",
+        "defaulted to the CWD ('.'), which silently indexed whatever packs "
+        "happened to be under the current directory on a pip/Power install; "
+        "it is now explicit (v1.5.1).",
     )
     for prov in _PROVIDER_FLAGS:
         p.add_argument(
@@ -73,8 +73,8 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _pack_roots(args: argparse.Namespace) -> Dict[str, str]:
-    roots: Dict[str, str] = {}
+def _pack_roots(args: argparse.Namespace) -> dict[str, str]:
+    roots: dict[str, str] = {}
     for prov in _PROVIDER_FLAGS:
         sub = getattr(args, prov)
         if sub:
@@ -82,7 +82,7 @@ def _pack_roots(args: argparse.Namespace) -> Dict[str, str]:
     return roots
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -101,8 +101,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     roots = _pack_roots(args)
     if not roots:
         print(
-            "rule-engine-index-assets: error: provide at least one of "
-            "--aws/--azure/--gcp/--oci",
+            "rule-engine-index-assets: error: provide at least one of --aws/--azure/--gcp/--oci",
             file=sys.stderr,
         )
         return EXIT_USAGE

@@ -24,15 +24,6 @@ The downloaded asset packs are intentionally excluded from version control
 registry and the code that fetches them are committed.
 """
 
-from rule_engine.assets.fetch import (
-    ASSET_SOURCES,
-    AssetSource,
-    FetchResult,
-    fetch_all,
-    fetch_provider,
-    provider_asset_pack,
-)
-
 # ``enumerate`` shadows the builtin; import it by its module path explicitly.
 from rule_engine.assets.enumerate import (
     NEUTRAL_RESOURCE_TYPES,
@@ -43,6 +34,14 @@ from rule_engine.assets.enumerate import (
     provider_icon_source,
     write_all_inventories,
     write_inventory,
+)
+from rule_engine.assets.fetch import (
+    ASSET_SOURCES,
+    AssetSource,
+    FetchResult,
+    fetch_all,
+    fetch_provider,
+    provider_asset_pack,
 )
 
 __all__ = [

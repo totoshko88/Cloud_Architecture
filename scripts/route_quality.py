@@ -55,15 +55,13 @@ from __future__ import annotations
 import argparse
 import glob
 import sys
-from typing import Optional, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rule_engine.drawio_model import parse_drawio  # noqa: E402
 from rule_engine.geometry import (  # noqa: E402
-    RAIL_CLEARANCE,
-    RAIL_MIN_SPAN,
     build_geometry,
     route_cost,
 )
@@ -82,19 +80,18 @@ def measure(path: str | Path):
     return route_cost(build_geometry(parse_drawio(text, path=str(path))[0]))
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="route_quality")
     parser.add_argument("files", nargs="*")
-    parser.add_argument("--all", action="store_true",
-                        help="measure every examples/**/*.drawio")
-    parser.add_argument("--detail", action="store_true",
-                        help="name every crossing pair and rail")
+    parser.add_argument("--all", action="store_true", help="measure every examples/**/*.drawio")
+    parser.add_argument("--detail", action="store_true", help="name every crossing pair and rail")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     targets = list(args.files)
     if args.all:
-        targets += sorted(glob.glob(str(REPO_ROOT / "examples" / "**" / "*.drawio"),
-                                    recursive=True))
+        targets += sorted(
+            glob.glob(str(REPO_ROOT / "examples" / "**" / "*.drawio"), recursive=True)
+        )
     if not targets:
         parser.error("give a file or --all")
 

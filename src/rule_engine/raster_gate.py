@@ -41,9 +41,9 @@ import re
 import struct
 import sys
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -101,7 +101,9 @@ def _diagram_class_of(source: str | Path) -> str:
     frontmatter; defaults to ``"flow"`` when the companion or the key is absent,
     so every pre-1.3.0 artifact keeps the narrow flow budget."""
     src = Path(source)
-    companion = Path(str(src)[: -len(".drawio")] + ".diagram.md") if str(src).endswith(".drawio") else None
+    companion = (
+        Path(str(src)[: -len(".drawio")] + ".diagram.md") if str(src).endswith(".drawio") else None
+    )
     if companion is None or not companion.is_file():
         return "flow"
     try:
@@ -133,7 +135,9 @@ def _diagram_background_of(source: str | Path) -> str:
     :func:`_diagram_class_of`.
     """
     src = Path(source)
-    companion = Path(str(src)[: -len(".drawio")] + ".diagram.md") if str(src).endswith(".drawio") else None
+    companion = (
+        Path(str(src)[: -len(".drawio")] + ".diagram.md") if str(src).endswith(".drawio") else None
+    )
     if companion is None or not companion.is_file():
         return "white"
     try:
@@ -150,6 +154,7 @@ def _diagram_background_of(source: str | Path) -> str:
     value = m.group(1).strip().lower()
     return "transparent" if value == "transparent" else "white"
 
+
 EXIT_OK = 0
 EXIT_OVER_BUDGET = 1
 EXIT_USAGE = 2
@@ -163,20 +168,20 @@ class RasterReadError(Exception):
 class RasterRef:
     """One exported raster measured against its class-aware budget."""
 
-    source: str            # the .drawio source path, relative to repo root
-    png: str               # the .drawio.png path, relative to repo root
-    exists: bool           # whether the PNG file exists
-    width: Optional[int]   # measured pixel width (None when absent/unreadable)
-    size_bytes: Optional[int]  # file size in bytes (None when absent)
+    source: str  # the .drawio source path, relative to repo root
+    png: str  # the .drawio.png path, relative to repo root
+    exists: bool  # whether the PNG file exists
+    width: int | None  # measured pixel width (None when absent/unreadable)
+    size_bytes: int | None  # file size in bytes (None when absent)
     diagram_class: str = "flow"  # "flow" (narrow budget) or "landscape" (wide)
-    height: Optional[int] = None       # measured pixel height (None when absent)
-    color_type: Optional[int] = None   # PNG colour type from IHDR
-    has_trns: bool = False             # a tRNS (transparency) chunk is present
-    provenance: Optional[str] = None   # source sha256 recorded in the PNG tEXt
-    source_sha256: Optional[str] = None  # sha256 of the current source .drawio
-    row0_all_white: Optional[bool] = None  # first row opaque white (None: unknown)
-    raster_background: str = "white"   # "white" (default) or "transparent"
-    row0_transparent: Optional[bool] = None  # first pixel alpha == 0 (None: unknown)
+    height: int | None = None  # measured pixel height (None when absent)
+    color_type: int | None = None  # PNG colour type from IHDR
+    has_trns: bool = False  # a tRNS (transparency) chunk is present
+    provenance: str | None = None  # source sha256 recorded in the PNG tEXt
+    source_sha256: str | None = None  # sha256 of the current source .drawio
+    row0_all_white: bool | None = None  # first row opaque white (None: unknown)
+    raster_background: str = "white"  # "white" (default) or "transparent"
+    row0_transparent: bool | None = None  # first pixel alpha == 0 (None: unknown)
 
     @property
     def max_width(self) -> int:
@@ -233,15 +238,8 @@ class RasterRef:
         A ``None`` reconstruction verdict means the row could not be rebuilt,
         which is treated as not-OK (fail closed) in either mode."""
         if self.raster_background == "transparent":
-            return (
-                self.color_type in (4, 6)
-                and self.row0_transparent is True
-            )
-        return (
-            self.color_type in (0, 2)
-            and not self.has_trns
-            and self.row0_all_white is True
-        )
+            return self.color_type in (4, 6) and self.row0_transparent is True
+        return self.color_type in (0, 2) and not self.has_trns and self.row0_all_white is True
 
     @property
     def within_budget(self) -> bool:
@@ -285,14 +283,14 @@ def read_png_width(path: str | Path) -> int:
 # (no Pillow), stdlib ``struct`` + ``zlib`` only.
 
 
-def _iter_png_chunks(data: bytes) -> List[Tuple[bytes, bytes]]:
+def _iter_png_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
     """Return ``[(type, data), …]`` for every chunk in ``data``.
 
     Raises :class:`RasterReadError` on a bad signature or a truncated chunk.
     """
     if len(data) < 8 or data[:8] != _PNG_SIGNATURE:
         raise RasterReadError("not a valid PNG (bad signature)")
-    chunks: List[Tuple[bytes, bytes]] = []
+    chunks: list[tuple[bytes, bytes]] = []
     pos = 8
     n = len(data)
     while pos + 8 <= n:
@@ -348,7 +346,7 @@ def _png_chunk(tag: bytes, data: bytes) -> bytes:
     )
 
 
-def read_provenance(png_bytes: bytes) -> Optional[str]:
+def read_provenance(png_bytes: bytes) -> str | None:
     """Return the source sha256 from the provenance tEXt chunk, or None."""
     key = PROVENANCE_KEY.encode("latin-1")
     for ctype, cdata in _iter_png_chunks(png_bytes):
@@ -370,7 +368,7 @@ def _paeth(a: int, b: int, c: int) -> int:
     return c
 
 
-def _reconstruct_row0(idat: bytes, width: int, channels: int) -> Optional[bytes]:
+def _reconstruct_row0(idat: bytes, width: int, channels: int) -> bytes | None:
     """Reconstruct the first scanline's raw samples from the IDAT stream.
 
     Row 0 has no previous row, so the Up/Average/Paeth predictors reference an
@@ -392,15 +390,15 @@ def _reconstruct_row0(idat: bytes, width: int, channels: int) -> Optional[bytes]
         a = out[i - channels] if i >= channels else 0  # left
         b = 0  # up (previous row is all zero for row 0)
         c = 0  # upper-left
-        if filter_byte == 0:      # None
+        if filter_byte == 0:  # None
             out[i] = x & 0xFF
-        elif filter_byte == 1:    # Sub
+        elif filter_byte == 1:  # Sub
             out[i] = (x + a) & 0xFF
-        elif filter_byte == 2:    # Up
+        elif filter_byte == 2:  # Up
             out[i] = (x + b) & 0xFF
-        elif filter_byte == 3:    # Average
+        elif filter_byte == 3:  # Average
             out[i] = (x + ((a + b) >> 1)) & 0xFF
-        elif filter_byte == 4:    # Paeth
+        elif filter_byte == 4:  # Paeth
             out[i] = (x + _paeth(a, b, c)) & 0xFF
         else:
             return None
@@ -411,12 +409,12 @@ def _reconstruct_row0(idat: bytes, width: int, channels: int) -> Optional[bytes]
 class RasterFacts:
     """Everything the gate needs from a PNG beyond width (R8.2/R8.3)."""
 
-    height: Optional[int] = None
-    color_type: Optional[int] = None
+    height: int | None = None
+    color_type: int | None = None
     has_trns: bool = False
-    provenance: Optional[str] = None       # source sha256 recorded in the PNG
-    row0_all_white: Optional[bool] = None  # None when it could not be reconstructed
-    row0_transparent: Optional[bool] = None  # first-pixel alpha == 0 (None: unknown)
+    provenance: str | None = None  # source sha256 recorded in the PNG
+    row0_all_white: bool | None = None  # None when it could not be reconstructed
+    row0_transparent: bool | None = None  # first-pixel alpha == 0 (None: unknown)
 
 
 def read_png_facts(path: str | Path) -> RasterFacts:
@@ -455,9 +453,7 @@ def read_png_facts(path: str | Path) -> RasterFacts:
                 # (For gray colour types one sample; for RGB three.) We check the
                 # whole first pixel's colour channels.
                 colour_channels = {0: 1, 2: 3, 4: 1, 6: 3}[facts.color_type]
-                facts.row0_all_white = all(
-                    b == 0xFF for b in row0[:colour_channels]
-                )
+                facts.row0_all_white = all(b == 0xFF for b in row0[:colour_channels])
                 # For an alpha colour type (4 gray+alpha, 6 RGBA) the alpha
                 # sample is the final channel of the first pixel; a transparent
                 # background has alpha == 0 there (Requirement 4, item D). A
@@ -476,8 +472,8 @@ def source_sha256(path: str | Path) -> str:
 def check_rasters(
     examples_dir: str | Path,
     repo_root: str | Path = REPO_ROOT,
-    files: Optional[Sequence[str | Path]] = None,
-) -> List[RasterRef]:
+    files: Sequence[str | Path] | None = None,
+) -> list[RasterRef]:
     """Return a :class:`RasterRef` for every ``.drawio`` under ``examples_dir``.
 
     For each ``NN-topic.drawio`` the matching ``NN-topic.drawio.png`` is measured
@@ -490,12 +486,12 @@ def check_rasters(
     A named file outside ``examples_dir`` is still checked. ``None`` (default)
     scans the whole tree as before.
     """
-    wanted: Optional[set] = None
+    wanted: set | None = None
     if files is not None:
         wanted = {Path(f).resolve() for f in files}
     examples_dir = Path(examples_dir)
     repo_root = Path(repo_root)
-    refs: List[RasterRef] = []
+    refs: list[RasterRef] = []
     # Scratch/editor duplicates ("… копія", "… copy", "… (2)") are working
     # drafts, not publishable artifacts — the linter's discover_artifacts skips
     # them, and the raster gate uses the same exclusion so a hand-edited copy
@@ -516,6 +512,7 @@ def check_rasters(
         _is_reference_artifact,
         _is_scratch_copy,
     )
+
     examples_root = Path(examples_dir)
     if wanted is not None:
         sources = sorted(str(p) for p in wanted)
@@ -545,7 +542,7 @@ def check_rasters(
             continue
         size = os.path.getsize(png)
         try:
-            width: Optional[int] = read_png_width(png)
+            width: int | None = read_png_width(png)
         except RasterReadError:
             width = None
         try:
@@ -556,7 +553,7 @@ def check_rasters(
         # .drawio bytes. A missing/unreadable source leaves it None (a mismatch,
         # so the raster is reported stale).
         try:
-            cur_sha: Optional[str] = source_sha256(src)
+            cur_sha: str | None = source_sha256(src)
         except OSError:
             cur_sha = None
         refs.append(
@@ -587,7 +584,7 @@ def _fmt(ref: RasterRef) -> str:
     return f"{ref.png} ({w}, {kb}; {budget})"
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for the CI raster gate.
 
     Usage::
@@ -615,14 +612,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # the package/repo checkout the engine was imported from. ``--repo-root`` is
     # kept as a deprecated alias of ``--workspace-root``.
     parser.add_argument(
-        "--workspace-root", "--repo-root", dest="workspace_root", default=None,
-        help="workspace root (default: the current directory); "
-             "--repo-root is a deprecated alias",
+        "--workspace-root",
+        "--repo-root",
+        dest="workspace_root",
+        default=None,
+        help="workspace root (default: the current directory); --repo-root is a deprecated alias",
     )
     parser.add_argument(
-        "--examples", default=None,
+        "--examples",
+        default=None,
         help="tree to scan for .drawio sources (default: <root>/examples when "
-             "it exists, else <root> itself)",
+        "it exists, else <root> itself)",
     )
     parser.add_argument(
         "--allow-missing",
@@ -630,9 +630,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="treat a .drawio with no exported .png as a skip, not a failure",
     )
     parser.add_argument(
-        "--file", dest="files", action="append", default=None,
+        "--file",
+        dest="files",
+        action="append",
+        default=None,
         help="restrict the check to this .drawio (repeatable); other files' "
-             "stale rasters do not block (1.13.0, a single-diagram loop)",
+        "stale rasters do not block (1.13.0, a single-diagram loop)",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     root = Path(args.workspace_root) if args.workspace_root else Path.cwd()
@@ -690,8 +693,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for r in over_height:
             h = "?" if r.height is None else f"{r.height}px"
             print(
-                f"    - {r.png} (height {h}; {r.diagram_class} budget "
-                f"{r.max_height}px)",
+                f"    - {r.png} (height {h}; {r.diagram_class} budget {r.max_height}px)",
                 file=sys.stderr,
             )
 
@@ -749,8 +751,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.allow_missing:
             for r in missing:
                 print(
-                    f"raster-gate: {r.source} has no exported {r.png}; "
-                    "skipping (--allow-missing).",
+                    f"raster-gate: {r.source} has no exported {r.png}; skipping (--allow-missing).",
                 )
         else:
             failed = True

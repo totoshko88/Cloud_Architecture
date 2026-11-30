@@ -57,14 +57,13 @@ Contract:
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, List, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.peering``
+    from .base import EXTERNAL_LANES, LANE_INDEX, LANES
     from .model import DiagramSpec, EdgeSpec, NodeSpec
-    from .base import LANES, LANE_INDEX, EXTERNAL_LANES
 except ImportError:  # pragma: no cover - fallback for flat-module execution
+    from layout.base import EXTERNAL_LANES, LANE_INDEX, LANES  # type: ignore[no-redef]
     from layout.model import DiagramSpec, EdgeSpec, NodeSpec  # type: ignore[no-redef]
-    from layout.base import LANES, LANE_INDEX, EXTERNAL_LANES  # type: ignore[no-redef]
 
 #: Container kinds drawn as disjoint sibling boundaries OUTSIDE the primary cloud
 #: account (the neutral grey peer-account / external-cloud box). A peer target
@@ -146,8 +145,8 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     if not getattr(spec, "peering_as_node", False):
         return spec
 
-    node_by_id: Dict[str, NodeSpec] = {n.id: n for n in spec.nodes}
-    container_kind: Dict[str, str] = {c.id: c.kind for c in spec.containers}
+    node_by_id: dict[str, NodeSpec] = {n.id: n for n in spec.nodes}
+    container_kind: dict[str, str] = {c.id: c.kind for c in spec.containers}
 
     def _is_external(n: NodeSpec) -> bool:
         return (
@@ -163,13 +162,12 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
         return eid in node_by_id or container_kind.get(eid, "") in _PEERING_CONTAINER_KINDS
 
     to_materialize = [
-        e for e in spec.edges
-        if e.peering and _endpoint_ok(e.source) and _endpoint_ok(e.target)
+        e for e in spec.edges if e.peering and _endpoint_ok(e.source) and _endpoint_ok(e.target)
     ]
     if not to_materialize:
         return spec
 
-    def _members(cid: str) -> List[NodeSpec]:
+    def _members(cid: str) -> list[NodeSpec]:
         """Nodes inside container ``cid`` (or a box nested in it), slot order."""
         parent_of = {c.id: c.parent for c in spec.containers}
 
@@ -182,8 +180,10 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
                 c = parent_of.get(c) or ""
             return False
 
-        return sorted((n for n in spec.nodes if n.container and inside(n.container)),
-                      key=lambda n: (LANE_INDEX[n.lane], n.slot, n.id))
+        return sorted(
+            (n for n in spec.nodes if n.container and inside(n.container)),
+            key=lambda n: (LANE_INDEX[n.lane], n.slot, n.id),
+        )
 
     def _anchor(e: EdgeSpec):
         """The external NODE whose band takes the pcx, or None (fallback)."""
@@ -222,7 +222,7 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
 
     # One pcx per materializable peering, keyed by edge id, built in edge order
     # so the result is a pure function of the spec.
-    pcx_for: Dict[str, NodeSpec] = {}
+    pcx_for: dict[str, NodeSpec] = {}
     # A peering joins ONE cloud VPC to an EXTERNAL peer. The peering RESOURCE is
     # placed in the peer target's own band, in the slot IMMEDIATELY BEFORE that
     # peer (same container / lane / region), so the two legs read cleanly:
@@ -241,8 +241,8 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     # shift is computed per band in a deterministic pass.
     # The external endpoint that anchors each pcx (the peer target when it is
     # external, else the external source).
-    anchor_of: Dict[str, NodeSpec] = {}
-    insert_at: Dict[Tuple[str, str, str], List[Tuple[int, str]]] = {}
+    anchor_of: dict[str, NodeSpec] = {}
+    insert_at: dict[tuple[str, str, str], list[tuple[int, str]]] = {}
     for e in ext_edges:
         anchor = _anchor(e)
         assert anchor is not None
@@ -254,23 +254,23 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
             role=_PEERING_ROLE,
             lane=anchor.lane,
             region=anchor.region,
-            slot=anchor.slot,       # provisional; finalised in the shift pass
+            slot=anchor.slot,  # provisional; finalised in the shift pass
             container=anchor.container,
         )
 
     # Deterministic slot assignment per band: walk the declared nodes and the
     # pcx anchors together in slot order, assigning consecutive slots so each
     # pcx sits immediately before the peer it anchors to and no slot collides.
-    band_members: Dict[Tuple[str, str, str], List[NodeSpec]] = {}
+    band_members: dict[tuple[str, str, str], list[NodeSpec]] = {}
     for n in spec.nodes:
         band_members.setdefault((n.container or "", n.lane, n.region), []).append(n)
 
-    new_slot_of: Dict[str, int] = {}
-    pcx_final: Dict[str, NodeSpec] = {}
+    new_slot_of: dict[str, int] = {}
+    pcx_final: dict[str, NodeSpec] = {}
     for band, anchors in insert_at.items():
         members = sorted(band_members.get(band, []), key=lambda n: n.slot)
         # Map anchor-slot -> list of pcx edge ids inserted before that slot.
-        before: Dict[int, List[str]] = {}
+        before: dict[int, list[str]] = {}
         for anchor_slot, eid in sorted(anchors):
             before.setdefault(anchor_slot, []).append(eid)
         cursor = 0
@@ -283,28 +283,34 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
 
     # Fallback pcx (no external endpoint): the legacy region-less between-lane
     # placement, container-free, next free slot in the between band.
-    next_between: Dict[Tuple[str, str], int] = {}
+    next_between: dict[tuple[str, str], int] = {}
     for n in spec.nodes:
         k = (n.lane, n.region)
         next_between[k] = max(next_between.get(k, -1), n.slot)
     next_between = {k: v + 1 for k, v in next_between.items()}
     for e in fallback_edges:
-        lane = LANES[(LANE_INDEX[_lane_of(e.source, e.target)]
-                      + LANE_INDEX[_lane_of(e.target, e.source)]) // 2]
+        lane = LANES[
+            (LANE_INDEX[_lane_of(e.source, e.target)] + LANE_INDEX[_lane_of(e.target, e.source)])
+            // 2
+        ]
         key = (lane, "")
         slot = next_between.get(key, 0)
         next_between[key] = slot + 1
         pcx_final[e.id] = NodeSpec(
-            id=f"{e.id}-pcx", role=_PEERING_ROLE, lane=lane, region="",
-            slot=slot, container=None,
+            id=f"{e.id}-pcx",
+            role=_PEERING_ROLE,
+            lane=lane,
+            region="",
+            slot=slot,
+            container=None,
         )
 
     # Rebuild the node list: declared nodes keep their id/role/etc but take their
     # (possibly shifted) new slot; each external pcx is inserted immediately
     # before its anchor peer (so its leg is a short forward hop); fallback pcx
     # nodes are appended at the end.
-    new_nodes: List[NodeSpec] = []
-    pcx_before_anchor: Dict[str, List[NodeSpec]] = {}
+    new_nodes: list[NodeSpec] = []
+    pcx_before_anchor: dict[str, list[NodeSpec]] = {}
     for e in ext_edges:
         pcx_before_anchor.setdefault(anchor_of[e.id].id, []).append(pcx_final[e.id])
     for n in spec.nodes:
@@ -326,25 +332,21 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     # no entry (the renderer falls back to its generic caption), so an unlabelled
     # peering stays backward-compatible. Ordering follows the materialized-edge
     # order, so the mapping is a pure function of the spec.
-    peering_labels: List[Tuple[str, str]] = [
-        (f"{e.id}-pcx", e.peering_label)
-        for e in to_materialize
-        if e.peering_label
+    peering_labels: list[tuple[str, str]] = [
+        (f"{e.id}-pcx", e.peering_label) for e in to_materialize if e.peering_label
     ]
     # E-PCX: the raw pcx-id for each materialized peering that carried one,
     # parallel to peering_labels. An edge WITHOUT a peering_id contributes no
     # entry (single-line fallback), so an id-less peering stays byte-identical.
-    peering_ids: List[Tuple[str, str]] = [
-        (f"{e.id}-pcx", e.peering_id)
-        for e in to_materialize
-        if e.peering_id
+    peering_ids: list[tuple[str, str]] = [
+        (f"{e.id}-pcx", e.peering_id) for e in to_materialize if e.peering_id
     ]
 
     # Build the replacement edge list in the ORIGINAL edge order: a materialized
     # peering edge is replaced in place by its two legs; every other edge is kept
     # verbatim, so determinism and ordering are preserved.
     materialize_ids = {e.id for e in to_materialize}
-    new_edges: List[EdgeSpec] = []
+    new_edges: list[EdgeSpec] = []
     for e in spec.edges:
         if e.id not in materialize_ids:
             new_edges.append(e)
@@ -360,14 +362,26 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
         # (``diagram_layout._marker_value``), and the numeric-marker passes
         # ignore it. A container endpoint stays the leg's endpoint.
         marker = (e.marker or "").strip()
-        new_edges.append(replace(
-            e, id=f"{e.id}-a", source=e.source, target=pcx_id, peering=False,
-            marker=marker or PEERING_LEG_LABEL,
-        ))
-        new_edges.append(replace(
-            e, id=f"{e.id}-b", source=pcx_id, target=e.target, peering=False,
-            marker=PEERING_LEG_LABEL,
-        ))
+        new_edges.append(
+            replace(
+                e,
+                id=f"{e.id}-a",
+                source=e.source,
+                target=pcx_id,
+                peering=False,
+                marker=marker or PEERING_LEG_LABEL,
+            )
+        )
+        new_edges.append(
+            replace(
+                e,
+                id=f"{e.id}-b",
+                source=pcx_id,
+                target=e.target,
+                peering=False,
+                marker=PEERING_LEG_LABEL,
+            )
+        )
 
     return replace(
         spec,

@@ -55,28 +55,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Tuple
+from typing import TYPE_CHECKING
 
 try:  # package-relative import when used as ``rule_engine.layout.variants``
-    from .model import Contact, EdgeSpec, DiagramSpec, NodeSpec
     from .base import LANE_INDEX, ROW_STEP
     from .contacts import (
-        select_contacts,
+        _LOWER_QUARTER,
+        _UPPER_QUARTER,
         _box_directly_below,
         _box_mostly_below,
-        _UPPER_QUARTER,
-        _LOWER_QUARTER,
+        select_contacts,
     )
+    from .model import Contact, DiagramSpec, EdgeSpec, NodeSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from layout.model import Contact, EdgeSpec, DiagramSpec, NodeSpec  # type: ignore[no-redef]
     from layout.base import LANE_INDEX, ROW_STEP  # type: ignore[no-redef]
     from layout.contacts import (  # type: ignore[no-redef]
-        select_contacts,
         _box_directly_below,
         _box_mostly_below,
-        _UPPER_QUARTER,
-        _LOWER_QUARTER,
+        select_contacts,
     )
+    from layout.model import Contact, DiagramSpec, EdgeSpec, NodeSpec  # type: ignore[no-redef]
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..geometry import Box  # noqa: F401
@@ -92,19 +90,19 @@ class RoutePlan(str, Enum):
     which members are sanctioned for a given edge and in what rank order.
     """
 
-    RULE_BASED = "rule-based"       # the current rule-driven route (always present)
-    LANE_ABOVE = "lane-above"       # fan-out / long run in the band above the row
-    LANE_BELOW = "lane-below"       # fan-out / long run in the band below the row
-    LOOP_ABOVE = "loop-above"       # back-edge looping in an over-row corridor
-    DESCEND_NEAR = "descend-near"   # back-edge descending near the source column
-    STRAIGHT_DROP = "straight-drop" # spine dropping straight into a below target
-    SIDE_CORRIDOR = "side-corridor" # spine via the column's side gap corridor
-    LEFT_GAP = "left-gap"           # corridor in the column's left gap
-    RIGHT_GAP = "right-gap"         # corridor in the column's right gap
+    RULE_BASED = "rule-based"  # the current rule-driven route (always present)
+    LANE_ABOVE = "lane-above"  # fan-out / long run in the band above the row
+    LANE_BELOW = "lane-below"  # fan-out / long run in the band below the row
+    LOOP_ABOVE = "loop-above"  # back-edge looping in an over-row corridor
+    DESCEND_NEAR = "descend-near"  # back-edge descending near the source column
+    STRAIGHT_DROP = "straight-drop"  # spine dropping straight into a below target
+    SIDE_CORRIDOR = "side-corridor"  # spine via the column's side gap corridor
+    LEFT_GAP = "left-gap"  # corridor in the column's left gap
+    RIGHT_GAP = "right-gap"  # corridor in the column's right gap
     TURN_NEAR_TARGET = "turn-near-target"  # long haul: run horizontal first,
     #                                        put the long vertical at the TARGET's
     #                                        approach column (Theme 38b)
-    LIFT_OVER = "lift-over"         # 1.13.0 L3: up-climb fan-out branch rises in
+    LIFT_OVER = "lift-over"  # 1.13.0 L3: up-climb fan-out branch rises in
     #                                the pre-fan gap column and runs across a lane
     #                                ABOVE the whole fan into the target
     RETURN_BUS_ABOVE = "return-bus-above"  # 1.10.12 WS5: leftward / response
@@ -146,6 +144,7 @@ class RouteVariant:
 # Contract-legality helpers (the face rule the lint / edge-direction uses)
 # ---------------------------------------------------------------------------
 
+
 def _exit_is_contract_legal(exit_pt: Contact) -> bool:
     """True when ``exit_pt`` lies on the right (fx>=1) or bottom (fy>=1) face."""
     fx, fy = exit_pt
@@ -162,20 +161,21 @@ def _entry_is_contract_legal(entry_pt: Contact) -> bool:
 #: named constants (rather than re-typing the tuples per family) makes it
 #: self-evident that every variant is built from a legal exit face (right or
 #: bottom centre) and a legal entry face (left or top centre).
-_EXIT_RIGHT: Contact = (1.0, 0.5)     # right-centre (the default exit)
-_EXIT_BOTTOM: Contact = (0.5, 1.0)    # bottom-centre (a straight-drop / spill exit)
-_ENTRY_LEFT: Contact = (0.0, 0.5)     # left-centre (a horizontal arrival)
-_ENTRY_TOP: Contact = (0.5, 0.0)      # top-centre (a descending arrival)
+_EXIT_RIGHT: Contact = (1.0, 0.5)  # right-centre (the default exit)
+_EXIT_BOTTOM: Contact = (0.5, 1.0)  # bottom-centre (a straight-drop / spill exit)
+_ENTRY_LEFT: Contact = (0.0, 0.5)  # left-centre (a horizontal arrival)
+_ENTRY_TOP: Contact = (0.5, 0.0)  # top-centre (a descending arrival)
 
 
 # ---------------------------------------------------------------------------
 # The rule-based route: what the ten passes pick for this edge today
 # ---------------------------------------------------------------------------
 
+
 def _rule_based_contacts(
-    edge: "EdgeSpec",
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
+    edge: EdgeSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
     kind: str,
 ) -> Contact:
     """Return the ``(exit, entry)`` the rule-driven pipeline picks for ``edge``.
@@ -199,8 +199,7 @@ def _rule_based_contacts(
     if kind == "spine":
         # Exception I (pass 1b/1c): a spine to a target DIRECTLY BELOW in the same
         # column with nothing between drops STRAIGHT — bottom-centre → top-centre.
-        others = [b for nid, b in placed.items()
-                  if nid not in (edge.source, edge.target)]
+        others = [b for nid, b in placed.items() if nid not in (edge.source, edge.target)]
         if _box_directly_below(src, tgt, others):
             return _EXIT_BOTTOM, _ENTRY_TOP
         # Adaptive LEFT corridor: a same-column tier-skip past an intermediate
@@ -224,9 +223,17 @@ def _rule_based_contacts(
 # Variant families
 # ---------------------------------------------------------------------------
 
-def _variant(edge_id: str, family: str, exit_pt: Contact, entry_pt: Contact,
-             plan: RoutePlan, rank: int, face_swap: bool = False,
-             allow_external_exit: bool = False) -> RouteVariant:
+
+def _variant(
+    edge_id: str,
+    family: str,
+    exit_pt: Contact,
+    entry_pt: Contact,
+    plan: RoutePlan,
+    rank: int,
+    face_swap: bool = False,
+    allow_external_exit: bool = False,
+) -> RouteVariant:
     """Build one :class:`RouteVariant`, asserting contract-legality by
     construction (a family that ever emits an illegal face is a coding bug, not
     an input condition).
@@ -253,8 +260,9 @@ def _variant(edge_id: str, family: str, exit_pt: Contact, entry_pt: Contact,
     )
 
 
-def _lane_side_variants(edge: "EdgeSpec", rule_exit: Contact,
-                        rule_entry: Contact, start_rank: int) -> List[RouteVariant]:
+def _lane_side_variants(
+    edge: EdgeSpec, rule_exit: Contact, rule_entry: Contact, start_rank: int
+) -> list[RouteVariant]:
     """lane-side family: run a fan-out / long horizontal in the band ABOVE or
     BELOW the source row (``decide_lane_sides`` / pass 2b).
 
@@ -264,14 +272,14 @@ def _lane_side_variants(edge: "EdgeSpec", rule_exit: Contact,
     contract-legal with the rule-based contacts. The solver picks the lane that
     scores lower; the router honours it via its ``lane_above`` argument."""
     return [
-        _variant(edge.id, "lane-above", rule_exit, rule_entry,
-                 RoutePlan.LANE_ABOVE, start_rank),
-        _variant(edge.id, "lane-below", rule_exit, rule_entry,
-                 RoutePlan.LANE_BELOW, start_rank + 1),
+        _variant(edge.id, "lane-above", rule_exit, rule_entry, RoutePlan.LANE_ABOVE, start_rank),
+        _variant(
+            edge.id, "lane-below", rule_exit, rule_entry, RoutePlan.LANE_BELOW, start_rank + 1
+        ),
     ]
 
 
-def _vertical_haul_dominates(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool:
+def _vertical_haul_dominates(edge: EdgeSpec, placed: dict[str, Box]) -> bool:
     """True when ``edge``'s endpoints are far apart VERTICALLY but close
     horizontally — the shape where a near-source vertical reads as an appendix
     and a target-column vertical reads as the target's arrival (Theme 38b).
@@ -289,9 +297,9 @@ def _vertical_haul_dominates(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool
     return dy > dx and dy >= 2 * ROW_STEP
 
 
-def _turn_near_target_variant(edge: "EdgeSpec", rule_exit: Contact,
-                              rule_entry: Contact, start_rank: int
-                              ) -> List[RouteVariant]:
+def _turn_near_target_variant(
+    edge: EdgeSpec, rule_exit: Contact, rule_entry: Contact, start_rank: int
+) -> list[RouteVariant]:
     """turn-near-target family (Theme 38b): for a long haul whose vertical span
     dominates, run the horizontal leg FIRST (near the source row) and put the
     long vertical at the TARGET's approach column, so the climb reads as the
@@ -302,12 +310,18 @@ def _turn_near_target_variant(edge: "EdgeSpec", rule_exit: Contact,
     only when ``route_cost`` prefers it. The router honours it by laying the
     vertical at the target's drop column rather than the gap right of source."""
     return [
-        _variant(edge.id, "turn-near-target", rule_exit, rule_entry,
-                 RoutePlan.TURN_NEAR_TARGET, start_rank),
+        _variant(
+            edge.id,
+            "turn-near-target",
+            rule_exit,
+            rule_entry,
+            RoutePlan.TURN_NEAR_TARGET,
+            start_rank,
+        ),
     ]
 
 
-def _is_up_climb(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool:
+def _is_up_climb(edge: EdgeSpec, placed: dict[str, Box]) -> bool:
     """True when ``edge``'s target sits a row or more ABOVE the source and to
     its right — the up-climbing branch of a single-hub fan-out (1.13.0 L3).
 
@@ -320,12 +334,12 @@ def _is_up_climb(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool:
     tgt = placed.get(edge.target)
     if src is None or tgt is None:
         return False
-    return (tgt.x + tgt.w / 2.0 > src.x + src.w / 2.0
-            and tgt.y <= src.y - 2 * ROW_STEP)
+    return tgt.x + tgt.w / 2.0 > src.x + src.w / 2.0 and tgt.y <= src.y - 2 * ROW_STEP
 
 
-def _lift_over_variant(edge: "EdgeSpec", rule_exit: Contact,
-                       rule_entry: Contact, start_rank: int) -> List[RouteVariant]:
+def _lift_over_variant(
+    edge: EdgeSpec, rule_exit: Contact, rule_entry: Contact, start_rank: int
+) -> list[RouteVariant]:
     """lift-over family (1.13.0 L3): the up-climbing branch of a single-hub
     fan-out rises in the pre-fan gap column (left of every descending sibling's
     turn column) and runs across a lane ABOVE the whole fan into the target,
@@ -340,13 +354,13 @@ def _lift_over_variant(edge: "EdgeSpec", rule_exit: Contact,
     scores strictly fewer crossings (rule-based stays rank 0), so every shipped
     golden with no up-climbing fan-out branch is byte-identical."""
     return [
-        _variant(edge.id, "lift-over", rule_exit, rule_entry,
-                 RoutePlan.LIFT_OVER, start_rank),
+        _variant(edge.id, "lift-over", rule_exit, rule_entry, RoutePlan.LIFT_OVER, start_rank),
     ]
 
 
-def _back_edge_variants(edge: "EdgeSpec", rule_exit: Contact,
-                        rule_entry: Contact, start_rank: int) -> List[RouteVariant]:
+def _back_edge_variants(
+    edge: EdgeSpec, rule_exit: Contact, rule_entry: Contact, start_rank: int
+) -> list[RouteVariant]:
     """back-edge family: loop-above vs descend-near (REVIEW.md experiment 2).
 
     A back-edge always exits the source's RIGHT and enters the target's LEFT/TOP
@@ -355,14 +369,14 @@ def _back_edge_variants(edge: "EdgeSpec", rule_exit: Contact,
     descend-near loops in the inter-row gap just below the source when the target
     sits a row or more below. Both keep the same contract-legal contacts."""
     return [
-        _variant(edge.id, "loop-above", rule_exit, rule_entry,
-                 RoutePlan.LOOP_ABOVE, start_rank),
-        _variant(edge.id, "descend-near", rule_exit, rule_entry,
-                 RoutePlan.DESCEND_NEAR, start_rank + 1),
+        _variant(edge.id, "loop-above", rule_exit, rule_entry, RoutePlan.LOOP_ABOVE, start_rank),
+        _variant(
+            edge.id, "descend-near", rule_exit, rule_entry, RoutePlan.DESCEND_NEAR, start_rank + 1
+        ),
     ]
 
 
-def _is_return(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool:
+def _is_return(edge: EdgeSpec, placed: dict[str, Box]) -> bool:
     """True for a leftward / response edge eligible for the return bus.
 
     Two shapes qualify:
@@ -390,10 +404,15 @@ def _is_return(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> bool:
     return below and not_right
 
 
-def _return_bus_variants(edge: "EdgeSpec", placed: Dict[str, "Box"], kind: str,
-                         rule_exit: Contact, rule_entry: Contact,
-                         start_rank: int,
-                         nest: "Dict[str, tuple] | None" = None) -> List[RouteVariant]:
+def _return_bus_variants(
+    edge: EdgeSpec,
+    placed: dict[str, Box],
+    kind: str,
+    rule_exit: Contact,
+    rule_entry: Contact,
+    start_rank: int,
+    nest: dict[str, tuple] | None = None,
+) -> list[RouteVariant]:
     """return-bus family (1.10.12 WS5, C2): a leftward / response edge laid on a
     dedicated lane OUTSIDE every content row it spans
     (:func:`rule_engine.layout.routers._route_return_bus`).
@@ -412,7 +431,7 @@ def _return_bus_variants(edge: "EdgeSpec", placed: Dict[str, "Box"], kind: str,
     so the nested runs leave the face in nesting order (WS5 review F1)."""
     if kind not in ("back-edge", "cross-region") or not _is_return(edge, placed):
         return []
-    out: List[RouteVariant] = []
+    out: list[RouteVariant] = []
     rank = start_rank
     for name, plan, entries in (
         ("return-bus-above", RoutePlan.RETURN_BUS_ABOVE, (_ENTRY_TOP, _ENTRY_LEFT)),
@@ -424,14 +443,22 @@ def _return_bus_variants(edge: "EdgeSpec", placed: Dict[str, "Box"], kind: str,
         else:
             exit_pt = _keep_band(rule_exit, _EXIT_RIGHT)
         for entry in entries:
-            out.append(_variant(edge.id, f"{name}-{_face(entry)}", exit_pt,
-                                _keep_band(rule_entry, entry), plan, rank,
-                                face_swap=True))
+            out.append(
+                _variant(
+                    edge.id,
+                    f"{name}-{_face(entry)}",
+                    exit_pt,
+                    _keep_band(rule_entry, entry),
+                    plan,
+                    rank,
+                    face_swap=True,
+                )
+            )
             rank += 1
     return out
 
 
-def _bus_exit_band(nest: "Dict[str, tuple]", side: str) -> float:
+def _bus_exit_band(nest: dict[str, tuple], side: str) -> float:
     """The right-face exit y-fraction of a nested return-bus run on ``side``.
 
     The inner run (rank ``count - 1``) leaves from the band nearest its bus: on
@@ -465,9 +492,14 @@ def _keep_band(rule_pt: Contact, pt: Contact) -> Contact:
     return rule_pt if _face(rule_pt) == _face(pt) else pt
 
 
-def _spine_variants(edge: "EdgeSpec", placed: Dict[str, "Box"],
-                    containers: Dict[str, "Box"], rule_exit: Contact,
-                    rule_entry: Contact, start_rank: int) -> List[RouteVariant]:
+def _spine_variants(
+    edge: EdgeSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    rule_exit: Contact,
+    rule_entry: Contact,
+    start_rank: int,
+) -> list[RouteVariant]:
     """spine family: straight-drop vs side-corridor (pass 1c / ``_box_directly_below``),
     plus the corridor-side sub-family (left-gap vs right-gap, pass 1d /
     ``_free_left_corridor_x``) for the side-corridor shape.
@@ -483,10 +515,9 @@ def _spine_variants(edge: "EdgeSpec", placed: Dict[str, "Box"],
     Every shape leaves a right/bottom face and arrives on a left/top face."""
     src = placed[edge.source]
     tgt = placed[edge.target]
-    others = [b for nid, b in placed.items()
-              if nid not in (edge.source, edge.target)]
+    others = [b for nid, b in placed.items() if nid not in (edge.source, edge.target)]
 
-    variants: List[RouteVariant] = []
+    variants: list[RouteVariant] = []
     rank = start_rank
 
     # SYS-A (1.11.0, G37): emit the straight-drop variant not only for a strictly
@@ -501,17 +532,27 @@ def _spine_variants(edge: "EdgeSpec", placed: Dict[str, "Box"],
         # The straight drop is a genuine sanctioned alternative only when the
         # column is clear; emit it as its own variant.
         variants.append(
-            _variant(edge.id, "straight-drop", _keep_band(rule_exit, _EXIT_BOTTOM),
-                     _keep_band(rule_entry, _ENTRY_TOP),
-                     RoutePlan.STRAIGHT_DROP, rank)
+            _variant(
+                edge.id,
+                "straight-drop",
+                _keep_band(rule_exit, _EXIT_BOTTOM),
+                _keep_band(rule_entry, _ENTRY_TOP),
+                RoutePlan.STRAIGHT_DROP,
+                rank,
+            )
         )
         rank += 1
 
     # side-corridor, right gap: the default right-corridor + top-entry spine.
     variants.append(
-        _variant(edge.id, "right-gap", _keep_band(rule_exit, _EXIT_RIGHT),
-                 _keep_band(rule_entry, _ENTRY_TOP),
-                 RoutePlan.RIGHT_GAP, rank)
+        _variant(
+            edge.id,
+            "right-gap",
+            _keep_band(rule_exit, _EXIT_RIGHT),
+            _keep_band(rule_entry, _ENTRY_TOP),
+            RoutePlan.RIGHT_GAP,
+            rank,
+        )
     )
     rank += 1
 
@@ -520,18 +561,28 @@ def _spine_variants(edge: "EdgeSpec", placed: Dict[str, "Box"],
     # no usable left gap does not offer a shape the router would have to reject.
     if _left_gap_available(src, tgt, others, containers):
         variants.append(
-            _variant(edge.id, "left-gap", _keep_band(rule_exit, _EXIT_BOTTOM),
-                     _keep_band(rule_entry, _ENTRY_LEFT),
-                     RoutePlan.LEFT_GAP, rank)
+            _variant(
+                edge.id,
+                "left-gap",
+                _keep_band(rule_exit, _EXIT_BOTTOM),
+                _keep_band(rule_entry, _ENTRY_LEFT),
+                RoutePlan.LEFT_GAP,
+                rank,
+            )
         )
         rank += 1
 
     return variants
 
 
-def _face_variants(edge: "EdgeSpec", placed: Dict[str, "Box"], kind: str,
-                   rule_exit: Contact, rule_entry: Contact,
-                   start_rank: int) -> List[RouteVariant]:
+def _face_variants(
+    edge: EdgeSpec,
+    placed: dict[str, Box],
+    kind: str,
+    rule_exit: Contact,
+    rule_entry: Contact,
+    start_rank: int,
+) -> list[RouteVariant]:
     """face family (1.10.12 WS3, C7): the same route shapes entering the OTHER
     legal face of the target (left vs top).
 
@@ -573,17 +624,17 @@ def _face_variants(edge: "EdgeSpec", placed: Dict[str, "Box"], kind: str,
         # finishing crossing-repair pass still tries that face pair on the
         # finished document, where every finding is judged.
         return []
-    out: List[RouteVariant] = []
+    out: list[RouteVariant] = []
     rank = start_rank
     for name, plan in plans:
-        out.append(_variant(edge.id, f"{name}-{alt}", rule_exit, alt_entry, plan, rank,
-                            face_swap=True))
+        out.append(
+            _variant(edge.id, f"{name}-{alt}", rule_exit, alt_entry, plan, rank, face_swap=True)
+        )
         rank += 1
     return out
 
 
-def _left_gap_available(src: "Box", tgt: "Box", others: List["Box"],
-                        containers: Dict[str, "Box"]) -> bool:
+def _left_gap_available(src: Box, tgt: Box, others: list[Box], containers: dict[str, Box]) -> bool:
     """True when the column's LEFT gap is a usable vertical corridor for a spine
     tier-skip (a pure-geometry mirror of ``routers._free_left_corridor_x``'s
     precondition, kept local so :mod:`variants` does not import the router).
@@ -613,15 +664,16 @@ def _left_gap_available(src: "Box", tgt: "Box", others: List["Box"],
 # The generator
 # ---------------------------------------------------------------------------
 
+
 def generate(
-    edge: "EdgeSpec",
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
+    edge: EdgeSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
     kind: str,
-    global_contacts: "Dict[str, tuple] | None" = None,
+    global_contacts: dict[str, tuple] | None = None,
     faces: bool = True,
-    bus_nest: "Dict[str, dict] | None" = None,
-) -> List[RouteVariant]:
+    bus_nest: dict[str, dict] | None = None,
+) -> list[RouteVariant]:
     """Return the sanctioned :class:`RouteVariant`\\ s for ``edge`` in rank order.
 
     ``kind`` is the edge's classification from
@@ -684,15 +736,21 @@ def generate(
     # construction right/bottom assertion is relaxed for this one legal case.
     if not _exit_is_contract_legal(rule_exit):
         return [
-            _variant(edge.id, "rule-based", rule_exit, rule_entry,
-                     RoutePlan.RULE_BASED, 0, allow_external_exit=True)
+            _variant(
+                edge.id,
+                "rule-based",
+                rule_exit,
+                rule_entry,
+                RoutePlan.RULE_BASED,
+                0,
+                allow_external_exit=True,
+            )
         ]
 
     # The rule-based variant is ALWAYS present and preferred (rank 0), so the
     # solver's argmin can never do worse than today (R3.3, Property 4).
-    variants: List[RouteVariant] = [
-        _variant(edge.id, "rule-based", rule_exit, rule_entry,
-                 RoutePlan.RULE_BASED, 0)
+    variants: list[RouteVariant] = [
+        _variant(edge.id, "rule-based", rule_exit, rule_entry, RoutePlan.RULE_BASED, 0)
     ]
 
     rank = 1
@@ -737,14 +795,16 @@ def generate(
         rank += len(fv)
         # 1.10.12 WS5: the return bus, judged like a face swap (strictly fewer
         # crossings) and likewise left out of the ordering key.
-        variants.extend(_return_bus_variants(edge, placed, kind, rule_exit,
-                                             rule_entry, rank,
-                                             (bus_nest or {}).get(edge.id)))
+        variants.extend(
+            _return_bus_variants(
+                edge, placed, kind, rule_exit, rule_entry, rank, (bus_nest or {}).get(edge.id)
+            )
+        )
 
     return _dedupe_by_id(variants)
 
 
-def _dedupe_by_id(variants: List[RouteVariant]) -> List[RouteVariant]:
+def _dedupe_by_id(variants: list[RouteVariant]) -> list[RouteVariant]:
     """Drop any later variant that duplicates an earlier variant's ``id``,
     preserving rank order.
 
@@ -753,7 +813,7 @@ def _dedupe_by_id(variants: List[RouteVariant]) -> List[RouteVariant]:
     keeps the solver's tie-break key total. The rule-based variant (id
     ``<edge>/rule-based``) is always retained because it is emitted first."""
     seen: set = set()
-    out: List[RouteVariant] = []
+    out: list[RouteVariant] = []
     for v in variants:
         if v.id in seen:
             continue
@@ -796,10 +856,10 @@ class PlacementMove(str, Enum):
     the rank-0 variant, so the placement loop's ``argmin`` can never do worse
     than 1.8.0."""
 
-    IDENTITY = "identity"           # the base placement — no move (rank 0)
-    WIDEN_GAP = "widen-gap"         # grow a vpc side gap (tier-skip rail)
+    IDENTITY = "identity"  # the base placement — no move (rank 0)
+    WIDEN_GAP = "widen-gap"  # grow a vpc side gap (tier-skip rail)
     SHIFT_NEIGHBOUR = "shift-neighbour"  # move one hub neighbour one column
-    REORDER_TIER = "reorder-tier"   # swap two peers within a row
+    REORDER_TIER = "reorder-tier"  # swap two peers within a row
     #: 1.10.6: open one corridor lane below the caption strip of every container
     #: whose first row is entered from the side (``base._top_lane_containers``).
     CAPTION_LANE = "caption-lane"
@@ -829,7 +889,7 @@ class PlacementVariant:
     id: str
     move: PlacementMove
     rank: int
-    params: Tuple[Tuple[str, object], ...] = field(default=())
+    params: tuple[tuple[str, object], ...] = field(default=())
 
     def param(self, key: str, default: object = None) -> object:
         """Read one applied-move parameter by ``key`` (``default`` if absent)."""
@@ -839,7 +899,7 @@ class PlacementVariant:
         return default
 
 
-def _params(**kwargs: object) -> Tuple[Tuple[str, object], ...]:
+def _params(**kwargs: object) -> tuple[tuple[str, object], ...]:
     """Freeze move parameters into a sorted, hashable ``(key, value)`` tuple.
 
     Sorted by key so two calls with the same parameters produce the identical
@@ -852,11 +912,12 @@ def _params(**kwargs: object) -> Tuple[Tuple[str, object], ...]:
 # Spec-only structural helpers (no geometry — a pure read of the declaration)
 # ---------------------------------------------------------------------------
 
-def _nodes_by_id(spec: "DiagramSpec") -> Dict[str, "NodeSpec"]:
+
+def _nodes_by_id(spec: DiagramSpec) -> dict[str, NodeSpec]:
     return {n.id: n for n in spec.nodes}
 
 
-def _lane_i(node: "NodeSpec") -> int:
+def _lane_i(node: NodeSpec) -> int:
     """The node's lane ordinal (its primary-axis tier index). Unknown lanes are
     validated away by :func:`_validate_spec` before layout, but this generator is
     a pure read that may run on a raw spec, so an unknown lane sorts last rather
@@ -864,7 +925,7 @@ def _lane_i(node: "NodeSpec") -> int:
     return LANE_INDEX.get(node.lane, len(LANE_INDEX))
 
 
-def _same_container(a: "NodeSpec", b: "NodeSpec") -> bool:
+def _same_container(a: NodeSpec, b: NodeSpec) -> bool:
     """True when two nodes share the same declared container membership (both in
     the same ``az`` / ``vpc``, or both container-free). A move that reorders or
     shifts across a container boundary would change which box owns a node — which
@@ -872,11 +933,11 @@ def _same_container(a: "NodeSpec", b: "NodeSpec") -> bool:
     return a.container == b.container and a.region == b.region
 
 
-def _region_of_container(spec: "DiagramSpec") -> Dict[str, str]:
+def _region_of_container(spec: DiagramSpec) -> dict[str, str]:
     return {c.id: c.region for c in spec.containers}
 
 
-def _tier_skip_edges(spec: "DiagramSpec") -> List["EdgeSpec"]:
+def _tier_skip_edges(spec: DiagramSpec) -> list[EdgeSpec]:
     """Edges that skip a tier **within one region**: source and target in the
     same region, at least two lanes apart, with an intermediate node occupying a
     lane strictly between them in that region.
@@ -885,7 +946,7 @@ def _tier_skip_edges(spec: "DiagramSpec") -> List["EdgeSpec"]:
     that must pass an intervening icon column). It is pure structure — lane
     ordinals and region membership — never geometry."""
     nodes = _nodes_by_id(spec)
-    out: List["EdgeSpec"] = []
+    out: list[EdgeSpec] = []
     for edge in spec.edges:
         src = nodes.get(edge.source)
         tgt = nodes.get(edge.target)
@@ -906,7 +967,7 @@ def _tier_skip_edges(spec: "DiagramSpec") -> List["EdgeSpec"]:
     return out
 
 
-def _hub_neighbours(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
+def _hub_neighbours(spec: DiagramSpec) -> list[tuple[NodeSpec, NodeSpec]]:
     """``(hub, neighbour)`` pairs where a fan-out hub has a same-region neighbour
     one slot away in the same lane.
 
@@ -916,12 +977,12 @@ def _hub_neighbours(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
     the hub's container (so shifting it one slot cannot spill it out of its box —
     R1.6)."""
     nodes = _nodes_by_id(spec)
-    out_degree: Dict[str, int] = {}
+    out_degree: dict[str, int] = {}
     for edge in spec.edges:
         if edge.source in nodes:
             out_degree[edge.source] = out_degree.get(edge.source, 0) + 1
 
-    pairs: List[Tuple["NodeSpec", "NodeSpec"]] = []
+    pairs: list[tuple[NodeSpec, NodeSpec]] = []
     for hub in spec.nodes:
         if hub.lane != "platform" or out_degree.get(hub.id, 0) < 2:
             continue
@@ -938,7 +999,7 @@ def _hub_neighbours(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
     return pairs
 
 
-def _top_tier_peers(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
+def _top_tier_peers(spec: DiagramSpec) -> list[tuple[NodeSpec, NodeSpec]]:
     """Adjacent ``(a, b)`` peer pairs in the region's **top occupied tier** that
     each source a *long run* (an edge to a different region, or a tier-skip),
     where swapping the pair could separate two opposed long runs leaving the row.
@@ -958,13 +1019,13 @@ def _top_tier_peers(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
             long_run_source.add(edge.source)
 
     # The top occupied tier per region = the minimum lane ordinal present.
-    top_lane_i: Dict[str, int] = {}
+    top_lane_i: dict[str, int] = {}
     for n in spec.nodes:
         li = _lane_i(n)
         if n.region not in top_lane_i or li < top_lane_i[n.region]:
             top_lane_i[n.region] = li
 
-    pairs: List[Tuple["NodeSpec", "NodeSpec"]] = []
+    pairs: list[tuple[NodeSpec, NodeSpec]] = []
     for a in spec.nodes:
         if _lane_i(a) != top_lane_i.get(a.region):
             continue
@@ -987,7 +1048,8 @@ def _top_tier_peers(spec: "DiagramSpec") -> List[Tuple["NodeSpec", "NodeSpec"]]:
 # The placement-variant generator (Component A1)
 # ---------------------------------------------------------------------------
 
-def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
+
+def generate_placement_variants(spec: DiagramSpec) -> list[PlacementVariant]:
     """Return the sanctioned :class:`PlacementVariant`\\ s for ``spec`` in rank
     order (design.md §Component A1, R1.1 / R1.2 / R1.6).
 
@@ -1021,7 +1083,7 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
 
     # The identity is ALWAYS rank 0 (R1.1). Its params are empty — the solver
     # runs the base placement unchanged for it.
-    variants: List[PlacementVariant] = [
+    variants: list[PlacementVariant] = [
         PlacementVariant(id=f"{prefix}/identity", move=PlacementMove.IDENTITY, rank=0)
     ]
 
@@ -1029,7 +1091,7 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
     # so the whole set can be ordered by one spec-only key before ranking — the
     # family order (widen-gap, shift-neighbour, reorder-tier) is the primary key
     # so ranks are stable and grouped, then the target id breaks ties.
-    pending: List[Tuple[Tuple[int, str], PlacementMove, str, Tuple[Tuple[str, object], ...]]] = []
+    pending: list[tuple[tuple[int, str], PlacementMove, str, tuple[tuple[str, object], ...]]] = []
 
     region_of = _region_of_container(spec)
 
@@ -1038,18 +1100,18 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
     # gap; widening that gap by whole COL_STEP multiples clears the intervening
     # column. Emit one variant per vpc whose region has a tier-skip. Growing a
     # side gap only enlarges the container, so it can never break nesting/padding.
-    tier_skip_regions = {
-        _nodes_by_id(spec)[e.source].region for e in _tier_skip_edges(spec)
-    }
+    tier_skip_regions = {_nodes_by_id(spec)[e.source].region for e in _tier_skip_edges(spec)}
     for c in spec.containers:
         if c.kind != "vpc" or c.region not in tier_skip_regions:
             continue
-        pending.append((
-            (0, c.id),
-            PlacementMove.WIDEN_GAP,
-            c.id,
-            _params(container=c.id, columns=1),
-        ))
+        pending.append(
+            (
+                (0, c.id),
+                PlacementMove.WIDEN_GAP,
+                c.id,
+                _params(container=c.id, columns=1),
+            )
+        )
 
     # --- shift-neighbour: one per (hub, neighbour) fan-out pair ---
     # Shift the neighbour one column AWAY from the hub (to the side that opens the
@@ -1057,29 +1119,34 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
     # shift keeps it inside its box (re-placed and re-sized by the solver).
     for hub, neighbour in _hub_neighbours(spec):
         direction = 1 if neighbour.slot >= hub.slot else -1
-        pending.append((
-            (1, neighbour.id),
-            PlacementMove.SHIFT_NEIGHBOUR,
-            neighbour.id,
-            _params(node=neighbour.id, hub=hub.id, columns=direction),
-        ))
+        pending.append(
+            (
+                (1, neighbour.id),
+                PlacementMove.SHIFT_NEIGHBOUR,
+                neighbour.id,
+                _params(node=neighbour.id, hub=hub.id, columns=direction),
+            )
+        )
 
     # --- reorder-tier: one per adjacent long-run peer pair in the top tier ---
     # Swap the two peers' slots. Both share a container and lane, so the swap is a
     # pure within-row reorder that cannot change container membership.
     for a, b in _top_tier_peers(spec):
         target = f"{a.id}~{b.id}"
-        pending.append((
-            (2, target),
-            PlacementMove.REORDER_TIER,
-            target,
-            _params(node_a=a.id, node_b=b.id),
-        ))
+        pending.append(
+            (
+                (2, target),
+                PlacementMove.REORDER_TIER,
+                target,
+                _params(node_a=a.id, node_b=b.id),
+            )
+        )
 
     # --- caption-lane (1.10.6): one variant when any container would reserve a
     # lane below its caption strip. Only grows boxes downward from their own top
     # border, so nesting and padding hold by construction.
     import dataclasses as _dc
+
     try:
         from .base import _top_lane_containers
     except ImportError:  # pragma: no cover - flat-module fallback
@@ -1088,12 +1155,14 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
     if not getattr(spec, "caption_lanes", False) and _top_lane_containers(
         _dc.replace(spec, caption_lanes=True)
     ):
-        pending.append((
-            (3, "containers"),
-            PlacementMove.CAPTION_LANE,
-            "containers",
-            _params(enabled=True),
-        ))
+        pending.append(
+            (
+                (3, "containers"),
+                PlacementMove.CAPTION_LANE,
+                "containers",
+                _params(enabled=True),
+            )
+        )
 
     # Order by the spec-only key and assign consecutive ranks from 1 (the
     # identity holds rank 0). Sorting on the (family, target) key makes the rank
@@ -1132,7 +1201,7 @@ def generate_placement_variants(spec: "DiagramSpec") -> List[PlacementVariant]:
 # deterministic function of the base spec and the variant.
 
 
-def _replace_node(node: "NodeSpec", *, slot: int) -> "NodeSpec":
+def _replace_node(node: NodeSpec, *, slot: int) -> NodeSpec:
     """Return a copy of ``node`` with a new ``slot`` (every other field kept).
 
     A :class:`NodeSpec` is frozen, so a move rebuilds it rather than mutating it;
@@ -1145,7 +1214,7 @@ def _replace_node(node: "NodeSpec", *, slot: int) -> "NodeSpec":
     return _dc.replace(node, slot=slot)
 
 
-def _rebuild_spec(spec: "DiagramSpec", new_slots: Dict[str, int]) -> "DiagramSpec":
+def _rebuild_spec(spec: DiagramSpec, new_slots: dict[str, int]) -> DiagramSpec:
     """Return a copy of ``spec`` with the ``slot`` of every node in ``new_slots``
     replaced, preserving the declared node order (Decision D4).
 
@@ -1156,8 +1225,7 @@ def _rebuild_spec(spec: "DiagramSpec", new_slots: Dict[str, int]) -> "DiagramSpe
     import dataclasses as _dc
 
     nodes = tuple(
-        _replace_node(n, slot=new_slots[n.id]) if n.id in new_slots else n
-        for n in spec.nodes
+        _replace_node(n, slot=new_slots[n.id]) if n.id in new_slots else n for n in spec.nodes
     )
     # ``replace`` carries every other DiagramSpec field (1.10.6: the container
     # captions/styles the oracle scores) — an explicit field list silently
@@ -1165,7 +1233,7 @@ def _rebuild_spec(spec: "DiagramSpec", new_slots: Dict[str, int]) -> "DiagramSpe
     return _dc.replace(spec, nodes=nodes)
 
 
-def apply_placement_move(spec: "DiagramSpec", variant: "PlacementVariant") -> "DiagramSpec":
+def apply_placement_move(spec: DiagramSpec, variant: PlacementVariant) -> DiagramSpec:
     """Apply ``variant``'s move to ``spec`` and return the moved spec (R1.3).
 
     The identity (rank 0) returns ``spec`` unchanged — the Base_Placement is run
@@ -1201,14 +1269,10 @@ def apply_placement_move(spec: "DiagramSpec", variant: "PlacementVariant") -> "D
     if variant.move is PlacementMove.WIDEN_GAP:
         container_id = variant.param("container")
         columns = int(variant.param("columns", 1))
-        region = next(
-            (c.region for c in spec.containers if c.id == container_id), None
-        )
+        region = next((c.region for c in spec.containers if c.id == container_id), None)
         if region is None:
             return spec  # unknown container — no-op (guarded away by the generator)
-        new_slots = {
-            n.id: n.slot + columns for n in spec.nodes if n.region == region
-        }
+        new_slots = {n.id: n.slot + columns for n in spec.nodes if n.region == region}
         return _rebuild_spec(spec, new_slots)
 
     if variant.move is PlacementMove.SHIFT_NEIGHBOUR:
@@ -1222,10 +1286,11 @@ def apply_placement_move(spec: "DiagramSpec", variant: "PlacementVariant") -> "D
         # lane+region, so slots stay unique. Nodes are pushed in the shift
         # direction (away from the hub), preserving their relative order.
         peers = [
-            n for n in spec.nodes
+            n
+            for n in spec.nodes
             if n.lane == node.lane and n.region == node.region and n.id != node.id
         ]
-        new_slots: Dict[str, int] = {node_id: target_slot}
+        new_slots: dict[str, int] = {node_id: target_slot}
         if columns > 0:
             for peer in sorted(peers, key=lambda p: p.slot):
                 if peer.slot >= target_slot and peer.slot < target_slot + columns:

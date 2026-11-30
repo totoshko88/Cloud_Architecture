@@ -54,7 +54,6 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
 from rule_engine.icon_refs import (
@@ -88,7 +87,7 @@ def _find_workspace_root(p: Path) -> Path:
     return here.parent
 
 
-def _verify_page(page: Page, sources: IconSources) -> tuple[List[Dict[str, str]], int]:
+def _verify_page(page: Page, sources: IconSources) -> tuple[list[dict[str, str]], int]:
     """Verify one parsed :class:`Page`.
 
     Returns ``(references, service_vertex_count)``. Every service vertex is
@@ -96,13 +95,13 @@ def _verify_page(page: Page, sources: IconSources) -> tuple[List[Dict[str, str]]
     reference rows; a vertex with no *verifiable* reference contributes one
     ``unverified`` row carrying its cell id (R4.2).
     """
-    references: List[Dict[str, str]] = []
+    references: list[dict[str, str]] = []
     refs_by_cell = extract_refs(page)
     vertices = service_vertices(page)
 
     for cell in vertices:
         cell_refs = refs_by_cell.get(cell.id, [])
-        verifiable_rows: List[Dict[str, str]] = []
+        verifiable_rows: list[dict[str, str]] = []
         unverified_detail = ""
         for ref in cell_refs:
             status, detail = resolve(ref, sources)
@@ -140,9 +139,7 @@ def _verify_page(page: Page, sources: IconSources) -> tuple[List[Dict[str, str]]
     return references, len(vertices)
 
 
-def verify_drawio(
-    path: str, workspace_root: Optional[str] = None
-) -> Dict[str, object]:
+def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, object]:
     """Verify every icon reference in a ``.drawio`` file resolves.
 
     Parses the file with :func:`rule_engine.drawio_model.parse_drawio` (every
@@ -164,7 +161,7 @@ def verify_drawio(
     pages = parse_drawio(data, path=str(p))
     sources = load_sources(root)
 
-    references: List[Dict[str, str]] = []
+    references: list[dict[str, str]] = []
     service_vertex_count = 0
     for page in pages:
         page_refs, page_vertices = _verify_page(page, sources)
@@ -186,7 +183,7 @@ def verify_drawio(
     }
 
 
-def _exit_code_for(report: Dict[str, object], *, strict: bool) -> int:
+def _exit_code_for(report: dict[str, object], *, strict: bool) -> int:
     """Compute the exit code for one report (R4.3 exit-code contract).
 
     | Condition                                   | default | --strict |
@@ -218,7 +215,7 @@ def _mark(status: str) -> str:
     }.get(status, "?? ")
 
 
-def _discover_examples(workspace_root: Path) -> List[str]:
+def _discover_examples(workspace_root: Path) -> list[str]:
     """Return the ``.drawio`` sources under ``examples/`` using the Lint_CLI filters.
 
     Reuses ``cli.discover_artifacts`` (which prunes scratch copies, ``-reference``
@@ -231,14 +228,14 @@ def _discover_examples(workspace_root: Path) -> List[str]:
     examples_root = workspace_root / "examples"
     if not examples_root.is_dir():
         return []
-    found: List[str] = []
+    found: list[str] = []
     for full in discover_artifacts(str(examples_root)):
         if full.lower().endswith(".drawio"):
             found.append(full)
     return sorted(found)
 
 
-def _print_report(report: Dict[str, object]) -> None:
+def _print_report(report: dict[str, object]) -> None:
     for r in report["references"]:
         mark = _mark(r["status"])
         cell = r.get("cell_id", "")
@@ -250,7 +247,7 @@ def _print_report(report: Dict[str, object]) -> None:
     )
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """CLI entry point: ``rule-engine-verify-icon``.
 
     Usage::
@@ -285,11 +282,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # Resolve the list of files to verify.
     if args.all:
-        root = (
-            Path(args.workspace_root)
-            if args.workspace_root
-            else Path(os.getcwd())
-        )
+        root = Path(args.workspace_root) if args.workspace_root else Path(os.getcwd())
         files = _discover_examples(root)
         if not files:
             print(
@@ -304,7 +297,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 3
         files = [str(path)]
 
-    reports: List[Dict[str, object]] = []
+    reports: list[dict[str, object]] = []
     exit_code = 0
     for f in files:
         try:

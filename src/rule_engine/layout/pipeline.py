@@ -46,113 +46,119 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Dict, List, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.pipeline``
-    from ..diagram_layout import ICON_SIZE, GRID, COL_STEP, CONTAINER_PAD
-    from ..geometry import Box, LABEL_BAND, contact_faces, orthogonalise_route
-    from .model import Contact, DiagramSpec, PlacedEdge, PlacedDiagram
-    from .corridors import CorridorAllocator
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE
+    from ..geometry import LABEL_BAND, Box, contact_faces, orthogonalise_route
+    from .base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing
     from .contacts import (
-        MAX_SIDE_EXITS,
-        _UPPER_QUARTER,
         _LOWER_QUARTER,
+        _UPPER_QUARTER,
+        MAX_SIDE_EXITS,
         OverConnectedError,
         _box_directly_below,
         _box_mostly_below,
-        select_contacts,
+        _entry_face,
         _exit_side,
         _with_band,
-        _entry_face,
-        spread_entries,
-        spread_contacts,
-        spill_over_connected_faces,
+        select_contacts,
         separate_identical_contacts,
+        spill_over_connected_faces,
+        spread_contacts,
+        spread_entries,
     )
-    from .place import place_nodes, size_containers, centre_block_in_vpc, lift_subject_over_external_lane, place_and_size
-    from .routers import (
-        classify_edge,
-        CoincidentNodesError,
-        _contact_point,
-        _grid_contact,
-        _free_left_corridor_x,
-        decide_lane_sides,
-        decide_converging_corridors,
-        decide_converging_turns,
-        _exit_band_rank,
-        _assign_exit_bands,
-        exit_direction_key,
-        _has_free_left_approach,
-        route_edge,
-        nudge_off_container_borders,
+    from .corridors import CorridorAllocator
+    from .model import Contact, DiagramSpec, PlacedDiagram, PlacedEdge
+    from .place import (
+        centre_block_in_vpc,
+        lift_subject_over_external_lane,
+        place_and_size,
+        place_nodes,
+        size_containers,
     )
-    from .base import SpecError, TITLE_BAND, _snap, col_step, resolve_spacing, _spacing_scope
     from .repair import (
         MAX_REPAIR_ITERS,
         LayoutError,
+        _repair,
+        _run_oracle,
+        orthogonalise_candidate,
         place_legend,
         place_legend_for,
-        _run_oracle,
-        _repair,
-        orthogonalise_candidate,
+    )
+    from .routers import (
+        CoincidentNodesError,
+        _assign_exit_bands,
+        _contact_point,
+        _exit_band_rank,
+        _free_left_corridor_x,
+        _grid_contact,
+        _has_free_left_approach,
+        classify_edge,
+        decide_converging_corridors,
+        decide_converging_turns,
+        decide_lane_sides,
+        exit_direction_key,
+        nudge_off_container_borders,
+        route_edge,
     )
     from .solver import solve as _solve
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import ICON_SIZE, GRID, COL_STEP, CONTAINER_PAD  # type: ignore[no-redef]
-    from geometry import Box, LABEL_BAND, contact_faces, orthogonalise_route  # type: ignore[no-redef]
-    from layout.model import Contact, DiagramSpec, PlacedEdge, PlacedDiagram  # type: ignore[no-redef]
-    from layout.corridors import CorridorAllocator  # type: ignore[no-redef]
+    from diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE  # type: ignore[no-redef]
+    from geometry import Box, contact_faces, orthogonalise_route  # type: ignore[no-redef]
+    from layout.base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing  # type: ignore[no-redef]
     from layout.contacts import (  # type: ignore[no-redef]
-        MAX_SIDE_EXITS,
-        _UPPER_QUARTER,
         _LOWER_QUARTER,
+        _UPPER_QUARTER,
+        MAX_SIDE_EXITS,
         OverConnectedError,
         _box_directly_below,
         _box_mostly_below,
-        select_contacts,
+        _entry_face,
         _exit_side,
         _with_band,
-        _entry_face,
-        spread_entries,
-        spread_contacts,
-        spill_over_connected_faces,
+        select_contacts,
         separate_identical_contacts,
+        spill_over_connected_faces,
+        spread_contacts,
+        spread_entries,
     )
-    from layout.place import place_nodes, size_containers, centre_block_in_vpc, lift_subject_over_external_lane, place_and_size  # type: ignore[no-redef]
-    from layout.routers import (  # type: ignore[no-redef]
-        classify_edge,
-        CoincidentNodesError,
-        _contact_point,
-        _grid_contact,
-        _free_left_corridor_x,
-        decide_lane_sides,
-        decide_converging_corridors,
-        decide_converging_turns,
-        _exit_band_rank,
-        _assign_exit_bands,
-        exit_direction_key,
-        _has_free_left_approach,
-        route_edge,
-        nudge_off_container_borders,
+    from layout.corridors import CorridorAllocator  # type: ignore[no-redef]
+    from layout.model import Contact, DiagramSpec, PlacedDiagram, PlacedEdge  # type: ignore[no-redef]
+    from layout.place import (  # type: ignore[no-redef]
+        place_and_size,
     )
-    from layout.base import SpecError, TITLE_BAND, _snap, col_step, resolve_spacing, _spacing_scope  # type: ignore[no-redef]
     from layout.repair import (  # type: ignore[no-redef]
         MAX_REPAIR_ITERS,
         LayoutError,
-        place_legend,
-        place_legend_for,
-        _run_oracle,
         _repair,
+        _run_oracle,
         orthogonalise_candidate,
+        place_legend_for,
+    )
+    from layout.routers import (  # type: ignore[no-redef]
+        CoincidentNodesError,
+        _assign_exit_bands,
+        _contact_point,
+        _exit_band_rank,
+        _free_left_corridor_x,
+        _grid_contact,
+        _has_free_left_approach,
+        classify_edge,
+        decide_converging_corridors,
+        decide_converging_turns,
+        decide_lane_sides,
+        exit_direction_key,
+        nudge_off_container_borders,
+        route_edge,
     )
     from layout.solver import solve as _solve  # type: ignore[no-redef]
 
 
 def _global_contacts(
     spec: DiagramSpec,
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-) -> Tuple[Dict[str, Contact], Dict[str, Contact], Dict[str, "bool | None"]]:
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+) -> tuple[dict[str, Contact], dict[str, Contact], dict[str, bool | None]]:
     """Compute the legacy ten-pass GLOBAL contact result for every edge.
 
     This is the extraction (scored-router 1.8.0 regression fix) of the ten
@@ -184,12 +190,12 @@ def _global_contacts(
     # drop; the rest fall back to the right/stair exit (a conscious keep-with-
     # reason for the audit trail). Deterministic: the kept edge is the first in
     # declared order, so the same spec always keeps the same edge.
-    _downward_candidates: Dict[str, List[str]] = {}
+    _downward_candidates: dict[str, list[str]] = {}
     for edge in spec.edges:
         if _box_mostly_below(
-            placed[edge.source], placed[edge.target],
-            [b for nid, b in placed.items()
-             if nid not in (edge.source, edge.target)],
+            placed[edge.source],
+            placed[edge.target],
+            [b for nid, b in placed.items() if nid not in (edge.source, edge.target)],
         ):
             _downward_candidates.setdefault(edge.source, []).append(edge.id)
     allow_downward: set = set()
@@ -197,20 +203,22 @@ def _global_contacts(
         # At most ONE edge per source caption takes the downward route (GUARD 2).
         allow_downward.add(_eids[0])
 
-    exits: Dict[str, Contact] = {}
-    entries: Dict[str, Contact] = {}
+    exits: dict[str, Contact] = {}
+    entries: dict[str, Contact] = {}
     # 1.13.0 (L2): thread each source node's external-fan exit-face hint
     # (NodeSpec.exit_face) and whether the edge's target is external
     # (NodeSpec.external, double-encoded as the external=1 style token the
     # directional-contract lint reads). The override in select_contacts fires
     # only when BOTH are set, so an exit_face-free spec is byte-identical.
-    _exit_face_of: Dict[str, Optional[str]] = {
+    _exit_face_of: dict[str, Optional[str]] = {
         n.id: getattr(n, "exit_face", None) for n in spec.nodes
     }
     _external_ids = {n.id for n in spec.nodes if getattr(n, "external", False)}
     for edge in spec.edges:
         ex, en = select_contacts(
-            edge, placed, allow_downward,
+            edge,
+            placed,
+            allow_downward,
             exit_face=_exit_face_of.get(edge.source),
             target_external=edge.target in _external_ids,
         )
@@ -234,8 +242,7 @@ def _global_contacts(
             # AZ's caption. Otherwise keep the TOP entry (Rule C) — a target with
             # a neighbour on its left is reached from above.
             tgt = placed[edge.target]
-            others = [b for nid, b in placed.items()
-                      if nid not in (edge.source, edge.target)]
+            others = [b for nid, b in placed.items() if nid not in (edge.source, edge.target)]
             src = placed[edge.source]
             if _box_directly_below(src, tgt, others):
                 # Theme 46: the target sits directly below the source in a CLEAR
@@ -246,13 +253,12 @@ def _global_contacts(
                 # A straight bottom-exit -> top-entry drop in the clear column is
                 # the same clean vertical the spine Exception uses; the router's
                 # Theme 46 straight-drop guard then emits one unbroken leg.
-                exits[edge.id] = (0.5, 1.0)     # bottom-centre
-                entries[edge.id] = (0.5, 0.0)   # top-centre -> straight drop
+                exits[edge.id] = (0.5, 1.0)  # bottom-centre
+                entries[edge.id] = (0.5, 0.0)  # top-centre -> straight drop
             elif (
                 abs(src.x - tgt.x) < 1e-9
                 and tgt.y > src.y
-                and _free_left_corridor_x(src, tgt, others, containers, edge.id)
-                is not None
+                and _free_left_corridor_x(src, tgt, others, containers, edge.id) is not None
             ):
                 # Theme 47: the target is in the SAME COLUMN below but a node
                 # stands between them (so the straight drop above is blocked).
@@ -268,12 +274,12 @@ def _global_contacts(
                 # spine branch's same-column-blocked handling below. Guarded on a
                 # usable left corridor, so a dense layout with no left gap keeps
                 # the default top-entry route.
-                exits[edge.id] = (0.5, 1.0)     # bottom-centre -> left gap
-                entries[edge.id] = (0.0, 0.5)   # target LEFT face
+                exits[edge.id] = (0.5, 1.0)  # bottom-centre -> left gap
+                entries[edge.id] = (0.0, 0.5)  # target LEFT face
             elif _has_free_left_approach(tgt, others):
-                entries[edge.id] = (0.0, 0.5)   # left face → inter-row route
+                entries[edge.id] = (0.0, 0.5)  # left face → inter-row route
             else:
-                entries[edge.id] = (0.5, 0.0)   # top-centre (Rule C)
+                entries[edge.id] = (0.5, 0.0)  # top-centre (Rule C)
         elif kind == "back-edge":
             src = placed[edge.source]
             tgt = placed[edge.target]
@@ -286,11 +292,9 @@ def _global_contacts(
                 # target's column between the two rows, else the target's LEFT
                 # face via the free gap beside the column
                 # (:func:`routers.route_back_edge`).
-                others = [b for nid, b in placed.items()
-                          if nid not in (edge.source, edge.target)]
+                others = [b for nid, b in placed.items() if nid not in (edge.source, edge.target)]
                 blocked = any(
-                    b.x < tgt.right and tgt.x < b.right
-                    and src.bottom <= b.y < tgt.y
+                    b.x < tgt.right and tgt.x < b.right and src.bottom <= b.y < tgt.y
                     for b in others
                 )
                 exits[edge.id] = (0.5, 1.0)
@@ -298,7 +302,7 @@ def _global_contacts(
                 continue
             left_gap_x = tgt.x - (col_step() - ICON_SIZE) // 2
             if left_gap_x < CONTAINER_PAD + GRID:
-                entries[edge.id] = (0.5, 0.0)   # no left gap → top-centre (Rule G)
+                entries[edge.id] = (0.5, 0.0)  # no left gap → top-centre (Rule G)
         elif kind == "spine":
             # Exception I: a spine to a target DIRECTLY BELOW in the same column
             # with nothing between (the summary's lb→app→db vertical chain) drops
@@ -318,11 +322,10 @@ def _global_contacts(
             # same column, nothing in between — so it is applied on both classes.
             src = placed[edge.source]
             tgt = placed[edge.target]
-            others = [b for nid, b in placed.items()
-                      if nid not in (edge.source, edge.target)]
+            others = [b for nid, b in placed.items() if nid not in (edge.source, edge.target)]
             if _box_directly_below(src, tgt, others):
-                exits[edge.id] = (0.5, 1.0)     # bottom-centre
-                entries[edge.id] = (0.5, 0.0)   # top-centre → straight drop
+                exits[edge.id] = (0.5, 1.0)  # bottom-centre
+                entries[edge.id] = (0.5, 0.0)  # top-centre → straight drop
             else:
                 # Adaptive LEFT corridor (v1.5.1, edge-4 generalisation). A spine
                 # to a target in the SAME COLUMN but PAST an intermediate node (so
@@ -333,14 +336,13 @@ def _global_contacts(
                 # both faces are contract-legal, so edge-direction is unaffected.
                 # When the left gap is not usable this does nothing and the default
                 # right-corridor + top-entry route stands.
-                same_column_blocked = (
-                    abs(src.x - tgt.x) < 1e-9 and tgt.y > src.y
-                )
-                if same_column_blocked and _free_left_corridor_x(
-                    src, tgt, others, containers, edge.id
-                ) is not None:
-                    exits[edge.id] = (0.5, 1.0)     # bottom-centre → left gap
-                    entries[edge.id] = (0.0, 0.5)   # target LEFT face
+                same_column_blocked = abs(src.x - tgt.x) < 1e-9 and tgt.y > src.y
+                if (
+                    same_column_blocked
+                    and _free_left_corridor_x(src, tgt, others, containers, edge.id) is not None
+                ):
+                    exits[edge.id] = (0.5, 1.0)  # bottom-centre → left gap
+                    entries[edge.id] = (0.0, 0.5)  # target LEFT face
 
     # 1b2. Fan-out-row into a CONTENDED left-approach row → enter the TOP instead.
     #      A fan-out-row hop enters its same-row target's LEFT face along that
@@ -360,20 +362,19 @@ def _global_contacts(
     #      one column to its left on the same row is retargeted; everything else is
     #      byte-unchanged.
     xregion_sources = {
-        edge.source
-        for edge in spec.edges
-        if classify_edge(edge, placed) == "cross-region"
+        edge.source for edge in spec.edges if classify_edge(edge, placed) == "cross-region"
     }
     for edge in spec.edges:
         if classify_edge(edge, placed) != "fan-out-row":
             continue
-        if entries[edge.id] != (0.0, 0.5):   # only a LEFT-face fan-out entry
+        if entries[edge.id] != (0.0, 0.5):  # only a LEFT-face fan-out entry
             continue
         tgt = placed[edge.target]
         # The node one column-step to the target's left, on the same row.
         left_neighbour = next(
             (
-                b for nid, b in placed.items()
+                b
+                for nid, b in placed.items()
                 if nid in xregion_sources
                 and abs((b.y + b.h / 2) - (tgt.y + tgt.h / 2)) < 1e-6
                 and abs(b.x + col_step() - tgt.x) < 1e-6
@@ -381,7 +382,7 @@ def _global_contacts(
             None,
         )
         if left_neighbour is not None:
-            entries[edge.id] = (0.5, 0.0)     # top-centre → off the contended row
+            entries[edge.id] = (0.5, 0.0)  # top-centre → off the contended row
 
     # 1c. Two-sided fan-out for a SOURCE node (v1.5.1, variant A). A node that is
     #     the *start* of several downward flows — a load balancer or DNS that
@@ -402,22 +403,27 @@ def _global_contacts(
     #     directly-below branch, is untouched (stays all-right), so every existing
     #     diagram is byte-unchanged unless it has this precise shape.
     order_index = {e.id: i for i, e in enumerate(spec.edges)}
-    down_by_src: Dict[str, List[str]] = {}
+    down_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
         s, t = placed[edge.source], placed[edge.target]
-        if t.y > s.y:                            # a downward edge
+        if t.y > s.y:  # a downward edge
             down_by_src.setdefault(edge.source, []).append(edge.id)
     for src_id, eids in down_by_src.items():
         if len(eids) < 2:
-            continue                             # not a fan-out → leave as right
+            continue  # not a fan-out → leave as right
         src = placed[src_id]
         # Find the branch(es) whose target is directly below in the same column.
         straight = [
-            eid for eid in eids
+            eid
+            for eid in eids
             if _box_directly_below(
-                src, placed[spec.edges[order_index[eid]].target],
-                [b for nid, b in placed.items()
-                 if nid not in (src_id, spec.edges[order_index[eid]].target)],
+                src,
+                placed[spec.edges[order_index[eid]].target],
+                [
+                    b
+                    for nid, b in placed.items()
+                    if nid not in (src_id, spec.edges[order_index[eid]].target)
+                ],
             )
         ]
         # Only act when EXACTLY one branch is the clean straight-down drop, so we
@@ -425,8 +431,8 @@ def _global_contacts(
         # bottom face and cross the caption).
         if len(straight) == 1:
             eid = straight[0]
-            exits[eid] = (0.5, 1.0)              # bottom-centre → straight drop
-            entries[eid] = (0.5, 0.0)            # into the target's top-centre
+            exits[eid] = (0.5, 1.0)  # bottom-centre → straight drop
+            entries[eid] = (0.5, 0.0)  # into the target's top-centre
 
     # 1c2. Crowded-right relief via the straight drop (v1.6.0). Step 1c above only
     #     fires when a source has >= 2 *downward* edges, so it misses the very
@@ -445,7 +451,7 @@ def _global_contacts(
     #     Scoped tight: the face must be genuinely crowded (>= MAX_SIDE_EXITS
     #     exits) and there must be EXACTLY ONE directly-below branch, so we never
     #     have to choose between two bottom stubs.
-    right_count: Dict[str, List[str]] = {}
+    right_count: dict[str, list[str]] = {}
     for edge in spec.edges:
         if _exit_side(exits[edge.id]) == "right":
             right_count.setdefault(edge.source, []).append(edge.id)
@@ -454,17 +460,22 @@ def _global_contacts(
             continue
         src = placed[src_id]
         straight_down = [
-            eid for eid in eids
+            eid
+            for eid in eids
             if _box_directly_below(
-                src, placed[spec.edges[order_index[eid]].target],
-                [b for nid, b in placed.items()
-                 if nid not in (src_id, spec.edges[order_index[eid]].target)],
+                src,
+                placed[spec.edges[order_index[eid]].target],
+                [
+                    b
+                    for nid, b in placed.items()
+                    if nid not in (src_id, spec.edges[order_index[eid]].target)
+                ],
             )
         ]
         if len(straight_down) == 1:
             eid = straight_down[0]
-            exits[eid] = (0.5, 1.0)              # bottom-centre
-            entries[eid] = (0.5, 0.0)            # into the target's top-centre
+            exits[eid] = (0.5, 1.0)  # bottom-centre
+            entries[eid] = (0.5, 0.0)  # into the target's top-centre
 
     # 1d. Overflow valve (v1.5.1). A node's RIGHT face has room for only so many
     #     distinct fan-out lanes before their below-row corridors start crossing
@@ -478,12 +489,12 @@ def _global_contacts(
     #     scoped to genuine over-connected right faces, so a node with <=2 right
     #     edges is byte-unchanged. Both faces are contract-legal (exit right OR
     #     bottom; enter left), so edge-direction is unaffected.
-    right_by_src: Dict[str, List[str]] = {}
+    right_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
         ex, ey = exits[edge.id]
         is_right = ex is not None and ex >= 0.5 and (ey is None or ey < 1.0)
         s, t = placed[edge.source], placed[edge.target]
-        if is_right and t.x > s.x:               # a right-going fan-out edge
+        if is_right and t.x > s.x:  # a right-going fan-out edge
             right_by_src.setdefault(edge.source, []).append(edge.id)
     #
     #     v1.6.0: the valve's premise — "the right face has room for only two
@@ -497,26 +508,31 @@ def _global_contacts(
     #     branch is stuck in the below band.
     pre_sides = decide_lane_sides(spec, placed, containers, exits, entries)
     for src_id, eids in right_by_src.items():
-        if len(eids) <= MAX_SIDE_EXITS - 1:      # <= 2 right exits → no overflow
+        if len(eids) <= MAX_SIDE_EXITS - 1:  # <= 2 right exits → no overflow
             continue
         if len(eids) <= MAX_SIDE_EXITS and any(pre_sides.get(eid) for eid in eids):
-            continue                             # a free above-row lane absorbs it
+            continue  # a free above-row lane absorbs it
         src = placed[src_id]
+
         # Keep the two NEAREST targets on the right face; spill the rest (farthest
         # first). "Adjacent" straight targets (a same-row neighbour) are always
         # kept — they read as a clean short horizontal — so rank only the
         # non-adjacent fan-out-row edges for spilling.
         def _dx(eid: str) -> float:
             return placed[spec.edges[order_index[eid]].target].x - src.x
+
         spillable = sorted(
-            (eid for eid in eids
-             if classify_edge(spec.edges[order_index[eid]], placed) == "fan-out-row"),
+            (
+                eid
+                for eid in eids
+                if classify_edge(spec.edges[order_index[eid]], placed) == "fan-out-row"
+            ),
             key=lambda e: (-_dx(e), order_index[e]),  # farthest first; declared order tiebreak
         )
         keep = max(0, len(eids) - (MAX_SIDE_EXITS - 1))  # how many to spill
         for eid in spillable[:keep]:
-            exits[eid] = (0.5, 1.0)              # bottom face → own fan-out corridor
-            entries[eid] = (0.0, 0.5)            # enter the target's LEFT face
+            exits[eid] = (0.5, 1.0)  # bottom face → own fan-out corridor
+            entries[eid] = (0.0, 0.5)  # enter the target's LEFT face
 
     # 1e. Face spill (1.10.7, M3). A face still carrying more than
     #     MAX_SIDE_EXITS contacts would make the spread below raise
@@ -532,10 +548,12 @@ def _global_contacts(
     #    (Req 5.3, "перший по центру"). Group by (source, exit-face).
     order_of = {e.id: i for i, e in enumerate(spec.edges)}
     marker_key = {e.id: e.marker for e in spec.edges}
+
     def _mk(eid: str):
         m = marker_key[eid]
         return (0, int(m)) if m.isdigit() else (1, m)  # numeric markers first, in order
-    by_side: Dict[Tuple[str, str], List[str]] = {}
+
+    by_side: dict[tuple[str, str], list[str]] = {}
     for edge in spec.edges:
         side = _exit_side(exits[edge.id])
         by_side.setdefault((edge.source, side), []).append(edge.id)
@@ -554,6 +572,7 @@ def _global_contacts(
             k = classify_edge(spec.edges[order_index[eid]], placed)
             straight_first = 0 if k == "straight" else 1
             return (straight_first, _mk(eid))
+
         # 2a-bottom. Spatial ordering on the BOTTOM face (diagram-standards →
         #     *Fan-out exit ordering (spatial logic)*): when a node's bottom face
         #     carries BOTH a straight-down target (dx≈0) AND a leftward target
@@ -592,14 +611,14 @@ def _global_contacts(
                     # CENTRE; a same-column target BLOCKED by an intervening node
                     # must route to a side, so it takes the RIGHT band (away from a
                     # leftward sibling), not the centre it cannot use.
-                    others = [b for nid, b in placed.items()
-                              if nid not in (e.source, e.target)]
+                    others = [b for nid, b in placed.items() if nid not in (e.source, e.target)]
                     if abs(dx) <= 1.0:
                         return 0.5 if _box_directly_below(src_box, t, others) else _LOWER_QUARTER
                     return _UPPER_QUARTER if dx < 0 else _LOWER_QUARTER
+
                 # Within one direction, keep the marker-ordered spread's distinct
                 # bands so two same-direction siblings never merge on one band.
-                buckets: Dict[float, List[str]] = {}
+                buckets: dict[float, list[str]] = {}
                 for eid in sorted(eids, key=_mk):
                     buckets.setdefault(_band(eid), []).append(eid)
                 if all(len(v) == 1 for v in buckets.values()):
@@ -645,7 +664,7 @@ def _global_contacts(
     #     highest corridor with no crossing (diagram-standards → *Converging
     #     edges*; the ``l1``x``l15`` fix). Marker order is kept for every other
     #     face, so no other diagram shape changes.
-    by_entry: Dict[Tuple[str, str], List[str]] = {}
+    by_entry: dict[tuple[str, str], list[str]] = {}
     for edge in spec.edges:
         face = _entry_face(entries[edge.id])
         by_entry.setdefault((edge.target, face), []).append(edge.id)
@@ -684,17 +703,17 @@ def _global_contacts(
     #     which band each takes, so the left bias is applied only when the source
     #     has exactly one left-entry bottom branch; otherwise the spread's
     #     already-distinct bands stand.
-    _left_bottom_by_src: Dict[str, List[str]] = {}
+    _left_bottom_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
         ex, ey = exits[edge.id]
         if ey is None or ey < 1.0:
             continue  # not a bottom exit
         nx, _ny = entries[edge.id]
-        if nx is not None and nx <= 0.0:          # left-corridor branch
+        if nx is not None and nx <= 0.0:  # left-corridor branch
             _left_bottom_by_src.setdefault(edge.source, []).append(edge.id)
     for eids in _left_bottom_by_src.values():
         if len(eids) != 1:
-            continue                              # keep the spread's distinct bands
+            continue  # keep the spread's distinct bands
         eid = eids[0]
         # v1.10.11 (Theme 47): only claim the bottom-LEFT band when no OTHER
         # bottom exit from the same source already sits on it. SEP 08 lambda has
@@ -713,7 +732,7 @@ def _global_contacts(
             for other in (e.id for e in spec.edges)
         )
         if taken_left:
-            continue                              # left band occupied → keep spread band
+            continue  # left band occupied → keep spread band
         exits[eid] = (_UPPER_QUARTER, exits[eid][1])  # bottom-LEFT band (0.25)
     _variant_a_bottom_bands(spec, placed, exits, order_of, _mk)
 
@@ -742,17 +761,24 @@ def _global_contacts(
     #     band, never the face itself — so the directional contract and
     #     ``check_exit_thirds`` are untouched.
     lane_sides = decide_lane_sides(spec, placed, containers, exits, entries)
-    right_face: Dict[str, List[str]] = {}
+    right_face: dict[str, list[str]] = {}
     for edge in spec.edges:
         if _exit_side(exits[edge.id]) == "right":
             right_face.setdefault(edge.source, []).append(edge.id)
     for src_id, eids in sorted(right_face.items()):
         ranked = sorted(
-            ((eid, _exit_band_rank(
-                spec.edges[order_index[eid]],
-                classify_edge(spec.edges[order_index[eid]], placed),
-                placed, lane_sides,
-            )) for eid in eids),
+            (
+                (
+                    eid,
+                    _exit_band_rank(
+                        spec.edges[order_index[eid]],
+                        classify_edge(spec.edges[order_index[eid]], placed),
+                        placed,
+                        lane_sides,
+                    ),
+                )
+                for eid in eids
+            ),
             # SYS-B (G36): within ONE route-lane rank, break the tie by the
             # TARGET's vertical direction (upper target → upper band) before the
             # marker, so two same-rank right-face branches whose targets are in
@@ -784,8 +810,8 @@ def _global_contacts(
     #     SAME point of one face (``exits-identical`` / ``entries-identical``, a
     #     lint ERROR and a ``rule_violations`` error). The later edge (marker
     #     order) moves to the first free band; distinct faces are untouched.
-    exit_groups: Dict[Tuple[str, str], List[str]] = {}
-    entry_groups: Dict[Tuple[str, str], List[str]] = {}
+    exit_groups: dict[tuple[str, str], list[str]] = {}
+    entry_groups: dict[tuple[str, str], list[str]] = {}
     for edge in sorted(spec.edges, key=lambda e: (_mk(e.id), order_of[e.id])):
         exit_groups.setdefault((edge.source, _exit_side(exits[edge.id])), []).append(edge.id)
         entry_groups.setdefault((edge.target, _entry_face(entries[edge.id])), []).append(edge.id)
@@ -806,9 +832,9 @@ def _global_contacts(
 
 def _variant_a_bottom_bands(
     spec: DiagramSpec,
-    placed: Dict[str, "Box"],
-    exits: Dict[str, Contact],
-    order_of: Dict[str, int],
+    placed: dict[str, Box],
+    exits: dict[str, Contact],
+    order_of: dict[str, int],
     marker_key,
 ) -> None:
     """Variant A on the bottom face (FEAT-004, 1.13.0), in place.
@@ -824,7 +850,7 @@ def _variant_a_bottom_bands(
     the right face is full) keep their distinct bands, since two stubs on one
     point is the worse defect (``exits-identical``)."""
     labels = dict(getattr(spec, "node_labels", ()) or ())
-    by_src: Dict[str, Dict[str, List[str]]] = {}
+    by_src: dict[str, dict[str, list[str]]] = {}
     for edge in spec.edges:
         side = _exit_side(exits[edge.id])
         if side in ("right", "bottom"):
@@ -844,8 +870,10 @@ def _variant_a_bottom_bands(
             t = placed[target_of[eid]]
             return (t.x + t.w / 2.0) - cx
 
-        movable = sorted((eid for eid in bottom if _dx(eid) > 1.0),
-                         key=lambda eid: (-_dx(eid), marker_key(eid), order_of[eid]))
+        movable = sorted(
+            (eid for eid in bottom if _dx(eid) > 1.0),
+            key=lambda eid: (-_dx(eid), marker_key(eid), order_of[eid]),
+        )
         for eid in movable:
             if len(faces["right"]) >= MAX_SIDE_EXITS:
                 break
@@ -858,9 +886,9 @@ def _variant_a_bottom_bands(
 
 def _align_straight_contacts(
     spec: DiagramSpec,
-    placed: Dict[str, "Box"],
-    exits: Dict[str, Contact],
-    entries: Dict[str, Contact],
+    placed: dict[str, Box],
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
 ) -> None:
     """Give every ``straight`` edge equal exit and entry bands, in place (1.10.6).
 
@@ -891,17 +919,17 @@ def _align_straight_contacts(
         if abs(ey - ny) < 1e-9:
             continue
         other_entries = [
-            _band(entries[e.id], 1) for e in spec.edges
-            if e.id != edge.id and e.target == edge.target
-            and _entry_face(entries[e.id]) == "left"
+            _band(entries[e.id], 1)
+            for e in spec.edges
+            if e.id != edge.id and e.target == edge.target and _entry_face(entries[e.id]) == "left"
         ]
         if all(abs(ey - b) >= MERGE_THRESHOLD for b in other_entries):
             entries[edge.id] = (entries[edge.id][0], ey)
             continue
         other_exits = [
-            _band(exits[e.id], 1) for e in spec.edges
-            if e.id != edge.id and e.source == edge.source
-            and _exit_side(exits[e.id]) == "right"
+            _band(exits[e.id], 1)
+            for e in spec.edges
+            if e.id != edge.id and e.source == edge.source and _exit_side(exits[e.id]) == "right"
         ]
         if all(abs(ny - b) >= MERGE_THRESHOLD for b in other_exits):
             exits[edge.id] = (exits[edge.id][0], ny)
@@ -909,12 +937,12 @@ def _align_straight_contacts(
 
 def _route_all_legacy(
     spec: DiagramSpec,
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-    exits: Dict[str, Contact],
-    entries: Dict[str, Contact],
-    lane_sides: Dict[str, "bool | None"],
-) -> List[PlacedEdge]:
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+    lane_sides: dict[str, bool | None],
+) -> list[PlacedEdge]:
     """Route every edge greedily from the global contacts — the LEGACY geometry.
 
     This is step 3 of :func:`_place_and_route`, extracted so the scored solver can
@@ -938,17 +966,21 @@ def _route_all_legacy(
     # face, so the leftmost drop runs on the highest lane (diagram-standards →
     # *Converging edges*; the ``l1``x``l15`` fix). Absent edges keep their normal
     # per-edge allocation.
-    corridor_y = decide_converging_corridors(
-        spec, placed, containers, exits, entries, lane_sides
-    )
+    corridor_y = decide_converging_corridors(spec, placed, containers, exits, entries, lane_sides)
     # 1.10.12 WS3: fan-outs converging on one target's LEFT face turn in
     # columns nested by source position, not by declared order.
     allocator.turn_rank = decide_converging_turns(spec, placed, entries)
-    placed_edges: List[PlacedEdge] = []
+    placed_edges: list[PlacedEdge] = []
     for edge in spec.edges:
         pts = route_edge(
-            edge, exits[edge.id], entries[edge.id], allocator, obstacles, containers,
-            lane_sides.get(edge.id), corridor_y.get(edge.id),
+            edge,
+            exits[edge.id],
+            entries[edge.id],
+            allocator,
+            obstacles,
+            containers,
+            lane_sides.get(edge.id),
+            corridor_y.get(edge.id),
         )
         # Orthogonalise once, centrally (v1.6.0). Every router computes its
         # corridor correctly but emits the waypoint next to a contact from the
@@ -970,7 +1002,7 @@ def _route_all_legacy(
     return placed_edges
 
 
-def _place_and_route(spec: DiagramSpec) -> "PlacedDiagram":
+def _place_and_route(spec: DiagramSpec) -> PlacedDiagram:
     """Run the pure pipeline (steps 1–8) into an initial candidate (design.md §9).
 
     place → size → centre → contacts (+ spread) → corridors → route → legend.
@@ -1005,7 +1037,7 @@ def _place_and_route(spec: DiagramSpec) -> "PlacedDiagram":
     )
 
 
-def _place_and_route_scored(spec: DiagramSpec) -> "PlacedDiagram":
+def _place_and_route_scored(spec: DiagramSpec) -> PlacedDiagram:
     """Run the pipeline with the **scored per-edge solver** as the routing stage.
 
     This is the default (non-``--legacy``) routing path for the 1.8.0 scored
@@ -1044,15 +1076,17 @@ def _place_and_route_scored(spec: DiagramSpec) -> "PlacedDiagram":
     # per-edge, isolated route cannot reproduce, since lane assignment depends on
     # the global routing order) are what hold the crossing count down.
     exits, entries, lane_sides = _global_contacts(spec, placed, containers)
-    legacy_edges = _route_all_legacy(
-        spec, placed, containers, exits, entries, lane_sides
-    )
+    legacy_edges = _route_all_legacy(spec, placed, containers, exits, entries, lane_sides)
 
     allocator = CorridorAllocator()
     allocator.turn_rank = decide_converging_turns(spec, placed, entries)
     placed_edges = _solve(
-        placed, containers, spec, allocator,
-        (exits, entries, lane_sides), legacy_edges,
+        placed,
+        containers,
+        spec,
+        allocator,
+        (exits, entries, lane_sides),
+        legacy_edges,
     )
 
     # Place the right-margin Flow/Legend past the account box — identical to
@@ -1071,9 +1105,9 @@ def _place_and_route_scored(spec: DiagramSpec) -> "PlacedDiagram":
 
 
 def _normalise_origin(
-    placed: "PlacedDiagram",
-    margins: Tuple[int, int] = (CONTAINER_PAD, CONTAINER_PAD),
-) -> "PlacedDiagram":
+    placed: PlacedDiagram,
+    margins: tuple[int, int] = (CONTAINER_PAD, CONTAINER_PAD),
+) -> PlacedDiagram:
     """Translate the whole placed layout so its top-left sits at ``margins`` (Req 12.4).
 
     ``margins`` is ``(left_margin, top_margin)``; both default to
@@ -1160,15 +1194,13 @@ def _normalise_origin(
     )
 
 
-
-
 def layout(
     spec: DiagramSpec,
     legacy: bool = False,
     *,
     strict: bool = False,
     _placement: bool = True,
-) -> "PlacedDiagram":
+) -> PlacedDiagram:
     """Turn a coordinate-free ``spec`` into a placed, repaired diagram (Req 9).
 
     Orchestrates ``place → size → centre → (solver | legacy) → repair``
@@ -1266,6 +1298,7 @@ def layout(
     if getattr(spec, "peering_as_node", False) and _placement:
         from .base import _validate_spec
         from .peering import materialize_peerings
+
         _validate_spec(spec)
         spec = materialize_peerings(spec)
     # WS10 (1.10.12, C15): an edge endpoint may be a CONTAINER id — a
@@ -1280,8 +1313,7 @@ def layout(
     container_ids = {c.id for c in spec.containers}
     node_ids = {n.id for n in spec.nodes}
     container_edges = tuple(
-        e for e in spec.edges
-        if e.source in container_ids or e.target in container_ids
+        e for e in spec.edges if e.source in container_ids or e.target in container_ids
     )
     if container_edges and not legacy and _placement:
         # Validate the FULL spec first: the node-only sub-layout below never
@@ -1290,10 +1322,9 @@ def layout(
         # unchecked. ``_validate_spec`` accepts a container endpoint and raises
         # SpecError on a genuinely dangling one.
         from .base import _validate_spec
+
         _validate_spec(spec)
-        node_spec = replace(
-            spec, edges=tuple(e for e in spec.edges if e not in container_edges)
-        )
+        node_spec = replace(spec, edges=tuple(e for e in spec.edges if e not in container_edges))
         placed = layout(node_spec, legacy=legacy, strict=strict, _placement=_placement)
         return _route_container_edges(spec, placed, container_edges)
 
@@ -1333,11 +1364,16 @@ def layout(
                 # (``order="manual"`` skips it).
                 from .ordering import order_and_place as _order_and_place
                 from .postcheck import with_postcheck as _with_postcheck
+
                 # FEAT-004: the lint-only ERROR rules run once on the finished
                 # diagram (never inside the solver loop, whose nested layout()
                 # calls take the ``_placement=False`` path below).
-                return _with_postcheck(_with_scope_membership(_order_and_place(
-                    spec, lambda s: _solve_placement(s, strict=strict)), strict=strict))
+                return _with_postcheck(
+                    _with_scope_membership(
+                        _order_and_place(spec, lambda s: _solve_placement(s, strict=strict)),
+                        strict=strict,
+                    )
+                )
             # Inner scored route path (the placement loop's per-variant step, and the
             # 1.8.0 route-only path): no placement search, just place → size → centre
             # → scored solve → repair.
@@ -1353,12 +1389,10 @@ def layout(
             # duplicate-slot key did not catch (the SEP 08 IGW at slot 9 landing
             # on the public-subnet EC2). Re-raise as a SpecError the author can
             # act on, rather than letting an internal routing error surface.
-            raise SpecError(
-                f"{exc}; give one a different slot or sub"
-            ) from exc
+            raise SpecError(f"{exc}; give one a different slot or sub") from exc
 
 
-def scope_membership_warnings(placed: "PlacedDiagram") -> Tuple[str, ...]:
+def scope_membership_warnings(placed: PlacedDiagram) -> tuple[str, ...]:
     """``scope-membership`` findings (1.13.0, task item 13): a node that
     declares no ``container`` but whose icon box the placement drew fully
     inside a container it is not a member of (:func:`membership_of`). The
@@ -1367,7 +1401,7 @@ def scope_membership_warnings(placed: "PlacedDiagram") -> Tuple[str, ...]:
     from .base import container_chain, membership_from
 
     member = membership_from(placed.spec, placed.nodes)
-    out: List[str] = []
+    out: list[str] = []
     for n in placed.spec.nodes:
         if n.container is not None or n.id not in placed.nodes:
             continue
@@ -1377,13 +1411,17 @@ def scope_membership_warnings(placed: "PlacedDiagram") -> Tuple[str, ...]:
             box = placed.containers.get(c.id)
             if box is None or c.id in chain:
                 continue
-            if (box.x <= b.x and box.y <= b.y
-                    and b.x + b.w <= box.x + box.w and b.y + b.h <= box.y + box.h):
+            if (
+                box.x <= b.x
+                and box.y <= b.y
+                and b.x + b.w <= box.x + box.w
+                and b.y + b.h <= box.y + box.h
+            ):
                 out.append(f"scope-membership: {n.id} inside {c.id} but not declared a member")
     return tuple(out)
 
 
-def _with_scope_membership(placed: "PlacedDiagram", *, strict: bool = False) -> "PlacedDiagram":
+def _with_scope_membership(placed: PlacedDiagram, *, strict: bool = False) -> PlacedDiagram:
     """``placed`` with :func:`scope_membership_warnings` appended to its
     ``layout_warnings`` (a no-op, same object, when there are none). Under
     ``strict=True`` a finding is a :class:`SpecError` (no shipped golden
@@ -1393,13 +1431,14 @@ def _with_scope_membership(placed: "PlacedDiagram", *, strict: bool = False) -> 
         return placed
     if strict:
         raise SpecError(
-            f"layout({placed.spec.diagram_id!r}): " + "; ".join(extra)
+            f"layout({placed.spec.diagram_id!r}): "
+            + "; ".join(extra)
             + " — declare the node's container, or slot it clear of the box"
         )
     return replace(placed, layout_warnings=tuple(placed.layout_warnings) + extra)
 
 
-def membership_of(placed: "PlacedDiagram") -> Dict[str, str]:
+def membership_of(placed: PlacedDiagram) -> dict[str, str]:
     """``{node_id: container_id}`` (``""`` for the root layer) from the spec:
     each node's declared container, else the container placement sized it into
     (1.13.0). Pass it to ``build_diagram(membership=...)`` so a node is parented
@@ -1417,6 +1456,7 @@ def _annotate_edge_regions(spec: DiagramSpec) -> DiagramSpec:
     call a long in-region hop ``cross-region``. Idempotent, and a no-op for a
     spec whose nodes declare no regions (every synthetic spec)."""
     from dataclasses import replace as _replace
+
     region = {n.id: n.region for n in spec.nodes}
     edges = []
     changed = False
@@ -1432,9 +1472,9 @@ def _annotate_edge_regions(spec: DiagramSpec) -> DiagramSpec:
 
 def _route_container_edges(
     full_spec: DiagramSpec,
-    placed: "PlacedDiagram",
-    container_edges: Tuple["EdgeSpec", ...],
-) -> "PlacedDiagram":
+    placed: PlacedDiagram,
+    container_edges: tuple[EdgeSpec, ...],
+) -> PlacedDiagram:
     """Route the boundary-to-boundary edges and merge them into ``placed`` (WS10).
 
     ``placed`` is the finished node-only diagram (final node AND container
@@ -1444,17 +1484,20 @@ def _route_container_edges(
     merged edge list is returned in ``full_spec``'s declared order. The returned
     diagram carries ``full_spec`` so downstream (serialize / lint / reconcile)
     sees every edge, container ones included."""
-    from .routers import container_edge_contacts, route_container_edge
     from .contacts import separate_identical_contacts
+    from .routers import container_edge_contacts, route_container_edge
 
-    boxes: Dict[str, "Box"] = dict(placed.nodes)
+    boxes: dict[str, Box] = dict(placed.nodes)
     boxes.update(placed.containers)
 
     # First pass: pick each boundary edge's exit/entry contacts independently.
-    present = [e for e in container_edges
-               if boxes.get(e.source) is not None and boxes.get(e.target) is not None]
-    exits: Dict[str, Contact] = {}
-    entries: Dict[str, Contact] = {}
+    present = [
+        e
+        for e in container_edges
+        if boxes.get(e.source) is not None and boxes.get(e.target) is not None
+    ]
+    exits: dict[str, Contact] = {}
+    entries: dict[str, Contact] = {}
     for e in present:
         exit_pt, entry_pt = container_edge_contacts(boxes[e.source], boxes[e.target])
         exits[e.id] = exit_pt
@@ -1468,8 +1511,8 @@ def _route_container_edges(
     # Group by (endpoint id, face) so only edges sharing a container face are
     # separated; node-endpoint edges that share a face with a container edge are
     # grouped under the same box key too.
-    exit_groups: Dict[Tuple[str, str], List[str]] = {}
-    entry_groups: Dict[Tuple[str, str], List[str]] = {}
+    exit_groups: dict[tuple[str, str], list[str]] = {}
+    entry_groups: dict[tuple[str, str], list[str]] = {}
     for e in present:
         for face in contact_faces(*exits[e.id]):
             exit_groups.setdefault((e.source, face), []).append(e.id)
@@ -1478,7 +1521,7 @@ def _route_container_edges(
     separate_identical_contacts(exit_groups, exits)
     separate_identical_contacts(entry_groups, entries, entry=True)
 
-    routed: Dict[str, PlacedEdge] = {}
+    routed: dict[str, PlacedEdge] = {}
     for e in present:
         src, tgt = boxes[e.source], boxes[e.target]
         exit_pt, entry_pt = exits[e.id], entries[e.id]
@@ -1495,7 +1538,7 @@ def _route_container_edges(
         )
 
     node_edges = {pe.spec.id: pe for pe in placed.edges}
-    merged: List[PlacedEdge] = []
+    merged: list[PlacedEdge] = []
     for e in full_spec.edges:
         if e.id in routed:
             merged.append(routed[e.id])
@@ -1514,9 +1557,7 @@ def _route_container_edges(
     )
 
 
-def _layout_scored_with_guard(
-    spec: DiagramSpec, *, strict: bool = False
-) -> "PlacedDiagram":
+def _layout_scored_with_guard(spec: DiagramSpec, *, strict: bool = False) -> PlacedDiagram:
     """The default scored path with the whole-diagram Property 4 guarantee (R3.10).
 
     The scored solver picks each edge's variant greedily against the edges
@@ -1560,7 +1601,7 @@ def _layout_scored_with_guard(
     return replace(winner, degraded=True)
 
 
-def _clear_container_border_rides(candidate: "PlacedDiagram") -> "PlacedDiagram":
+def _clear_container_border_rides(candidate: PlacedDiagram) -> PlacedDiagram:
     """Return ``candidate`` with every edge's border-riding legs nudged into the
     gap (:func:`routers.nudge_off_container_borders`).
 
@@ -1581,13 +1622,14 @@ def _clear_container_border_rides(candidate: "PlacedDiagram") -> "PlacedDiagram"
             _contact_point(src, pe.exit),
             list(pe.points),
             _contact_point(tgt, pe.entry),
-            src, tgt, candidate.containers,
+            src,
+            tgt,
+            candidate.containers,
         )
     return candidate
 
 
-def _box_from_edges(bid: str, x0: float, y0: float, x1: float, y1: float,
-                    old: "Box") -> "Box":
+def _box_from_edges(bid: str, x0: float, y0: float, x1: float, y1: float, old: Box) -> Box:
     """A box spanning ``x0..x1`` × ``y0..y1``; a moved edge is snapped to the
     grid, an unmoved one keeps its exact coordinate (a container's right/bottom
     edge is often off-grid by construction — icon plus padding)."""
@@ -1598,7 +1640,7 @@ def _box_from_edges(bid: str, x0: float, y0: float, x1: float, y1: float,
     return Box(bid, nx0, ny0, nx1 - nx0, ny1 - ny0)
 
 
-def _contain_escaping_routes(candidate: "PlacedDiagram") -> "PlacedDiagram":
+def _contain_escaping_routes(candidate: PlacedDiagram) -> PlacedDiagram:
     """Grow a container so a route between two of its nodes stays inside it (1.10.6).
 
     diagram-standards: *when space is tight, widen — never narrow — the
@@ -1618,9 +1660,13 @@ def _contain_escaping_routes(candidate: "PlacedDiagram") -> "PlacedDiagram":
     route is returned unchanged (byte-identical)."""
     nodes, containers = candidate.nodes, dict(candidate.containers)
 
-    def _inside(inner: "Box", outer: "Box") -> bool:
-        return (outer.x <= inner.x and inner.right <= outer.right
-                and outer.y <= inner.y and inner.bottom <= outer.bottom)
+    def _inside(inner: Box, outer: Box) -> bool:
+        return (
+            outer.x <= inner.x
+            and inner.right <= outer.right
+            and outer.y <= inner.y
+            and inner.bottom <= outer.bottom
+        )
 
     grown = False
     for pe in candidate.edges:
@@ -1665,18 +1711,23 @@ def _contain_escaping_routes(candidate: "PlacedDiagram") -> "PlacedDiagram":
             child_id = pid
 
     account = next(
-        (containers[c.id] for c in candidate.spec.containers
-         if c.kind == "account" and c.id in containers),
+        (
+            containers[c.id]
+            for c in candidate.spec.containers
+            if c.kind == "account" and c.id in containers
+        ),
         None,
     )
     legend_x, legend_w = candidate.legend_x, candidate.legend_w
     if account is not None:
-        legend_x, legend_w = place_legend_for(
-            candidate.spec, candidate.nodes, containers
-        )
+        legend_x, legend_w = place_legend_for(candidate.spec, candidate.nodes, containers)
     trial = PlacedDiagram(
-        spec=candidate.spec, nodes=candidate.nodes, containers=containers,
-        edges=candidate.edges, legend_x=legend_x, legend_w=legend_w,
+        spec=candidate.spec,
+        nodes=candidate.nodes,
+        containers=containers,
+        edges=candidate.edges,
+        legend_x=legend_x,
+        legend_w=legend_w,
     )
     if not _run_oracle(trial).clean:
         return candidate
@@ -1690,7 +1741,7 @@ def _contain_escaping_routes(candidate: "PlacedDiagram") -> "PlacedDiagram":
 _APPROACH_JOG_MAX = 3 * GRID
 
 
-def _straighten_top_entry_approaches(candidate: "PlacedDiagram") -> "PlacedDiagram":
+def _straighten_top_entry_approaches(candidate: PlacedDiagram) -> PlacedDiagram:
     """Rebuild a top-entry spine's approach as a single clean corner when its
     settled route arrives via a short zig-zag, keeping it only when oracle-clean.
 
@@ -1715,7 +1766,7 @@ def _straighten_top_entry_approaches(candidate: "PlacedDiagram") -> "PlacedDiagr
         if src is None or tgt is None or None in pe.exit or None in pe.entry:
             continue
         if not (pe.entry[1] is not None and pe.entry[1] <= 0.0):
-            continue                              # only a TOP-face entry
+            continue  # only a TOP-face entry
         pts = list(pe.points)
         if len(pts) < 3:
             continue
@@ -1738,18 +1789,15 @@ def _straighten_top_entry_approaches(candidate: "PlacedDiagram") -> "PlacedDiagr
             (entry_pt[0], drop_y),
         ]
         # Collapse a redundant first point (exit stub already at corridor_x).
-        rebuilt = [p for i, p in enumerate(rebuilt)
-                   if i == 0 or rebuilt[i - 1] != p]
+        rebuilt = [p for i, p in enumerate(rebuilt) if i == 0 or rebuilt[i - 1] != p]
         saved = pe.points
         pe.points = rebuilt
         if not _run_oracle(candidate).clean:
-            pe.points = saved                     # rebuild broke a rule → revert
+            pe.points = saved  # rebuild broke a rule → revert
     return candidate
 
 
-def _degraded_finish(
-    candidate: "PlacedDiagram", findings, margins: Tuple[int, int]
-) -> "PlacedDiagram":
+def _degraded_finish(candidate: PlacedDiagram, findings, margins: tuple[int, int]) -> PlacedDiagram:
     """Normalise a candidate the repair loop could not clear and record why.
 
     The residual blocking findings of the last oracle run become
@@ -1766,13 +1814,10 @@ def _degraded_finish(
     normalised = _normalise_origin(candidate, margins)
     final = _run_oracle(normalised)
     warnings = tuple(f"{rule}: {payload!r}" for rule, payload in final.blocking)
-    return replace(normalised, layout_warnings=warnings,
-                   degraded=bool(final.blocking))
+    return replace(normalised, layout_warnings=warnings, degraded=bool(final.blocking))
 
 
-def _finish(
-    spec: DiagramSpec, candidate: "PlacedDiagram", *, strict: bool = True
-) -> "PlacedDiagram":
+def _finish(spec: DiagramSpec, candidate: PlacedDiagram, *, strict: bool = True) -> PlacedDiagram:
     """Run the bounded repair loop and the final origin normalisation on a routed
     ``candidate`` (the finishing stage shared by the legacy and scored paths).
 
@@ -1845,7 +1890,7 @@ def _finish(
     )
 
 
-def _finished_cost(placed: "PlacedDiagram"):
+def _finished_cost(placed: PlacedDiagram):
     """Return the shared graded ``route_cost`` of a finished :class:`PlacedDiagram`.
 
     Serializes the placed diagram through the engine's own serializer, re-parses
@@ -1854,8 +1899,8 @@ def _finished_cost(placed: "PlacedDiagram"):
     ``scripts/route_quality.py`` use (Decision D3). Used by the whole-diagram
     Property 4 guard in :func:`layout` to compare the finished scored diagram
     against the finished legacy diagram."""
-    from ..geometry import build_geometry, route_cost  # local: avoid a load cycle
     from ..drawio_model import parse_drawio
+    from ..geometry import build_geometry, route_cost  # local: avoid a load cycle
     from .repair import _serialize_candidate
 
     text = _serialize_candidate(placed)

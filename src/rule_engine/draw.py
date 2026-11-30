@@ -37,8 +37,9 @@ task 8, in :mod:`rule_engine.draw_cli`; this module is only the translator.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 from rule_engine.constants import PROVIDERS
 from rule_engine.reconcile import (
@@ -123,7 +124,7 @@ class SnapshotSplitRequired(DrawError):
 # Every one of the 16 diagram roles (nine neutral types + seven presentation
 # roles) has a lane. The mapping is total so no role-bearing resource is ever
 # dropped for want of a lane.
-LANE_OF: Dict[str, str] = {
+LANE_OF: dict[str, str] = {
     # Structural boundaries are drawn as containers, not lane-placed service
     # nodes; when a boundary resource is nonetheless surfaced as a node it sits
     # in the edge lane (the outermost tier), never inside a tier it would
@@ -178,9 +179,15 @@ def lane_of(role: str) -> str:
 #: class; ``landscape`` is the ``landscape`` class. ``context`` is the C4
 #: Context level (feedback Theme 2): the widest single view — external actors
 #: around ONE system block — also the ``flow`` class.
-DIAGRAM_TYPES: Tuple[str, ...] = (
-    "context", "simple", "summary", "landscape", "c4-context", "c4-container",
-    "access", "dataflow",
+DIAGRAM_TYPES: tuple[str, ...] = (
+    "context",
+    "simple",
+    "summary",
+    "landscape",
+    "c4-context",
+    "c4-container",
+    "access",
+    "dataflow",
 )
 
 #: The ``flow`` node budget (diagram-standards → Node Limit). A ``simple`` /
@@ -195,7 +202,7 @@ _FLOW_NODE_BUDGET = 12
 _CONTEXT_SYSTEM_ROLE = "external_system"
 
 
-def _manifest_field(manifest_text: str, field: str) -> Optional[str]:
+def _manifest_field(manifest_text: str, field: str) -> str | None:
     """Extract one ``| field | value |`` cell from a Snapshot manifest table.
 
     The Collector writes the seven mandatory fields as a Markdown table in
@@ -215,7 +222,7 @@ def _manifest_field(manifest_text: str, field: str) -> Optional[str]:
     return value or None
 
 
-def _read_manifest(snapshot_dir: Path) -> Tuple[str, str]:
+def _read_manifest(snapshot_dir: Path) -> tuple[str, str]:
     """Return ``(boundary_id, region)`` read from the Snapshot's manifest.
 
     Reads ``00-MANIFEST.md`` at the Snapshot root (inventory-standards §4) and
@@ -225,8 +232,8 @@ def _read_manifest(snapshot_dir: Path) -> Tuple[str, str]:
     container labels. Both are *labels* only — coordinate-free container
     metadata, never geometry.
     """
-    boundary_id: Optional[str] = None
-    region: Optional[str] = None
+    boundary_id: str | None = None
+    region: str | None = None
     manifest = snapshot_dir / "00-MANIFEST.md"
     if manifest.is_file():
         try:
@@ -249,7 +256,7 @@ def _read_manifest(snapshot_dir: Path) -> Tuple[str, str]:
     return boundary_id or "boundary", region or "region"
 
 
-def _boundary_region_from_name(folder: str) -> Tuple[Optional[str], Optional[str]]:
+def _boundary_region_from_name(folder: str) -> tuple[str | None, str | None]:
     """Parse ``inventory-<provider>-<boundary>-<region>-<YYYY-MM-DD_HHMM>``.
 
     The boundary and region can themselves contain hyphens, so the trailing
@@ -301,7 +308,7 @@ def _slug(text: str) -> str:
 
 def _iter_snapshot_resources(
     snapshot_dir: Path, provider: str
-) -> List[Tuple[Mapping[str, Any], str]]:
+) -> list[tuple[Mapping[str, Any], str]]:
     """Return every ``(resource, role)`` in the Snapshot, role-resolvable only.
 
     Walks the committed per-domain JSON files at the Snapshot root in **sorted
@@ -314,7 +321,7 @@ def _iter_snapshot_resources(
     :class:`rule_engine.reconcile.SnapshotReadError` as a :class:`DrawError` for
     a domain file that does not parse.
     """
-    out: List[Tuple[Mapping[str, Any], str]] = []
+    out: list[tuple[Mapping[str, Any], str]] = []
     for domain_file in sorted(snapshot_dir.glob("*.json")):
         if domain_file.name == "failures.json":
             continue
@@ -333,7 +340,7 @@ def spec_from_snapshot(
     snapshot_dir: Any,
     provider: str,
     diagram_type: str,
-    relationships: Optional[Sequence[Mapping[str, Any]]] = None,
+    relationships: Sequence[Mapping[str, Any]] | None = None,
 ) -> DiagramSpec:
     """Build a coordinate-free :class:`DiagramSpec` from a committed Snapshot.
 
@@ -377,9 +384,7 @@ def spec_from_snapshot(
         raise DrawError(f"unknown provider {provider!r} (expected one of {PROVIDERS})")
     diagram_type = str(diagram_type).lower()
     if diagram_type not in DIAGRAM_TYPES:
-        raise DrawError(
-            f"unknown diagram type {diagram_type!r} (expected one of {DIAGRAM_TYPES})"
-        )
+        raise DrawError(f"unknown diagram type {diagram_type!r} (expected one of {DIAGRAM_TYPES})")
     # 1.11.0 WS4: C4 type names reuse an existing flow geometry; the C4 LOOK is
     # applied by --style c4 at render time, not by a different spec shape.
     diagram_type = {"c4-context": "context", "c4-container": "c4-container"}.get(
@@ -419,9 +424,7 @@ def spec_from_snapshot(
     # single system boundary, external actors around them. Built separately for
     # the same reason as Context.
     if diagram_type == "c4-container":
-        return _c4_container_spec(
-            provider, boundary_id, region, resolved, relationships
-        )
+        return _c4_container_spec(provider, boundary_id, region, resolved, relationships)
 
     # 1.11.0 WS7: access diagram type — aggregate the account into a small
     # principal → policy → resource graph read left-to-right. Built separately
@@ -448,10 +451,10 @@ def spec_from_snapshot(
 
     # Build nodes with a per-lane slot counter (assigned in stable order) and a
     # unique, deterministic id per node.
-    nodes: List[NodeSpec] = []
-    slot_by_lane: Dict[str, int] = {}
-    used_ids: Dict[str, int] = {}
-    id_by_resource_identity: Dict[str, str] = {}
+    nodes: list[NodeSpec] = []
+    slot_by_lane: dict[str, int] = {}
+    used_ids: dict[str, int] = {}
+    id_by_resource_identity: dict[str, str] = {}
     for resource, role in ordered:
         lane = lane_of(role)
         slot = slot_by_lane.get(lane, 0)
@@ -479,7 +482,7 @@ def spec_from_snapshot(
         )
 
     # Containers: one account boundary derived from the manifest boundary meta.
-    containers: Tuple[ContainerSpec, ...] = (
+    containers: tuple[ContainerSpec, ...] = (
         ContainerSpec(
             id="boundary-account",
             kind="account",
@@ -515,9 +518,9 @@ def _context_spec(
     provider: str,
     boundary_id: str,
     region: str,
-    resolved: Sequence[Tuple[Any, str]],
-    relationships: Optional[Sequence[Mapping[str, Any]]],
-) -> "DiagramSpec":
+    resolved: Sequence[tuple[Any, str]],
+    relationships: Sequence[Mapping[str, Any]] | None,
+) -> DiagramSpec:
     """Build a C4 **Context** spec (feedback Theme 2): the widest single view.
 
     The whole cloud system is drawn as ONE black-box ``system`` node (the neutral
@@ -549,9 +552,9 @@ def _context_spec(
         ),
     )
 
-    nodes: List[NodeSpec] = []
-    slot_by_lane: Dict[str, int] = {}
-    used_ids: Dict[str, int] = {}
+    nodes: list[NodeSpec] = []
+    slot_by_lane: dict[str, int] = {}
+    used_ids: dict[str, int] = {}
     # Map every in-cloud resource identity's slug to the single system node id,
     # so a relationship naming an internal resource reconnects to the system.
     SYSTEM_ID = "system"
@@ -575,15 +578,14 @@ def _context_spec(
 
     # The one system block, in the platform-core lane between the external lanes.
     nodes.append(
-        NodeSpec(id=SYSTEM_ID, role=_CONTEXT_SYSTEM_ROLE, lane="platform",
-                 region="", slot=0)
+        NodeSpec(id=SYSTEM_ID, role=_CONTEXT_SYSTEM_ROLE, lane="platform", region="", slot=0)
     )
 
     # Redirect relationships: an endpoint resolving to a collapsed cloud resource
     # becomes the system node; keep only edges between two distinct surviving ids.
     external_ids = {n.id for n in nodes}
-    redirected: List[Mapping[str, Any]] = []
-    for rel in (relationships or ()):
+    redirected: list[Mapping[str, Any]] = []
+    for rel in relationships or ():
         src = str(rel.get("source", ""))
         tgt = str(rel.get("target", ""))
         s = SYSTEM_ID if _slug(src) in cloud_slugs else src
@@ -610,9 +612,9 @@ def _c4_container_spec(
     provider: str,
     boundary_id: str,
     region: str,
-    resolved: Sequence[Tuple[Any, str]],
-    relationships: Optional[Sequence[Mapping[str, Any]]],
-) -> "DiagramSpec":
+    resolved: Sequence[tuple[Any, str]],
+    relationships: Sequence[Mapping[str, Any]] | None,
+) -> DiagramSpec:
     """Build a C4 **Container** spec (1.11.0 WS4): one level inside the system.
 
     Where C4 Context (``_context_spec``) draws the whole cloud as ONE black box,
@@ -644,12 +646,12 @@ def _c4_container_spec(
     )
 
     SYSTEM_BOUNDARY = "system-boundary"
-    nodes: List[NodeSpec] = []
-    slot_by_lane: Dict[str, int] = {}
-    used_ids: Dict[str, int] = {}
+    nodes: list[NodeSpec] = []
+    slot_by_lane: dict[str, int] = {}
+    used_ids: dict[str, int] = {}
     # A resource-identity slug → node id map, so a relationship naming a raw
     # identity still connects after the per-lane slot assignment.
-    id_by_slug: Dict[str, str] = {}
+    id_by_slug: dict[str, str] = {}
     # External actors stay outside the system boundary; in-cloud resources become
     # neutral container boxes nested inside it. Both carry the neutral
     # ``external_system`` role so no provider glyph is emitted.
@@ -694,7 +696,7 @@ def _c4_container_spec(
     # validator only lets a node belong to a region container, never the account
     # box. C4 names the system, so the boundary is labelled as the system, not a
     # cloud account.
-    containers: Tuple[ContainerSpec, ...] = (
+    containers: tuple[ContainerSpec, ...] = (
         ContainerSpec(
             id=SYSTEM_BOUNDARY,
             kind="vpc",
@@ -717,7 +719,7 @@ def _c4_container_spec(
     )
 
 
-def _lane_order() -> Tuple[str, ...]:
+def _lane_order() -> tuple[str, ...]:
     """Return the canonical lane order (LANES), for stable per-lane ranking."""
     try:
         from rule_engine.layout.base import LANES
@@ -739,9 +741,14 @@ _ACCESS_ROLE_LANE = {"principal": "actors", "policy": "router", "resource": "dat
 #: processes state is a ``resource`` (the object access is granted to). This is
 #: the aggregation that collapses a large account into the small graph.
 _ACCESS_LANE_TO_ROLE = {
-    "actors": "principal", "on-premises": "principal",
-    "edge": "policy", "router": "policy", "platform": "policy",
-    "async": "resource", "workers": "resource", "data": "resource",
+    "actors": "principal",
+    "on-premises": "principal",
+    "edge": "policy",
+    "router": "policy",
+    "platform": "policy",
+    "async": "resource",
+    "workers": "resource",
+    "data": "resource",
 }
 
 
@@ -749,9 +756,9 @@ def _access_spec(
     provider: str,
     boundary_id: str,
     region: str,
-    resolved: Sequence[Tuple[Any, str]],
-    relationships: Optional[Sequence[Mapping[str, Any]]],
-) -> "DiagramSpec":
+    resolved: Sequence[tuple[Any, str]],
+    relationships: Sequence[Mapping[str, Any]] | None,
+) -> DiagramSpec:
     """Build an ``access`` spec (1.11.0 WS7, Req 7 AC4): a small IAM-style graph.
 
     An access diagram answers "who can reach what", so a large account is
@@ -768,9 +775,9 @@ def _access_spec(
     ``diagram_type == "access"``, so byte-inert for every other type.
     """
     ordered = sorted(resolved, key=lambda pair: _resource_identity(pair[0]))
-    nodes: List[NodeSpec] = []
-    slot_by_lane: Dict[str, int] = {}
-    used_ids: Dict[str, int] = {}
+    nodes: list[NodeSpec] = []
+    slot_by_lane: dict[str, int] = {}
+    used_ids: dict[str, int] = {}
     count = 0
     for resource, orig_role in ordered:
         if count >= _FLOW_NODE_BUDGET:
@@ -786,9 +793,7 @@ def _access_spec(
             used_ids[base_id] = 0
         slot = slot_by_lane.get(lane, 0)
         slot_by_lane[lane] = slot + 1
-        nodes.append(
-            NodeSpec(id=node_id, role=access_role, lane=lane, region="", slot=slot)
-        )
+        nodes.append(NodeSpec(id=node_id, role=access_role, lane=lane, region="", slot=slot))
         count += 1
 
     edges = _edges_from_relationships(relationships, {n.id for n in nodes})
@@ -806,9 +811,9 @@ def _access_spec(
 
 
 def _edges_from_relationships(
-    relationships: Optional[Sequence[Mapping[str, Any]]],
+    relationships: Sequence[Mapping[str, Any]] | None,
     node_ids: Iterable[str],
-) -> Tuple[EdgeSpec, ...]:
+) -> tuple[EdgeSpec, ...]:
     """Turn a Relationship_Input list into ``EdgeSpec``s (design J4).
 
     Each relationship is a mapping ``{source, target, label}``. ``source`` /
@@ -823,7 +828,7 @@ def _edges_from_relationships(
     if not relationships:
         return ()
     ids = set(node_ids)
-    edges: List[EdgeSpec] = []
+    edges: list[EdgeSpec] = []
     n = 0
     for rel in relationships:
         if not isinstance(rel, Mapping):
@@ -835,13 +840,11 @@ def _edges_from_relationships(
         label = rel.get("label")
         marker = str(label) if label is not None and str(label) != "" else str(n + 1)
         n += 1
-        edges.append(
-            EdgeSpec(id=f"e{n}", source=source, target=target, marker=marker)
-        )
+        edges.append(EdgeSpec(id=f"e{n}", source=source, target=target, marker=marker))
     return tuple(edges)
 
 
-def _resolve_endpoint(value: Any, node_ids: set) -> Optional[str]:
+def _resolve_endpoint(value: Any, node_ids: set) -> str | None:
     """Resolve a relationship endpoint to a declared node id, or ``None``.
 
     Accepts the node id verbatim, or a raw resource identity whose slug is a

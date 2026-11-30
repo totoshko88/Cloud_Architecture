@@ -76,8 +76,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 
@@ -201,7 +201,11 @@ class CanvasTooWideError(RuntimeError):
 
 def _diagram_class_of(source: Path) -> str:
     """Return ``diagram_class`` from the .drawio's companion doc (default flow)."""
-    companion = Path(str(source)[: -len(".drawio")] + ".diagram.md") if str(source).endswith(".drawio") else None
+    companion = (
+        Path(str(source)[: -len(".drawio")] + ".diagram.md")
+        if str(source).endswith(".drawio")
+        else None
+    )
     if companion is None or not companion.is_file():
         return "flow"
     try:
@@ -219,20 +223,26 @@ def _diagram_background_of(source: Path) -> str:
     default), matching the raster gate's :func:`raster_gate._diagram_background_of`
     so the exporter and the checker never disagree on the mode (Requirement 4,
     item D)."""
-    companion = Path(str(source)[: -len(".drawio")] + ".diagram.md") if str(source).endswith(".drawio") else None
+    companion = (
+        Path(str(source)[: -len(".drawio")] + ".diagram.md")
+        if str(source).endswith(".drawio")
+        else None
+    )
     if companion is None or not companion.is_file():
         return "white"
     try:
         text = companion.read_text(encoding="utf-8")
     except OSError:
         return "white"
-    m = re.search(r"""^raster_background:\s*['"]?([A-Za-z_]+)['"]?\s*(?:\#.*)?$""", text, re.MULTILINE)
+    m = re.search(
+        r"""^raster_background:\s*['"]?([A-Za-z_]+)['"]?\s*(?:\#.*)?$""", text, re.MULTILINE
+    )
     if not m:
         return "white"
     return "transparent" if m.group(1).strip().lower() == "transparent" else "white"
 
 
-def _mime_for(path: Path, data: Optional[bytes] = None) -> str:
+def _mime_for(path: Path, data: bytes | None = None) -> str:
     """The image MIME of an asset: sniffed from its bytes, else its suffix.
 
     1.10.12: a PNG saved under an ``.svg`` name (or any mislabelled file) is
@@ -246,13 +256,13 @@ def _mime_for(path: Path, data: Optional[bytes] = None) -> str:
     return sniff_mime(data, path.name)
 
 
-def missing_assets(text: str, repo_root: Path = ASSET_ROOT) -> List[str]:
+def missing_assets(text: str, repo_root: Path = ASSET_ROOT) -> list[str]:
     """Return the ``assets/vendor`` paths referenced by ``text`` that do not exist.
 
     Every ``image=assets/vendor/...`` token whose target file is absent under
     ``repo_root`` is collected (de-duplicated, in first-seen order). An empty
     list means every referenced asset resolves."""
-    seen: List[str] = []
+    seen: list[str] = []
     for match in _ASSET_IMAGE_RE.finditer(text):
         rel = match.group(1)
         if rel in seen:
@@ -367,7 +377,7 @@ def _canvas_height(source: Path) -> float:
     ``--max-width``. A page with no vertices yields 0.0.
     """
     from rule_engine.drawio_model import DrawioParseError, absolute_origin, parse_drawio
-    from rule_engine.geometry import caption_lines, LABEL_BAND
+    from rule_engine.geometry import LABEL_BAND, caption_lines
 
     try:
         pages = parse_drawio(source.read_bytes(), path=str(source))
@@ -412,7 +422,7 @@ def _canvas_height(source: Path) -> float:
     return max_bottom - min_top
 
 
-def _edge_points(page, absolute_origin) -> "List[float]":
+def _edge_points(page, absolute_origin) -> list[float]:
     """Absolute Y coordinates of every edge waypoint on ``page`` (1.13.0 item 13).
 
     Each edge's ``mxGeometry`` carries interior ``<mxPoint>`` waypoints (and,
@@ -420,7 +430,7 @@ def _edge_points(page, absolute_origin) -> "List[float]":
     absolute model coordinates — so a return-bus lane or a top corridor drawn on
     an edge is covered. Contact points that live only as exit/entry fractions on
     the attached node are already covered by that node's box."""
-    ys: List[float] = []
+    ys: list[float] = []
     for cell in page.cells.values():
         if cell.vertex or cell.geom is None:
             continue
@@ -437,10 +447,10 @@ def _edge_points(page, absolute_origin) -> "List[float]":
 
 def compute_scale(
     source: Path,
-    diagram_class: Optional[str] = None,
-    max_width_override: Optional[int] = None,
-    paper: Optional[str] = None,
-) -> Tuple[float, float]:
+    diagram_class: str | None = None,
+    max_width_override: int | None = None,
+    paper: str | None = None,
+) -> tuple[float, float]:
     """Return ``(scale, width)`` for exporting ``source``.
 
     ``width`` is the natural canvas width ``W``. ``scale`` is
@@ -529,8 +539,8 @@ def export_one(
     source: str | Path,
     repo_root: Path = ASSET_ROOT,
     drawio: str = "drawio",
-    max_width_override: Optional[int] = None,
-    paper: Optional[str] = None,
+    max_width_override: int | None = None,
+    paper: str | None = None,
 ) -> Path:
     """Export ``source`` (a .drawio) to ``source + '.png'`` with icons inlined.
 
@@ -561,7 +571,7 @@ def export_one(
 
     inlined = inline_local_images(original, repo_root)
 
-    tmp_dir: Optional[str] = None
+    tmp_dir: str | None = None
     if inlined == original:
         # No local assets to inline (AWS/OCI/Azure): export the source directly.
         export_input = str(source)
@@ -584,10 +594,16 @@ def export_one(
 
     def _run_export(at_scale: float) -> None:
         cmd = [
-            drawio, "--export", "--format", "png",
-            "--scale", _format_scale(at_scale),
-            "--border", EXPORT_BORDER,
-            "--theme", EXPORT_THEME,
+            drawio,
+            "--export",
+            "--format",
+            "png",
+            "--scale",
+            _format_scale(at_scale),
+            "--border",
+            EXPORT_BORDER,
+            "--theme",
+            EXPORT_THEME,
         ]
         # Opt-in Electron sandbox bypass for a confined dev host. Some sandboxed
         # environments (a hardened macOS seatbelt, a container without the setuid
@@ -661,7 +677,11 @@ def _format_scale(scale: float) -> str:
 
 
 def _fit_size_budget(
-    source: Path, out_png: Path, scale: float, dclass: str, run_export,
+    source: Path,
+    out_png: Path,
+    scale: float,
+    dclass: str,
+    run_export,
     max_retries: int = 2,
 ) -> float:
     """Re-export ``out_png`` at a smaller scale until it is within its class
@@ -674,7 +694,7 @@ def _fit_size_budget(
     bounded below by :data:`MIN_EXPORT_SCALE` and at most ``max_retries`` times.
     Returns the final scale. A within-budget PNG is untouched (no re-export), so
     a golden that already fits stays byte-identical."""
-    from rule_engine.raster_gate import MAX_SIZE_BYTES, LANDSCAPE_MAX_SIZE_BYTES
+    from rule_engine.raster_gate import LANDSCAPE_MAX_SIZE_BYTES, MAX_SIZE_BYTES
 
     budget = LANDSCAPE_MAX_SIZE_BYTES if dclass == "landscape" else MAX_SIZE_BYTES
     for _ in range(max_retries):
@@ -719,7 +739,7 @@ def _stamp_provenance(png: Path, source: Path) -> None:
     png.write_bytes(stamped)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="export_raster",
         description="Export .drawio to .drawio.png with local icons inlined (D7 budget).",
@@ -730,32 +750,53 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # existing caller breaks. --all is the mutually-exclusive "every example"
     # mode. Validation is manual below because argparse cannot put a repeatable
     # option and a positional in one mutually-exclusive group.
-    parser.add_argument("sources", nargs="*", default=[],
-                        help="one or more .drawio files to export (positional; "
-                             "or use --file)")
-    parser.add_argument("--file", "-f", dest="files", action="append", default=[],
-                        metavar="FILE",
-                        help="a .drawio file to export; repeatable. Same effect as "
-                             "a positional argument, matching the other CLIs.")
-    parser.add_argument("--all", action="store_true",
-                        help="export every examples/**/*.drawio")
-    parser.add_argument("--repo-root", default=str(ASSET_ROOT),
-                        help="root under which image=assets/vendor/... paths resolve (default: CWD)")
-    parser.add_argument("--drawio", default="drawio",
-                        help="path to the draw.io CLI (default: 'drawio' on PATH)")
-    parser.add_argument("--max-width", type=int, default=None, metavar="PX",
-                        help="override the class width budget (Theme 13): export at "
-                             "min(1.5, (PX - 2*border) / W), with no legibility "
-                             "floor. Default: the class budget (1600 flow / 3600 "
-                             "landscape); an over-budget canvas fits down "
-                             "automatically either way.")
-    parser.add_argument("--paper", choices=["a4"], default=None,
-                        help="A4 SOFT target (1.11.0 WS2): pull a small canvas down "
-                             "toward an A4-printable width (~1123px). Soft — the "
-                             "raster budget and the legibility floor always win, so "
-                             "A4 never inflates a canvas, never drops below the "
-                             "floor, and never overrides an over-budget fit. Default: "
-                             "off (unchanged export).")
+    parser.add_argument(
+        "sources",
+        nargs="*",
+        default=[],
+        help="one or more .drawio files to export (positional; or use --file)",
+    )
+    parser.add_argument(
+        "--file",
+        "-f",
+        dest="files",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="a .drawio file to export; repeatable. Same effect as "
+        "a positional argument, matching the other CLIs.",
+    )
+    parser.add_argument("--all", action="store_true", help="export every examples/**/*.drawio")
+    parser.add_argument(
+        "--repo-root",
+        default=str(ASSET_ROOT),
+        help="root under which image=assets/vendor/... paths resolve (default: CWD)",
+    )
+    parser.add_argument(
+        "--drawio", default="drawio", help="path to the draw.io CLI (default: 'drawio' on PATH)"
+    )
+    parser.add_argument(
+        "--max-width",
+        type=int,
+        default=None,
+        metavar="PX",
+        help="override the class width budget (Theme 13): export at "
+        "min(1.5, (PX - 2*border) / W), with no legibility "
+        "floor. Default: the class budget (1600 flow / 3600 "
+        "landscape); an over-budget canvas fits down "
+        "automatically either way.",
+    )
+    parser.add_argument(
+        "--paper",
+        choices=["a4"],
+        default=None,
+        help="A4 SOFT target (1.11.0 WS2): pull a small canvas down "
+        "toward an A4-printable width (~1123px). Soft — the "
+        "raster budget and the legibility floor always win, so "
+        "A4 never inflates a canvas, never drops below the "
+        "floor, and never overrides an over-budget fit. Default: "
+        "off (unchanged export).",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     repo_root = Path(args.repo_root)
@@ -766,16 +807,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     explicit = list(args.sources) + list(args.files)
     if args.all and explicit:
-        print("error: --all cannot be combined with a file argument",
-              file=sys.stderr)
+        print("error: --all cannot be combined with a file argument", file=sys.stderr)
         return 2
     if not args.all and not explicit:
-        print("error: give a .drawio file (positional or --file), or --all",
-              file=sys.stderr)
+        print("error: give a .drawio file (positional or --file), or --all", file=sys.stderr)
         return 2
 
     if args.all:
-        sources: List[str] = sorted(
+        sources: list[str] = sorted(
             glob.glob(str(repo_root / "examples" / "**" / "*.drawio"), recursive=True)
         )
     else:
@@ -788,9 +827,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     failures = 0
     for src in sources:
         try:
-            out = export_one(src, repo_root, args.drawio,
-                             max_width_override=args.max_width,
-                             paper=args.paper)
+            out = export_one(
+                src, repo_root, args.drawio, max_width_override=args.max_width, paper=args.paper
+            )
             size_kb = out.stat().st_size // 1024
             print(f"OK: {os.path.relpath(out, repo_root)} ({size_kb}KB)")
         except subprocess.CalledProcessError as exc:

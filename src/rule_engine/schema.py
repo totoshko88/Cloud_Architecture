@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -76,10 +75,7 @@ def resource_errors(resource: Any) -> list[str]:
     """
     validator = _validator()
     errors = sorted(validator.iter_errors(resource), key=lambda e: list(e.path))
-    return [
-        f"{'/'.join(str(p) for p in err.path) or '<root>'}: {err.message}"
-        for err in errors
-    ]
+    return [f"{'/'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in errors]
 
 
 def validate_resource(resource: Any) -> Any:

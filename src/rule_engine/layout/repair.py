@@ -26,24 +26,23 @@ output (R1.1, R1.2).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.repair``
-    from ..diagram_layout import GRID, CONTAINER_PAD
-    from ..geometry import Box, contact_faces, orthogonalise_route
-    from .base import _snap
-    from .model import Point, PlacedEdge, PlacedDiagram
-    from .routers import _contact_point
     from .. import diagram_layout as _dl
     from .. import geometry as _geo
+    from ..diagram_layout import CONTAINER_PAD, GRID
+    from ..geometry import Box, contact_faces, orthogonalise_route
+    from .base import _snap
+    from .model import PlacedDiagram, PlacedEdge, Point
+    from .routers import _contact_point
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import GRID, CONTAINER_PAD  # type: ignore[no-redef]
-    from geometry import Box, contact_faces, orthogonalise_route  # type: ignore[no-redef]
-    from layout.base import _snap  # type: ignore[no-redef]
-    from layout.model import Point, PlacedEdge, PlacedDiagram  # type: ignore[no-redef]
-    from layout.routers import _contact_point  # type: ignore[no-redef]
     import diagram_layout as _dl  # type: ignore[no-redef]
     import geometry as _geo  # type: ignore[no-redef]
+    from diagram_layout import CONTAINER_PAD, GRID  # type: ignore[no-redef]
+    from geometry import Box, contact_faces, orthogonalise_route  # type: ignore[no-redef]
+    from layout.base import _snap  # type: ignore[no-redef]
+    from layout.model import PlacedDiagram, PlacedEdge, Point  # type: ignore[no-redef]
+    from layout.routers import _contact_point  # type: ignore[no-redef]
 
 
 # ---------------------------------------------------------------------------
@@ -53,7 +52,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
 LEGEND_W = 280
 
 
-def place_legend(account_box: Box, flow_lines: Tuple[str, ...]) -> Tuple[int, int]:
+def place_legend(account_box: Box, flow_lines: tuple[str, ...]) -> tuple[int, int]:
     """Return ``(legend_x, legend_w)`` for the right-margin Flow/Legend blocks (Req 8).
 
     * ``legend_x = account_box.right + CONTAINER_PAD`` — the blocks start at
@@ -97,8 +96,7 @@ def legend_clear_right(spec, nodes, containers) -> float:
     Flow box. When every node and caption sits inside the account box this
     returns ``account.right`` and the legend does not move."""
     account = next(
-        (containers[c.id] for c in spec.containers
-         if c.kind == "account" and c.id in containers),
+        (containers[c.id] for c in spec.containers if c.kind == "account" and c.id in containers),
         None,
     )
     if account is not None:
@@ -115,7 +113,7 @@ def legend_clear_right(spec, nodes, containers) -> float:
     return max(rights)
 
 
-def place_legend_for(spec, nodes, containers) -> Tuple[int, int]:
+def place_legend_for(spec, nodes, containers) -> tuple[int, int]:
     """Return ``(legend_x, legend_w)`` clear of every container and node footprint.
 
     ``legend_x = snap(legend_clear_right(...) + CONTAINER_PAD)`` — the
@@ -123,7 +121,6 @@ def place_legend_for(spec, nodes, containers) -> Tuple[int, int]:
     footprint** edge rather than the account box alone (1.10.7)."""
     right = legend_clear_right(spec, nodes, containers)
     return place_legend(Box("_envelope", 0, 0, right, 0), spec.flow_lines)
-
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +134,7 @@ def place_legend_for(spec, nodes, containers) -> Tuple[int, int]:
 #: reduces the blocking-finding count (grow a container, bump a corridor lane,
 #: re-centre a block) and the pipeline emits only a handful of fixable defects.
 MAX_REPAIR_ITERS = 8
+
 
 class LayoutError(RuntimeError):
     """Raised when the repair loop cannot make a layout publication-eligible.
@@ -165,15 +163,15 @@ class OracleFindings:
     Each finding is ``(rule, payload)`` where ``payload`` is the validator's own
     offending-item tuple/id, so a repair can act on it."""
 
-    blocking: List[Tuple[str, object]]
-    fixable: List[Tuple[str, object]]
+    blocking: list[tuple[str, object]]
+    fixable: list[tuple[str, object]]
 
     @property
     def clean(self) -> bool:
         return not self.blocking
 
     @property
-    def first_unresolved(self) -> Optional[Tuple[str, object]]:
+    def first_unresolved(self) -> tuple[str, object] | None:
         return self.blocking[0] if self.blocking else None
 
 
@@ -189,7 +187,7 @@ _STUB_ICON_STYLE = (
 )
 
 
-def _stub_boundary_style(cand: "PlacedDiagram", cid: str) -> str:
+def _stub_boundary_style(cand: PlacedDiagram, cid: str) -> str:
     """Return a dashed-rectangle boundary style the geometry parser recognizes.
 
     Uses the standard dashed borderless rectangle (``dashed=1;fillColor=none``)
@@ -207,17 +205,20 @@ def _oracle_container_id(cid: str) -> str:
     return cid if cid.startswith("boundary") else f"boundary-{cid}"
 
 
-def _spec_container_id(cand: "PlacedDiagram", oid: object) -> object:
+def _spec_container_id(cand: PlacedDiagram, oid: object) -> object:
     """Map an oracle container id back to the spec's id (identity otherwise)."""
     if isinstance(oid, str) and oid.startswith("boundary-") and oid not in cand.containers:
-        bare = oid[len("boundary-"):]
+        bare = oid[len("boundary-") :]
         if bare in cand.containers:
             return bare
     return oid
 
 
-def _serialize_candidate(cand: "PlacedDiagram", labels: Optional[Dict[str, str]] = None,
-                         membership: Optional[Dict[str, str]] = None) -> str:
+def _serialize_candidate(
+    cand: PlacedDiagram,
+    labels: dict[str, str] | None = None,
+    membership: dict[str, str] | None = None,
+) -> str:
     """Serialize a candidate to ``.drawio`` text via ``build_diagram`` (stub icons).
 
     Builds the ``Node`` / ``Edge`` / ``Boundary`` objects ``build_diagram``
@@ -265,8 +266,14 @@ def _serialize_candidate(cand: "PlacedDiagram", labels: Optional[Dict[str, str]]
     # (byte-inert).
     _external_of = {n.id: getattr(n, "external", False) for n in cand.spec.nodes}
     nodes = [
-        _dl.Node(id=nid, label=(labels or {}).get(nid, nid), x=int(box.x), y=int(box.y),
-                 render=stub, external=_external_of.get(nid, False))
+        _dl.Node(
+            id=nid,
+            label=(labels or {}).get(nid, nid),
+            x=int(box.x),
+            y=int(box.y),
+            render=stub,
+            external=_external_of.get(nid, False),
+        )
         for nid, box in sorted(cand.nodes.items())
     ]
     edges = [
@@ -307,13 +314,13 @@ def _serialize_candidate(cand: "PlacedDiagram", labels: Optional[Dict[str, str]]
 #: rule name with the validator that reports it; a non-empty result is a finding.
 #: (``node-overlap`` is a WARNING in the ruleset but is treated as blocking here
 #: because two icons drawn on top of each other is never acceptable output.)
-def _collect_findings(geo: "_geo.DiagramGeometry") -> List[Tuple[str, object]]:
+def _collect_findings(geo: _geo.DiagramGeometry) -> list[tuple[str, object]]:
     """Run the geometry ``check_*`` set and return ``(rule, payload)`` findings.
 
     Deterministic ordering: the checks run in a fixed sequence and each check's
     own output is already sorted, so the finding list is stable for a given
     candidate (Req 9.4 / 11.1)."""
-    findings: List[Tuple[str, object]] = []
+    findings: list[tuple[str, object]] = []
     for cid, ccid, _pad in _geo.check_container_padding(geo, pad=CONTAINER_PAD):
         findings.append(("container-padding", (cid, ccid)))
     for pair in _geo.check_container_overlap(geo):
@@ -347,7 +354,7 @@ _BLOCKING_RULES = frozenset(
 _FIXABLE_RULES = frozenset({"container-padding", "corridor-sharing"})
 
 
-def _run_oracle(candidate: "PlacedDiagram") -> "OracleFindings":
+def _run_oracle(candidate: PlacedDiagram) -> OracleFindings:
     """Serialize ``candidate``, re-parse it, and run the geometry oracle (Req 9.1).
 
     Cheapest correct adapter (design.md): serialize the candidate with
@@ -360,8 +367,12 @@ def _run_oracle(candidate: "PlacedDiagram") -> "OracleFindings":
 
     geo = _geo.build_geometry(_parse_drawio_model(text, path="<oracle>.drawio")[0])
     all_findings = [
-        (rule, tuple(_spec_container_id(candidate, p) for p in payload)
-         if isinstance(payload, tuple) else _spec_container_id(candidate, payload))
+        (
+            rule,
+            tuple(_spec_container_id(candidate, p) for p in payload)
+            if isinstance(payload, tuple)
+            else _spec_container_id(candidate, payload),
+        )
         for rule, payload in _collect_findings(geo)
     ]
     blocking = [f for f in all_findings if f[0] in _BLOCKING_RULES]
@@ -374,7 +385,7 @@ def _run_oracle(candidate: "PlacedDiagram") -> "OracleFindings":
 _AUTO_WRAP_KINDS = frozenset({"account", "region"})
 
 
-def _membership_or_none(candidate: "PlacedDiagram") -> Optional[Dict[str, str]]:
+def _membership_or_none(candidate: PlacedDiagram) -> dict[str, str] | None:
     from .base import membership_from
 
     try:
@@ -383,7 +394,7 @@ def _membership_or_none(candidate: "PlacedDiagram") -> Optional[Dict[str, str]]:
         return None
 
 
-def _may_wrap(candidate: "PlacedDiagram", member: Dict[str, str], nid: str, cid: str) -> bool:
+def _may_wrap(candidate: PlacedDiagram, member: dict[str, str], nid: str, cid: str) -> bool:
     """True when the padding repair may grow ``cid`` around node ``nid``: the
     node is a spec member of ``cid`` (or of a box inside it), or ``cid`` is an
     account / region (1.13.0)."""
@@ -397,11 +408,16 @@ def _may_wrap(candidate: "PlacedDiagram", member: Dict[str, str], nid: str, cid:
 
 def _grow_container(box: Box, step: int = GRID) -> Box:
     """Grow a container box outward by ``step`` on every side (padding repair)."""
-    return Box(box.id, _snap(box.x - step), _snap(box.y - step),
-               _snap(box.w + 2 * step), _snap(box.h + 2 * step))
+    return Box(
+        box.id,
+        _snap(box.x - step),
+        _snap(box.y - step),
+        _snap(box.w + 2 * step),
+        _snap(box.h + 2 * step),
+    )
 
 
-def _bump_edge_corridor(pe: "PlacedEdge", step: int = GRID) -> "PlacedEdge":
+def _bump_edge_corridor(pe: PlacedEdge, step: int = GRID) -> PlacedEdge:
     """Move an edge's long run onto the next corridor lane (sharing repair).
 
     Shifts every interior waypoint by one ``GRID`` step along the axis of the
@@ -415,8 +431,8 @@ def _bump_edge_corridor(pe: "PlacedEdge", step: int = GRID) -> "PlacedEdge":
     # Decide the run axis from the dominant interior segment.
     (x0, y0), (x1, y1) = pe.points[0], pe.points[-1]
     vertical = abs(x1 - x0) <= abs(y1 - y0)
-    moved: List[Point] = []
-    for (px, py) in pe.points:
+    moved: list[Point] = []
+    for px, py in pe.points:
         if vertical:
             moved.append((_snap(px + step), py))
         else:
@@ -424,7 +440,7 @@ def _bump_edge_corridor(pe: "PlacedEdge", step: int = GRID) -> "PlacedEdge":
     return PlacedEdge(spec=pe.spec, exit=pe.exit, entry=pe.entry, points=moved)
 
 
-def orthogonalise_candidate(candidate: "PlacedDiagram") -> "PlacedDiagram":
+def orthogonalise_candidate(candidate: PlacedDiagram) -> PlacedDiagram:
     """Re-align every edge of a placed diagram (:func:`orthogonalise_route`).
 
     Run as a **finishing pass** after placement and after **every** repair, so the
@@ -453,9 +469,7 @@ def orthogonalise_candidate(candidate: "PlacedDiagram") -> "PlacedDiagram":
             contact_faces(*pe.exit),
             contact_faces(*pe.entry),
         )
-        edges.append(
-            PlacedEdge(spec=pe.spec, exit=pe.exit, entry=pe.entry, points=pts)
-        )
+        edges.append(PlacedEdge(spec=pe.spec, exit=pe.exit, entry=pe.entry, points=pts))
     return PlacedDiagram(
         spec=candidate.spec,
         nodes=candidate.nodes,
@@ -466,9 +480,7 @@ def orthogonalise_candidate(candidate: "PlacedDiagram") -> "PlacedDiagram":
     )
 
 
-def _repair(
-    candidate: "PlacedDiagram", findings: "OracleFindings"
-) -> "PlacedDiagram":
+def _repair(candidate: PlacedDiagram, findings: OracleFindings) -> PlacedDiagram:
     """Apply one deterministic fix per fixable finding type (Req 9.2, 9.4).
 
     Repairs, each named and deterministic (findings arrive in a stable order):
@@ -497,9 +509,9 @@ def _repair(
     edges = list(candidate.edges)
     edge_by_id = {pe.spec.id: i for i, pe in enumerate(edges)}
 
-    member: Optional[Dict[str, str]] = None
+    member: dict[str, str] | None = None
     applied = 0
-    skipped: List[object] = []
+    skipped: list[object] = []
     for rule, payload in sorted(findings.fixable, key=lambda f: (f[0], repr(f[1]))):
         if rule == "container-padding":
             _node_id, ccid = payload  # type: ignore[misc]

@@ -60,8 +60,9 @@ import glob
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
@@ -81,12 +82,10 @@ _RESOURCE_MARKER_KEYS = ("resource_type", "provider")
 
 def _looks_like_resource(obj: Any) -> bool:
     """Return True when ``obj`` is a single resource-shaped JSON object."""
-    return isinstance(obj, dict) and any(
-        key in obj for key in _RESOURCE_MARKER_KEYS
-    )
+    return isinstance(obj, dict) and any(key in obj for key in _RESOURCE_MARKER_KEYS)
 
 
-def _classify(document: Any) -> Tuple[str, List[Any]]:
+def _classify(document: Any) -> tuple[str, list[Any]]:
     """Classify a parsed JSON document into (kind, resources).
 
     ``kind`` is one of ``"resource"``, ``"resource-list"``, or ``"skip"``.
@@ -95,8 +94,10 @@ def _classify(document: Any) -> Tuple[str, List[Any]]:
     """
     if _looks_like_resource(document):
         return "resource", [document]
-    if isinstance(document, list) and document and all(
-        _looks_like_resource(item) for item in document
+    if (
+        isinstance(document, list)
+        and document
+        and all(_looks_like_resource(item) for item in document)
     ):
         return "resource-list", list(document)
     return "skip", []
@@ -107,18 +108,13 @@ def _load_schema(schema_path: Path) -> dict[str, Any]:
         return json.load(fh)
 
 
-def _errors_for(validator: Draft202012Validator, resource: Any) -> List[str]:
+def _errors_for(validator: Draft202012Validator, resource: Any) -> list[str]:
     """Return sorted human-readable validation messages for ``resource``."""
     errors = sorted(validator.iter_errors(resource), key=lambda e: list(e.path))
-    return [
-        f"{'/'.join(str(p) for p in err.path) or '<root>'}: {err.message}"
-        for err in errors
-    ]
+    return [f"{'/'.join(str(p) for p in err.path) or '<root>'}: {err.message}" for err in errors]
 
 
-def _expand_targets(
-    target_globs: Sequence[str], workspace_root: str
-) -> List[str]:
+def _expand_targets(target_globs: Sequence[str], workspace_root: str) -> list[str]:
     """Expand one or more globs (relative to root) into a sorted file list."""
     found: set[str] = set()
     for pattern in target_globs:
@@ -152,21 +148,19 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="GLOB",
         help=(
-            "glob selecting JSON files to validate (may be repeated; "
-            f"default: {_DEFAULT_TARGETS})"
+            f"glob selecting JSON files to validate (may be repeated; default: {_DEFAULT_TARGETS})"
         ),
     )
     parser.add_argument(
         "--workspace-root",
         default=None,
         metavar="PATH",
-        help="root that relative --schema/--targets resolve against "
-        "(default: current directory)",
+        help="root that relative --schema/--targets resolve against (default: current directory)",
     )
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Console entry point for ``rule-engine-validate-schema``.
 
     Returns a process exit code (see module docstring).
@@ -182,8 +176,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not schema_path.is_file():
         print(
-            f"rule-engine-validate-schema: error: schema file not found: "
-            f"{schema_path}",
+            f"rule-engine-validate-schema: error: schema file not found: {schema_path}",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -192,8 +185,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         schema = _load_schema(schema_path)
     except (OSError, json.JSONDecodeError) as exc:
         print(
-            f"rule-engine-validate-schema: error: could not read schema "
-            f"{schema_path}: {exc}",
+            f"rule-engine-validate-schema: error: could not read schema {schema_path}: {exc}",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -210,7 +202,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return EXIT_OK
 
-    failures: List[str] = []
+    failures: list[str] = []
     validated = 0
     skipped = 0
 
@@ -233,9 +225,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             errors = _errors_for(validator, resource)
             if errors:
                 file_failed = True
-                where = (
-                    f"{target}[{index}]" if kind == "resource-list" else target
-                )
+                where = f"{target}[{index}]" if kind == "resource-list" else target
                 for err in errors:
                     failures.append(f"{where}: {err}")
         if file_failed:

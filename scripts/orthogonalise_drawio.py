@@ -6,6 +6,7 @@ The implementation now lives in the installed package
 it ships with a pip / Kiro-Power install. This script keeps the historical
 ``python scripts/orthogonalise_drawio.py …`` invocation (CI) working.
 """
+
 from __future__ import annotations
 
 import sys

@@ -19,18 +19,15 @@ from their leaf modules, so it never participates in an import cycle.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Set, Tuple
-
 try:  # package-relative import when used as ``rule_engine.layout.contacts``
     from ..diagram_layout import COL_STEP
     from ..geometry import Box
-    from .model import Contact, EdgeSpec
     from .base import col_step
+    from .model import Contact, EdgeSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import COL_STEP  # type: ignore[no-redef]
     from geometry import Box  # type: ignore[no-redef]
-    from layout.model import Contact, EdgeSpec  # type: ignore[no-redef]
     from layout.base import col_step  # type: ignore[no-redef]
+    from layout.model import Contact, EdgeSpec  # type: ignore[no-redef]
 
 
 #: ``Contact`` (a unit-square fraction on a node face) is defined in
@@ -77,7 +74,7 @@ def _boxes_adjacent(a: Box, b: Box) -> bool:
     return a.y == b.y and 0 < (b.x - a.x) <= col_step() + a.w
 
 
-def _box_directly_below(a: Box, b: Box, others: Optional[list] = None) -> bool:
+def _box_directly_below(a: Box, b: Box, others: list | None = None) -> bool:
     """Return True when ``b`` sits directly below ``a`` (same column, lower) and
     no other node lies in the vertical corridor between them (Req 5.1).
 
@@ -109,7 +106,7 @@ def _box_directly_below(a: Box, b: Box, others: Optional[list] = None) -> bool:
 _MOSTLY_BELOW_BAND = 0.5
 
 
-def _box_mostly_below(a: Box, b: Box, others: Optional[list] = None) -> bool:
+def _box_mostly_below(a: Box, b: Box, others: list | None = None) -> bool:
     """Return True when ``b`` sits MOSTLY below ``a`` and the drop column is clear
     (SYS-A, 1.11.0 — owner Rule R3 "ціль знизу ⇒ вихід вниз").
 
@@ -153,11 +150,11 @@ def _box_mostly_below(a: Box, b: Box, others: Optional[list] = None) -> bool:
 
 def select_contacts(
     edge: EdgeSpec,
-    placed: Dict[str, Box],
-    allow_downward: Optional[Set[str]] = None,
-    exit_face: Optional[str] = None,
+    placed: dict[str, Box],
+    allow_downward: set[str] | None = None,
+    exit_face: str | None = None,
     target_external: bool = False,
-) -> Tuple[Contact, Contact]:
+) -> tuple[Contact, Contact]:
     """Return ``(exit, entry)`` contact points for ``edge`` via the ladder (Req 5).
 
     **Exit priority toward the target (owner Rule R3, SYS-A 1.11.0).** The
@@ -283,7 +280,9 @@ def select_contacts(
     # override to a top entry (Rules C/G). The spread pass shifts a shared face
     # off-centre; the first stays centred.
     below_target = tgt.y > src.y
-    entry_pt: Contact = (0.5, 0.0) if (directly_below or same_column_below or below_target) else (0.0, 0.5)
+    entry_pt: Contact = (
+        (0.5, 0.0) if (directly_below or same_column_below or below_target) else (0.0, 0.5)
+    )
 
     return exit_pt, entry_pt
 
@@ -341,16 +340,19 @@ def _with_entry_band(entry_pt: Contact, face: str, coord: float) -> Contact:
 _EXIT_SPILL = {"right": "bottom", "bottom": "right"}
 _ENTRY_SPILL = {"left": "top", "top": "left"}
 #: The centre contact of each face; the spread then distributes the band.
-_FACE_CENTRE: Dict[str, Contact] = {
-    "right": (1.0, 0.5), "bottom": (0.5, 1.0), "left": (0.0, 0.5), "top": (0.5, 0.0),
+_FACE_CENTRE: dict[str, Contact] = {
+    "right": (1.0, 0.5),
+    "bottom": (0.5, 1.0),
+    "left": (0.0, 0.5),
+    "top": (0.5, 0.0),
 }
 
 
 def spill_over_connected_faces(
-    edges: "list",
-    placed: Dict[str, Box],
-    exits: Dict[str, Contact],
-    entries: Dict[str, Contact],
+    edges: list,
+    placed: dict[str, Box],
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
 ) -> None:
     """Move the surplus of an over-connected face onto its adjacent legal face.
 
@@ -372,14 +374,15 @@ def spill_over_connected_faces(
     def _distance(eid: str) -> float:
         e = by_id[eid]
         s, t = placed[e.source], placed[e.target]
-        return (abs((s.x + s.w / 2.0) - (t.x + t.w / 2.0))
-                + abs((s.y + s.h / 2.0) - (t.y + t.h / 2.0)))
+        return abs((s.x + s.w / 2.0) - (t.x + t.w / 2.0)) + abs(
+            (s.y + s.h / 2.0) - (t.y + t.h / 2.0)
+        )
 
     for contacts, face_of, spill_to, end in (
         (exits, _exit_side, _EXIT_SPILL, "source"),
         (entries, _entry_face, _ENTRY_SPILL, "target"),
     ):
-        groups: Dict[Tuple[str, str], list] = {}
+        groups: dict[tuple[str, str], list] = {}
         for e in edges:
             groups.setdefault((getattr(e, end), face_of(contacts[e.id])), []).append(e.id)
         for (node_id, face), eids in sorted(groups.items()):
@@ -422,8 +425,7 @@ def spread_entries(edges_on_face: list) -> list:
     n = len(edges_on_face)
     bands = [0.5, _LOWER_QUARTER] if n == 2 else [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
     return [
-        (eid, _with_entry_band(pt, face, band))
-        for (eid, pt), band in zip(edges_on_face, bands)
+        (eid, _with_entry_band(pt, face, band)) for (eid, pt), band in zip(edges_on_face, bands)
     ]
 
 
@@ -470,10 +472,7 @@ def spread_contacts(edges_on_side: list) -> list:
     else:  # n == 3
         bands = [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
 
-    return [
-        (eid, _with_band(pt, side, band))
-        for (eid, pt), band in zip(edges_on_side, bands)
-    ]
+    return [(eid, _with_band(pt, side, band)) for (eid, pt), band in zip(edges_on_side, bands)]
 
 
 #: Bands a contact may take on one face, in the order a displaced duplicate
@@ -482,8 +481,8 @@ _FREE_BANDS = (0.5, _UPPER_QUARTER, _LOWER_QUARTER)
 
 
 def separate_identical_contacts(
-    groups: Dict[Tuple[str, str], List[str]],
-    contacts: Dict[str, Contact],
+    groups: dict[tuple[str, str], list[str]],
+    contacts: dict[str, Contact],
     entry: bool = False,
 ) -> None:
     """Guarantee distinct contact points per node face, in place (FEAT-004).
@@ -500,21 +499,24 @@ def separate_identical_contacts(
     for (_node, face), eids in sorted(groups.items()):
         if len(eids) < 2:
             continue
-        band_of = (lambda pt: _entry_band(pt, face)) if entry else (
-            lambda pt: _band_of(pt, face))
-        taken: List[float] = []
+        band_of = (lambda pt: _entry_band(pt, face)) if entry else (lambda pt: _band_of(pt, face))
+        taken: list[float] = []
         for eid in eids:
             band = round(band_of(contacts[eid]), 6)
             if band not in taken:
                 taken.append(band)
                 continue
-            free = next((b for b in _FREE_BANDS if all(abs(b - t) >= MERGE_THRESHOLD
-                                                       for t in taken)), None)
+            free = next(
+                (b for b in _FREE_BANDS if all(abs(b - t) >= MERGE_THRESHOLD for t in taken)), None
+            )
             if free is None:
                 taken.append(band)
                 continue
-            contacts[eid] = (_with_entry_band(contacts[eid], face, free) if entry
-                             else _with_band(contacts[eid], face, free))
+            contacts[eid] = (
+                _with_entry_band(contacts[eid], face, free)
+                if entry
+                else _with_band(contacts[eid], face, free)
+            )
             taken.append(free)
 
 

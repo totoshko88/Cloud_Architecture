@@ -28,17 +28,17 @@ from typing import Dict, Optional, Union
 BUNDLED_ROOT = Path(__file__).resolve().parent
 
 #: Canonical workspace path prefix → bundled directory.
-BUNDLED_PREFIXES: Dict[str, Path] = {
+BUNDLED_PREFIXES: dict[str, Path] = {
     "assets/vendor/education/": BUNDLED_ROOT / "education",
 }
 
 
-def bundled_path(rel: str) -> Optional[Path]:
+def bundled_path(rel: str) -> Path | None:
     """The bundled file a canonical ``assets/vendor/...`` path maps to, if any."""
     norm = rel.strip().replace("\\", "/")
     for prefix, root in BUNDLED_PREFIXES.items():
         if norm.startswith(prefix):
-            tail = norm[len(prefix):]
+            tail = norm[len(prefix) :]
             if not tail or ".." in tail.split("/"):
                 return None
             cand = root / tail
@@ -46,7 +46,7 @@ def bundled_path(rel: str) -> Optional[Path]:
     return None
 
 
-def locate_asset(rel: str, root: Union[str, Path, None] = None) -> Optional[Path]:
+def locate_asset(rel: str, root: str | Path | None = None) -> Path | None:
     """Resolve an ``assets/...`` path: ``root``/``rel`` if present, else the bundled copy.
 
     ``root`` defaults to the current working directory (the workspace root the

@@ -57,18 +57,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rule_engine import draw_cli as dc  # noqa: E402
 from rule_engine.diagram_layout import (  # noqa: E402
+    OVERLAY_LEGEND_LINES,
     build_diagram,
     legend_lines_for,
-    OVERLAY_LEGEND_LINES,
 )
-from rule_engine.icon_resolver import resolve_container  # noqa: E402
-from rule_engine.layout_engine import layout  # noqa: E402
 from rule_engine.layout.model import (  # noqa: E402
     ContainerSpec as CS,
+)
+from rule_engine.layout.model import (
     DiagramSpec as DS,
+)
+from rule_engine.layout.model import (
     EdgeSpec as ES,
+)
+from rule_engine.layout.model import (
     NodeSpec as NS,
 )
+from rule_engine.layout_engine import layout  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = REPO_ROOT / "examples" / "kubernetes"
@@ -94,16 +99,45 @@ def summary_spec() -> DS:
             NS(id="client", role="k8s_ingress", lane="actors", region="", slot=0),
             # Namespace: app (region a) — the request path's compute tier.
             NS(id="ing", role="k8s_service", lane="router", region="a", slot=0, container="ns-app"),
-            NS(id="app-svc", role="k8s_service", lane="router", region="a", slot=1, container="ns-app"),
-            NS(id="deploy", role="k8s_deployment", lane="workers", region="a", slot=0, container="ns-app"),
+            NS(
+                id="app-svc",
+                role="k8s_service",
+                lane="router",
+                region="a",
+                slot=1,
+                container="ns-app",
+            ),
+            NS(
+                id="deploy",
+                role="k8s_deployment",
+                lane="workers",
+                region="a",
+                slot=0,
+                container="ns-app",
+            ),
             # Namespace: data (region b) — a disjoint peer band beside app.
-            NS(id="data-svc", role="k8s_service", lane="router", region="b", slot=0, container="ns-data"),
-            NS(id="sts", role="k8s_statefulset", lane="data", region="b", slot=0, container="ns-data"),
+            NS(
+                id="data-svc",
+                role="k8s_service",
+                lane="router",
+                region="b",
+                slot=0,
+                container="ns-data",
+            ),
+            NS(
+                id="sts",
+                role="k8s_statefulset",
+                lane="data",
+                region="b",
+                slot=0,
+                container="ns-data",
+            ),
             NS(id="pvc", role="k8s_pvc", lane="data", region="b", slot=1, container="ns-data"),
             # Namespace: kube-system (region c) — one visible control-plane node
             # that admits the Deployment (a real step, so not `supporting`).
-            NS(id="api", role="k8s_api", lane="platform", region="c", slot=0,
-               container="ns-system"),
+            NS(
+                id="api", role="k8s_api", lane="platform", region="c", slot=0, container="ns-system"
+            ),
         ),
         edges=(
             ES(id="e1", source="client", target="ing", marker="1"),
@@ -122,9 +156,30 @@ def summary_spec() -> DS:
             # so each sizes to its own content (fit_content) rather than being
             # equalized to a common width — which keeps three/four disjoint bands
             # snug and non-overlapping.
-            CS(id="ns-app", kind="namespace", region="a", parent="cluster", label_key="ns-app", fit_content=True),
-            CS(id="ns-data", kind="namespace", region="b", parent="cluster", label_key="ns-data", fit_content=True),
-            CS(id="ns-system", kind="namespace", region="c", parent="cluster", label_key="ns-system", fit_content=True),
+            CS(
+                id="ns-app",
+                kind="namespace",
+                region="a",
+                parent="cluster",
+                label_key="ns-app",
+                fit_content=True,
+            ),
+            CS(
+                id="ns-data",
+                kind="namespace",
+                region="b",
+                parent="cluster",
+                label_key="ns-data",
+                fit_content=True,
+            ),
+            CS(
+                id="ns-system",
+                kind="namespace",
+                region="c",
+                parent="cluster",
+                label_key="ns-system",
+                fit_content=True,
+            ),
         ),
         flow_lines=(
             "Flow",
@@ -159,51 +214,121 @@ def landscape_spec() -> DS:
             # subsystem drawn rightmost. The client enters the LEFTMOST band, so
             # its drop into the ingress Service is a short, near-vertical run.
             # Namespace: ingress (region a)
-            NS(id="ing-svc", role="k8s_service", lane="router", region="a", slot=0,
-               container="ns-ingress"),
-            NS(id="ing-ctrl", role="k8s_deployment", lane="workers", region="a", slot=0,
-               container="ns-ingress"),
+            NS(
+                id="ing-svc",
+                role="k8s_service",
+                lane="router",
+                region="a",
+                slot=0,
+                container="ns-ingress",
+            ),
+            NS(
+                id="ing-ctrl",
+                role="k8s_deployment",
+                lane="workers",
+                region="a",
+                slot=0,
+                container="ns-ingress",
+            ),
             # Namespace: app (region b)
-            NS(id="app-svc", role="k8s_service", lane="router", region="b", slot=0,
-               container="ns-app"),
-            NS(id="app-deploy", role="k8s_deployment", lane="workers", region="b", slot=0,
-               container="ns-app"),
-            NS(id="app-rs", role="k8s_replicaset", lane="workers", region="b", slot=1,
-               container="ns-app"),
-            NS(id="pod1", role="k8s_pod", lane="workers", region="b", slot=2,
-               container="ns-app"),
-            NS(id="pod2", role="k8s_pod", lane="workers", region="b", slot=3,
-               container="ns-app"),
-            NS(id="app-hpa", role="k8s_hpa", lane="platform", region="b", slot=0,
-               container="ns-app"),
-            NS(id="app-cm", role="k8s_configmap", lane="platform", region="b", slot=1,
-               container="ns-app"),
-            NS(id="app-sa", role="k8s_sa", lane="platform", region="b", slot=2,
-               container="ns-app"),
+            NS(
+                id="app-svc",
+                role="k8s_service",
+                lane="router",
+                region="b",
+                slot=0,
+                container="ns-app",
+            ),
+            NS(
+                id="app-deploy",
+                role="k8s_deployment",
+                lane="workers",
+                region="b",
+                slot=0,
+                container="ns-app",
+            ),
+            NS(
+                id="app-rs",
+                role="k8s_replicaset",
+                lane="workers",
+                region="b",
+                slot=1,
+                container="ns-app",
+            ),
+            NS(id="pod1", role="k8s_pod", lane="workers", region="b", slot=2, container="ns-app"),
+            NS(id="pod2", role="k8s_pod", lane="workers", region="b", slot=3, container="ns-app"),
+            NS(
+                id="app-hpa",
+                role="k8s_hpa",
+                lane="platform",
+                region="b",
+                slot=0,
+                container="ns-app",
+            ),
+            NS(
+                id="app-cm",
+                role="k8s_configmap",
+                lane="platform",
+                region="b",
+                slot=1,
+                container="ns-app",
+            ),
+            NS(id="app-sa", role="k8s_sa", lane="platform", region="b", slot=2, container="ns-app"),
             # Namespace: data (region c)
-            NS(id="data-svc", role="k8s_service", lane="router", region="c", slot=0,
-               container="ns-data"),
-            NS(id="data-sts", role="k8s_statefulset", lane="data", region="c", slot=0,
-               container="ns-data"),
-            NS(id="data-pvc", role="k8s_pvc", lane="data", region="c", slot=1,
-               container="ns-data"),
+            NS(
+                id="data-svc",
+                role="k8s_service",
+                lane="router",
+                region="c",
+                slot=0,
+                container="ns-data",
+            ),
+            NS(
+                id="data-sts",
+                role="k8s_statefulset",
+                lane="data",
+                region="c",
+                slot=0,
+                container="ns-data",
+            ),
+            NS(id="data-pvc", role="k8s_pvc", lane="data", region="c", slot=1, container="ns-data"),
             # secret at platform slot 0; its edge enters data-sts on a distinct
             # face from the spine edge (data-svc -> data-sts), avoiding an
             # entry-thirds merge on the StatefulSet top face.
-            NS(id="data-secret", role="k8s_secret", lane="platform", region="c", slot=0,
-               container="ns-data"),
+            NS(
+                id="data-secret",
+                role="k8s_secret",
+                lane="platform",
+                region="c",
+                slot=0,
+                container="ns-data",
+            ),
             # Namespace: kube-system (region d) — the control plane, rightmost.
             # sched / cm-ctrl are supporting (dotted outline, edge-less); the
             # nodes that carry an edge are real participants, not `supporting`
             # (phase 3: supporting-data-edges is an ERROR on a landscape).
-            NS(id="api", role="k8s_api", lane="platform", region="d", slot=0,
-               container="ns-system"),
-            NS(id="etcd", role="k8s_etcd", lane="data", region="d", slot=0,
-               container="ns-system"),
-            NS(id="sched", role="k8s_scheduler", lane="platform", region="d", slot=1,
-               container="ns-system", overlay="supporting"),
-            NS(id="cm-ctrl", role="k8s_controller_manager", lane="platform", region="d", slot=2,
-               container="ns-system", overlay="supporting"),
+            NS(
+                id="api", role="k8s_api", lane="platform", region="d", slot=0, container="ns-system"
+            ),
+            NS(id="etcd", role="k8s_etcd", lane="data", region="d", slot=0, container="ns-system"),
+            NS(
+                id="sched",
+                role="k8s_scheduler",
+                lane="platform",
+                region="d",
+                slot=1,
+                container="ns-system",
+                overlay="supporting",
+            ),
+            NS(
+                id="cm-ctrl",
+                role="k8s_controller_manager",
+                lane="platform",
+                region="d",
+                slot=2,
+                container="ns-system",
+                overlay="supporting",
+            ),
         ),
         edges=(
             # Primary numbered spine 1-9: client enters the ingress namespace,
@@ -246,10 +371,38 @@ def landscape_spec() -> DS:
             # mirror peers, so four disjoint bands of different widths stay snug
             # and non-overlapping instead of being equalized to a common width.
             # Band order a..d reads ingress -> app -> data -> kube-system.
-            CS(id="ns-ingress", kind="namespace", region="a", parent="cluster", label_key="ns-ingress", fit_content=True),
-            CS(id="ns-app", kind="namespace", region="b", parent="cluster", label_key="ns-app", fit_content=True),
-            CS(id="ns-data", kind="namespace", region="c", parent="cluster", label_key="ns-data", fit_content=True),
-            CS(id="ns-system", kind="namespace", region="d", parent="cluster", label_key="ns-system", fit_content=True),
+            CS(
+                id="ns-ingress",
+                kind="namespace",
+                region="a",
+                parent="cluster",
+                label_key="ns-ingress",
+                fit_content=True,
+            ),
+            CS(
+                id="ns-app",
+                kind="namespace",
+                region="b",
+                parent="cluster",
+                label_key="ns-app",
+                fit_content=True,
+            ),
+            CS(
+                id="ns-data",
+                kind="namespace",
+                region="c",
+                parent="cluster",
+                label_key="ns-data",
+                fit_content=True,
+            ),
+            CS(
+                id="ns-system",
+                kind="namespace",
+                region="d",
+                parent="cluster",
+                label_key="ns-system",
+                fit_content=True,
+            ),
         ),
         flow_lines=(
             "Flow",

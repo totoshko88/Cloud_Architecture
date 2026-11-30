@@ -42,31 +42,30 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import re
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any
 
 from rule_engine.constants import PROVIDERS
 from rule_engine.diagram_layout import (
+    CONTAINER_PAD,
+    ICON_SIZE,
     Boundary,
     Edge,
-    ICON_SIZE,
     Node,
-    CONTAINER_PAD,
-    _LABEL_STYLE,
     _xml_escape,
     build_diagram,
     overlay_suffix,
 )
 from rule_engine.draw import DrawError, SnapshotSplitRequired, spec_from_snapshot
-from rule_engine.layout.clarify import ClarifyRequired
 from rule_engine.icon_resolver import (
     IconResolverError,
     UnresolvedTypeError,
     resolve_container,
     resolve_icon,
 )
+from rule_engine.layout.clarify import ClarifyRequired
 
 try:  # package-relative when used as ``rule_engine.layout``
     from rule_engine.layout import PlacedDiagram, layout, membership_of
@@ -89,8 +88,12 @@ _PAGE_MARGIN = 2 * CONTAINER_PAD  # 60, a whole grid multiple
 #: not a new enforced diagram_class. ``context`` stays as an accepted alias of
 #: ``c4-context`` (keeps the shipped --type context CLI contract).
 _CLASS_OF = {
-    "context": "flow", "simple": "flow", "summary": "flow", "landscape": "landscape",
-    "c4-context": "flow", "c4-container": "flow",
+    "context": "flow",
+    "simple": "flow",
+    "summary": "flow",
+    "landscape": "landscape",
+    "c4-context": "flow",
+    "c4-container": "flow",
     "access": "flow",
     "dataflow": "landscape",
 }
@@ -146,8 +149,11 @@ def _c4_box_renderer(tech: str):
     style, so the diagram reads as C4 boxes, not cloud glyphs."""
 
     def render(node: Node, parent_id: str) -> str:
-        label = (f"{_xml_escape(node.label)}&#10;[Container: {tech}]" if tech
-                 else _xml_escape(node.label))
+        label = (
+            f"{_xml_escape(node.label)}&#10;[Container: {tech}]"
+            if tech
+            else _xml_escape(node.label)
+        )
         return (
             f'        <mxCell id="{node.id}" value="{label}" style="{_C4_BOX_STYLE}" '
             f'vertex="1" parent="{parent_id}">\n'
@@ -232,7 +238,7 @@ def _wrap_slug(label: str, width: int = _SLUG_LINE_CHARS, cap: int = 40) -> str:
     for i, ch in enumerate(text):
         if ch != "-":
             continue
-        a, b = text[: i + 1], text[i + 1:]
+        a, b = text[: i + 1], text[i + 1 :]
         if a and b and len(a) <= width and len(b) <= width:
             key = (abs(len(a) - len(b)), i)
             if best is None or key < best[0]:
@@ -244,14 +250,14 @@ def _wrap_slug(label: str, width: int = _SLUG_LINE_CHARS, cap: int = 40) -> str:
     return f"{a}<br>{b}" if b else a
 
 
-def _renderer_key(role: str, node_provider: Optional[str]) -> str:
+def _renderer_key(role: str, node_provider: str | None) -> str:
     """Key a renderer by role, or by role@provider for a foreign-profile node
     (1.11.0 WS3). A node with no provider override keys by its bare role, so
     every existing diagram's renderer map is byte-identical."""
     return role if not node_provider else f"{role}@{node_provider}"
 
 
-def _skin_renderers(primary: str, nodes, style: str = "icon") -> Dict[str, Any]:
+def _skin_renderers(primary: str, nodes, style: str = "icon") -> dict[str, Any]:
     """Resolve one renderer per (role, effective-provider) used, via the mappings.
 
     ``nodes`` is the spec's node sequence (each carries ``role`` and an optional
@@ -264,7 +270,7 @@ def _skin_renderers(primary: str, nodes, style: str = "icon") -> Dict[str, Any]:
     role) rather than drawing a look-alike. ``style='c4'`` ignores the icon and
     returns a C4 box renderer per role.
     """
-    renderers: Dict[str, Any] = {}
+    renderers: dict[str, Any] = {}
     for n in nodes:
         role = n.role
         eff_provider = getattr(n, "provider", None) or primary
@@ -340,7 +346,7 @@ def _container_style(kind: str, provider: str) -> str:
     # is not read as a region box. Additive: no shipped golden draws these kinds.
     _kind_token_for = frozenset({"peer_account", "external_cloud", "edge_lane"})
 
-    last_exc: Optional[Exception] = None
+    last_exc: Exception | None = None
     for map_kind in preferred:
         try:
             style = resolve_container(map_kind, provider)["style_string"]
@@ -354,12 +360,10 @@ def _container_style(kind: str, provider: str) -> str:
             continue
         except IconResolverError as exc:
             raise DrawError(
-                f"no container style for kind {kind!r} under provider "
-                f"{provider!r}: {exc}"
+                f"no container style for kind {kind!r} under provider {provider!r}: {exc}"
             ) from exc
     raise DrawError(
-        f"no container style for kind {kind!r} under provider {provider!r}: "
-        f"{last_exc}"
+        f"no container style for kind {kind!r} under provider {provider!r}: {last_exc}"
     ) from last_exc
 
 
@@ -368,7 +372,7 @@ def _container_style(kind: str, provider: str) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def _nodes_from(placed: PlacedDiagram, renderers: Dict[str, Any]) -> List[Node]:
+def _nodes_from(placed: PlacedDiagram, renderers: dict[str, Any]) -> list[Node]:
     role_of = {n.id: n.role for n in placed.spec.nodes}
     provider_of = {n.id: getattr(n, "provider", None) for n in placed.spec.nodes}
     overlay_of = {n.id: getattr(n, "overlay", None) for n in placed.spec.nodes}
@@ -402,9 +406,9 @@ def _nodes_from(placed: PlacedDiagram, renderers: Dict[str, Any]) -> List[Node]:
 
 def _boundaries_from(
     placed: PlacedDiagram, provider: str, labels: Mapping[str, str]
-) -> List[Boundary]:
+) -> list[Boundary]:
     kind_of = {c.id: c.kind for c in placed.spec.containers}
-    out: List[Boundary] = []
+    out: list[Boundary] = []
     for c in placed.spec.containers:
         box = placed.containers.get(c.id)
         if box is None:
@@ -432,7 +436,7 @@ def _boundaries_from(
     return out
 
 
-def _edges_from(placed: PlacedDiagram, style: str = "icon") -> List[Edge]:
+def _edges_from(placed: PlacedDiagram, style: str = "icon") -> list[Edge]:
     # 1.11.0 WS4: under C4 style every relationship is a DASHED labelled arrow
     # (the C4 notation for a relationship), regardless of the spec's own dashed
     # flag. For style='icon' the spec's dashed/peering flags are used verbatim,
@@ -454,7 +458,7 @@ def _edges_from(placed: PlacedDiagram, style: str = "icon") -> List[Edge]:
     ]
 
 
-def _page_size(placed: PlacedDiagram) -> "tuple[int, int]":
+def _page_size(placed: PlacedDiagram) -> tuple[int, int]:
     rights = [b.x + b.w for b in placed.containers.values()]
     rights += [b.x + b.w for b in placed.nodes.values()]
     rights.append(placed.legend_x + placed.legend_w)
@@ -480,9 +484,9 @@ def build_drawio(
     provider: str,
     diagram_type: str,
     basename: str,
-    relationships: Optional[Sequence[Mapping[str, Any]]] = None,
+    relationships: Sequence[Mapping[str, Any]] | None = None,
     assume: str = "auto",
-    assumption_sink: Optional[list] = None,
+    assumption_sink: list | None = None,
     style: str = "icon",
 ) -> str:
     """Build the ``.drawio`` text for a Snapshot (spec → layout → build_diagram).
@@ -504,14 +508,15 @@ def build_drawio(
     spec = spec_from_snapshot(snapshot_dir, provider, diagram_type, relationships)
     # 1.10.7: hand the engine the labels this skin will draw, so the Flow/Legend
     # clears a long slug caption that overhangs the rightmost icon.
-    spec = dataclasses.replace(
-        spec, node_labels=tuple((n.id, _label_of(n)) for n in spec.nodes)
-    )
+    spec = dataclasses.replace(spec, node_labels=tuple((n.id, _label_of(n)) for n in spec.nodes))
     # 1.11.0 WS5: surface the spec's assumptions before drawing. Read-only.
     _assumptions = clarify_gate(spec, assume, sink=assumption_sink)
     if _assumptions and assume == "auto":
-        print(f"rule-engine-draw: {len(_assumptions)} assumption(s) recorded "
-              f"(see the companion Assumptions section)", file=sys.stderr)
+        print(
+            f"rule-engine-draw: {len(_assumptions)} assumption(s) recorded "
+            f"(see the companion Assumptions section)",
+            file=sys.stderr,
+        )
     placed = layout(spec)
     # 1.10.7: a layout the repair loop could not make oracle-clean is returned
     # degraded rather than raised; say so (the exit code is unchanged — the
@@ -555,7 +560,7 @@ def build_drawio(
     )
 
 
-def _read_boundary_region(spec) -> "tuple[str, str]":
+def _read_boundary_region(spec) -> tuple[str, str]:
     """Recover the (boundary_id, region) the translator baked into the title.
 
     ``spec.title`` is ``"<provider> <type> — <boundary> / <region>"`` (draw.py),
@@ -576,9 +581,9 @@ def _companion_frontmatter(
     basename: str,
     provider: str,
     diagram_type: str,
-    paired_basename: Optional[str],
+    paired_basename: str | None,
     assumptions: Sequence[Any] = (),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Assemble the twelve required frontmatter keys plus the class cross-links.
 
     ``kb-frontmatter.md`` requires all twelve keys with non-empty values,
@@ -590,11 +595,11 @@ def _companion_frontmatter(
     diagram_class = _CLASS_OF[diagram_type]
     # Deduplicate the tag list deterministically (diagram_type and diagram_class
     # coincide for a landscape) — tags must be 1–20 non-empty entries.
-    tags: List[str] = []
+    tags: list[str] = []
     for tag in (provider, diagram_type, diagram_class, "autogenerated"):
         if tag not in tags:
             tags.append(tag)
-    fm: Dict[str, Any] = {
+    fm: dict[str, Any] = {
         "id": f"{basename}-v1",
         "title": f"{provider} {diagram_type} — autogenerated",
         "kb_namespace": "cloud-architecture",
@@ -634,9 +639,7 @@ def _companion_frontmatter(
     # fact from a guess without parsing prose. Emitted ONLY when non-empty, so a
     # fully-specified spec leaves the frontmatter byte-identical.
     if assumptions:
-        fm["recorded_assumptions"] = [
-            f"{a.kind.value}:{a.target_id}" for a in assumptions
-        ]
+        fm["recorded_assumptions"] = [f"{a.kind.value}:{a.target_id}" for a in assumptions]
     return fm
 
 
@@ -659,13 +662,24 @@ def _yaml_frontmatter(fm: Mapping[str, Any]) -> str:
     are fixed across runs and PyYAML versions — the companion must be
     byte-identical for the same inputs (Requirement 10.6).
     """
-    lines: List[str] = ["---"]
+    lines: list[str] = ["---"]
     # Emit scalar keys first in a fixed order, then the two list keys last, so a
     # cross-link (summary_of / detailed_view) sits with the scalars.
     scalar_order = [
-        "id", "title", "kb_namespace", "section", "category", "status",
-        "updated", "owner", "author", "next_review_date", "diagram_class",
-        "diagram_type", "summary_of", "detailed_view",
+        "id",
+        "title",
+        "kb_namespace",
+        "section",
+        "category",
+        "status",
+        "updated",
+        "owner",
+        "author",
+        "next_review_date",
+        "diagram_class",
+        "diagram_type",
+        "summary_of",
+        "detailed_view",
     ]
     for key in scalar_order:
         if key in fm:
@@ -726,19 +740,19 @@ def _companion_body(provider: str, diagram_type: str, basename: str) -> str:
         f"readable without long labels crowding the icons on the canvas here."
     )
     trouble = (
-        f"If the export step reports that the draw.io command-line tool is "
-        f"missing, the drawing and this companion are still written; only the "
-        f"raster is skipped, and it can be produced later with the packaged "
-        f"exporter. A node-connectivity warning is expected whenever no "
-        f"relationships file was supplied, because the autogenerator never "
-        f"fabricates an edge; add a relationships file to connect the nodes. An "
-        f"orphan-landscape error means the summary cross-link is missing; the "
-        f"generator writes it automatically for a paired run, so regenerate the "
-        f"pair together. A container-padding finding indicates a node drifted "
-        f"against the boundary; regenerate rather than hand-nudge, since the "
-        f"layout is deterministic. If a role has no resolved icon for this "
-        f"provider, the run fails honestly naming the role instead of drawing a "
-        f"placeholder, so add the icon mapping and rebuild the icon index first."
+        "If the export step reports that the draw.io command-line tool is "
+        "missing, the drawing and this companion are still written; only the "
+        "raster is skipped, and it can be produced later with the packaged "
+        "exporter. A node-connectivity warning is expected whenever no "
+        "relationships file was supplied, because the autogenerator never "
+        "fabricates an edge; add a relationships file to connect the nodes. An "
+        "orphan-landscape error means the summary cross-link is missing; the "
+        "generator writes it automatically for a paired run, so regenerate the "
+        "pair together. A container-padding finding indicates a node drifted "
+        "against the boundary; regenerate rather than hand-nudge, since the "
+        "layout is deterministic. If a role has no resolved icon for this "
+        "provider, the run fails honestly naming the role instead of drawing a "
+        "placeholder, so add the icon mapping and rebuild the icon index first."
     )
     see_also = (
         f"This artifact is one of the mandatory triple: the drawing source named "
@@ -769,7 +783,7 @@ def build_companion(
     provider: str,
     diagram_type: str,
     basename: str,
-    paired_basename: Optional[str] = None,
+    paired_basename: str | None = None,
     assumptions: Sequence[Any] = (),
 ) -> str:
     """Build the full companion ``.diagram.md`` text (frontmatter + four sections).
@@ -778,8 +792,7 @@ def build_companion(
     clarify gate. When non-empty they add a ``recorded_assumptions:`` frontmatter
     key (machine-readable manifest). Empty ⇒ byte-identical to the pre-WS5 output.
     """
-    fm = _companion_frontmatter(basename, provider, diagram_type, paired_basename,
-                                assumptions)
+    fm = _companion_frontmatter(basename, provider, diagram_type, paired_basename, assumptions)
     return _yaml_frontmatter(fm) + "\n" + _companion_body(provider, diagram_type, basename)
 
 
@@ -788,7 +801,7 @@ def build_companion(
 # --------------------------------------------------------------------------- #
 
 
-def _load_relationships(path: Path) -> List[Mapping[str, Any]]:
+def _load_relationships(path: Path) -> list[Mapping[str, Any]]:
     """Load a JSON or YAML list of ``{source, target, label}`` mappings.
 
     Raises :class:`DrawError` when the file cannot be read/parsed or is not a
@@ -808,13 +821,10 @@ def _load_relationships(path: Path) -> List[Mapping[str, Any]]:
 
             data = yaml.safe_load(text)
         except Exception as exc:  # noqa: BLE001 - surface any parse failure
-            raise DrawError(
-                f"relationships file {path} is not valid JSON or YAML: {exc}"
-            ) from exc
+            raise DrawError(f"relationships file {path} is not valid JSON or YAML: {exc}") from exc
     if not isinstance(data, list) or not all(isinstance(r, Mapping) for r in data):
         raise DrawError(
-            f"relationships file {path} must be a list of "
-            "{source, target, label} mappings"
+            f"relationships file {path} must be a list of {{source, target, label}} mappings"
         )
     return list(data)
 
@@ -829,13 +839,13 @@ def generate(
     provider: str,
     diagram_type: str,
     out_basename: Any,
-    relationships: Optional[Sequence[Mapping[str, Any]]] = None,
+    relationships: Sequence[Mapping[str, Any]] | None = None,
     *,
     export: bool = True,
     drawio: str = "drawio",
     assume: str = "auto",
     style: str = "icon",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Write the ``.drawio`` + companion (+ best-effort raster) for a Snapshot.
 
     ``out_basename`` is a path stem (a directory + basename): the diagram is
@@ -850,18 +860,25 @@ def generate(
 
     _assumptions: list = []
     drawio_text = build_drawio(
-        snapshot_dir, provider, diagram_type, basename, relationships,
-        assume=assume, assumption_sink=_assumptions, style=style,
+        snapshot_dir,
+        provider,
+        diagram_type,
+        basename,
+        relationships,
+        assume=assume,
+        assumption_sink=_assumptions,
+        style=style,
     )
-    companion_text = build_companion(provider, diagram_type, basename,
-                                     assumptions=_assumptions)
+    companion_text = build_companion(provider, diagram_type, basename, assumptions=_assumptions)
     # 1.11.0 WS5: record applied assumptions as a structured companion section.
     # Appended only when non-empty, so a fully-specified spec leaves the
     # companion byte-identical.
     if _assumptions:
         from rule_engine.layout.clarify import format_assumptions_markdown
-        companion_text = companion_text.rstrip("\n") + "\n\n" + \
-            format_assumptions_markdown(_assumptions) + "\n"
+
+        companion_text = (
+            companion_text.rstrip("\n") + "\n\n" + format_assumptions_markdown(_assumptions) + "\n"
+        )
 
     out_basename.parent.mkdir(parents=True, exist_ok=True)
     drawio_path = out_basename.with_name(f"{basename}.drawio")
@@ -869,7 +886,7 @@ def generate(
     drawio_path.write_text(drawio_text, encoding="utf-8")
     companion_path.write_text(companion_text, encoding="utf-8")
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "drawio": str(drawio_path),
         "companion": str(companion_path),
         "raster": None,
@@ -890,7 +907,7 @@ def generate(
     return result
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point: ``rule-engine-draw``.
 
     Usage::
@@ -911,41 +928,75 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         description="Autogenerate a diagram triple (.drawio + .diagram.md + "
         "best-effort raster) from a committed inventory Snapshot.",
     )
-    ap.add_argument("--snapshot", required=True,
-                    help="path to the committed inventory-* Snapshot folder")
-    ap.add_argument("--provider", required=True, choices=sorted(PROVIDERS),
-                    help="provider profile of the Snapshot")
-    ap.add_argument("--type", required=True, dest="diagram_type",
-                    choices=("context", "simple", "summary", "landscape",
-                             "c4-context", "c4-container", "access", "dataflow"),
-                    help="diagram type: context / c4-context (C4 Context) and "
-                    "c4-container are flow-class; simple / summary are flow; "
-                    "access is a flow-class principal→policy→resource graph; "
-                    "dataflow is a landscape-class data-flow audit view; "
-                    "landscape is landscape-class")
-    ap.add_argument("--out", required=True, dest="out_basename",
-                    help="output path stem; writes <out>.drawio and "
-                    "<out>.diagram.md")
-    ap.add_argument("--relationships", default=None,
-                    help="optional JSON/YAML file: a list of "
-                    "{source, target, label} edges to draw")
-    ap.add_argument("--no-export", action="store_true",
-                    help="skip the best-effort raster export (write only the "
-                    ".drawio and companion)")
-    ap.add_argument("--drawio", default="drawio",
-                    help="path to the draw.io CLI for raster export "
-                    "(default: 'drawio' on PATH)")
-    ap.add_argument("--assume", default="auto", choices=("ask", "auto", "error"),
-                    help="clarify-gate policy (1.11.0 WS5): ask halts and lists "
-                    "the spec's assumptions; auto (default) records them and "
-                    "proceeds; error fails the build if any assumption exists")
-    ap.add_argument("--style", default="icon", choices=("icon", "c4"),
-                    help="render style (1.11.0 WS4): icon (default) draws "
-                    "provider glyphs; c4 draws C4 boxes ([Container: role]) with "
-                    "no provider icon")
+    ap.add_argument(
+        "--snapshot", required=True, help="path to the committed inventory-* Snapshot folder"
+    )
+    ap.add_argument(
+        "--provider",
+        required=True,
+        choices=sorted(PROVIDERS),
+        help="provider profile of the Snapshot",
+    )
+    ap.add_argument(
+        "--type",
+        required=True,
+        dest="diagram_type",
+        choices=(
+            "context",
+            "simple",
+            "summary",
+            "landscape",
+            "c4-context",
+            "c4-container",
+            "access",
+            "dataflow",
+        ),
+        help="diagram type: context / c4-context (C4 Context) and "
+        "c4-container are flow-class; simple / summary are flow; "
+        "access is a flow-class principal→policy→resource graph; "
+        "dataflow is a landscape-class data-flow audit view; "
+        "landscape is landscape-class",
+    )
+    ap.add_argument(
+        "--out",
+        required=True,
+        dest="out_basename",
+        help="output path stem; writes <out>.drawio and <out>.diagram.md",
+    )
+    ap.add_argument(
+        "--relationships",
+        default=None,
+        help="optional JSON/YAML file: a list of {source, target, label} edges to draw",
+    )
+    ap.add_argument(
+        "--no-export",
+        action="store_true",
+        help="skip the best-effort raster export (write only the .drawio and companion)",
+    )
+    ap.add_argument(
+        "--drawio",
+        default="drawio",
+        help="path to the draw.io CLI for raster export (default: 'drawio' on PATH)",
+    )
+    ap.add_argument(
+        "--assume",
+        default="auto",
+        choices=("ask", "auto", "error"),
+        help="clarify-gate policy (1.11.0 WS5): ask halts and lists "
+        "the spec's assumptions; auto (default) records them and "
+        "proceeds; error fails the build if any assumption exists",
+    )
+    ap.add_argument(
+        "--style",
+        default="icon",
+        choices=("icon", "c4"),
+        help="render style (1.11.0 WS4): icon (default) draws "
+        "provider glyphs; c4 draws C4 boxes ([Container: role]) with "
+        "no provider icon",
+    )
     args = ap.parse_args(list(sys.argv[1:] if argv is None else argv))
 
-    relationships: Optional[List[Mapping[str, Any]]] = None
+    relationships: list[Mapping[str, Any]] | None = None
     if args.relationships:
         try:
             relationships = _load_relationships(Path(args.relationships))
@@ -976,8 +1027,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # spec's assumptions for the owner to resolve.
         print(f"rule-engine-draw: {exc}", file=sys.stderr)
         for a in exc.assumptions:
-            print(f"  - {a.kind.value} on {a.target_id}: {a.question} "
-                  f"[default: {a.default}]", file=sys.stderr)
+            print(
+                f"  - {a.kind.value} on {a.target_id}: {a.question} [default: {a.default}]",
+                file=sys.stderr,
+            )
         return 3
 
     print(f"rule-engine-draw: wrote {result['drawio']}")

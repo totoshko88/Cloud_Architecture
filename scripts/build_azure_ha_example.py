@@ -26,7 +26,10 @@ from rule_engine.diagram_layout import image_icon  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ha_multiregion_common import (  # noqa: E402
-    mapping_container_styles, ProviderSkin, run_cli, index_renderer,
+    ProviderSkin,
+    index_renderer,
+    mapping_container_styles,
+    run_cli,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -52,8 +55,9 @@ RENDERERS = {
     "waf": index_renderer("waf", "azure"),
 }
 CONTAINER_STYLES = mapping_container_styles("azure")
-SKIN = ProviderSkin("azure", RENDERERS, CONTAINER_STYLES,
-                    "Subscription contoso-prod", "eastus", "westus2")
+SKIN = ProviderSkin(
+    "azure", RENDERERS, CONTAINER_STYLES, "Subscription contoso-prod", "eastus", "westus2"
+)
 STEM = "02-azure-ha-multiregion"
 OUT_DIR = REPO_ROOT / "examples" / "azure"
 

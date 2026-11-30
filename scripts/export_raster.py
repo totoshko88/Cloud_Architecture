@@ -14,6 +14,7 @@ shim passes ``--repo-root <repo>`` by default so ``scripts/export_raster.py``
 run from the repo keeps resolving ``assets/vendor`` paths against the repo root,
 exactly as before.
 """
+
 from __future__ import annotations
 
 import sys

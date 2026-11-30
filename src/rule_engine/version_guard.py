@@ -146,10 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         except VersionMismatchError as exc:
             print(f"BLOCKING: {exc}", file=sys.stderr)
             return 1
-        print(
-            f"OK: VERSION, pyproject.toml and CHANGELOG.md all agree on "
-            f"{agreed!r}."
-        )
+        print(f"OK: VERSION, pyproject.toml and CHANGELOG.md all agree on {agreed!r}.")
         return 0
     if args and args[0] == "--python-docs":
         if len(args) > 2:
@@ -162,8 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = python_floor_doc_problems(repo_root)
         if problems:
             print(
-                "BLOCKING: docs Python floor disagrees with pyproject "
-                "requires-python:",
+                "BLOCKING: docs Python floor disagrees with pyproject requires-python:",
                 file=sys.stderr,
             )
             for problem in problems:
@@ -182,8 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = aws_asset_date_problems(repo_root)
         if problems:
             print(
-                "BLOCKING: committed AWS asset paths disagree with the pinned "
-                "pack date:",
+                "BLOCKING: committed AWS asset paths disagree with the pinned pack date:",
                 file=sys.stderr,
             )
             for problem in problems:
@@ -202,8 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = security_doc_problems(repo_root)
         if problems:
             print(
-                "BLOCKING: SECURITY.md supported-version matrix disagrees with "
-                "pyproject:",
+                "BLOCKING: SECURITY.md supported-version matrix disagrees with pyproject:",
                 file=sys.stderr,
             )
             for problem in problems:
@@ -253,9 +247,7 @@ CHANGELOG_FILE = "CHANGELOG.md"
 
 # ``version = "1.2.3"`` in the [project] table. Matched line-anchored so a
 # dependency pin like ``jsonschema>=4.18`` can never be mistaken for it.
-_PYPROJECT_VERSION_RE = re.compile(
-    r'^version\s*=\s*["\']([^"\']+)["\']', re.MULTILINE
-)
+_PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 
 # The first ``## [1.2.3]`` heading in the Changelog is the most recent release,
 # because the Changelog is kept in reverse chronological order.
@@ -271,9 +263,7 @@ class VersionMismatchError(ValueError):
 
     def __init__(self, versions: dict[str, str | None]) -> None:
         self.versions = dict(versions)
-        detail = ", ".join(
-            f"{name}={value!r}" for name, value in sorted(versions.items())
-        )
+        detail = ", ".join(f"{name}={value!r}" for name, value in sorted(versions.items()))
         super().__init__(
             "release version sources disagree: "
             f"{detail}. Bring all three into agreement before releasing."
@@ -367,17 +357,18 @@ _DATED_HEADING_RE = re.compile(
 FUTURE_TOLERANCE_DAYS = 1
 
 
-def changelog_date_problems(changelog_text: str, today: "date | None" = None) -> list[str]:
+def changelog_date_problems(changelog_text: str, today: date | None = None) -> list[str]:
     """Return human-readable date problems in the Changelog (empty = clean).
 
     ``today`` defaults to the current local date and is injectable for tests.
     """
-    from datetime import date as _date, timedelta
+    from datetime import date as _date
+    from datetime import timedelta
 
     today = today or _date.today()
     limit = today + timedelta(days=FUTURE_TOLERANCE_DAYS)
     problems: list[str] = []
-    previous: "tuple[str, _date] | None" = None
+    previous: tuple[str, _date] | None = None
     for match in _DATED_HEADING_RE.finditer(changelog_text):
         version, raw = normalize_version(match.group(1)), match.group(2)
         if raw is None:
@@ -438,7 +429,7 @@ _REQUIRES_PYTHON_RE = re.compile(
 _DOC_FLOOR_RES = (
     re.compile(r"Python\s+([0-9]+\.[0-9]+)\+"),
     re.compile(r"python_requires\s*>=\s*([0-9]+\.[0-9]+)"),
-    re.compile(r'requires-python[^\n]*?>=\s*([0-9]+\.[0-9]+)'),
+    re.compile(r"requires-python[^\n]*?>=\s*([0-9]+\.[0-9]+)"),
 )
 
 
@@ -482,7 +473,7 @@ def python_floor_doc_problems(repo_root: str | Path) -> list[str]:
                 if m.group(1) != floor:
                     problems.append(
                         f"{rel}: states Python floor {m.group(1)!r} "
-                        f"(\"{m.group(0)}\") but pyproject requires-python is "
+                        f'("{m.group(0)}") but pyproject requires-python is '
                         f">={floor}"
                     )
     return problems

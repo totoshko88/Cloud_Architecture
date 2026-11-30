@@ -74,9 +74,10 @@ import json
 import os
 import shutil
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 from rule_engine import cli as cli_mod
 from rule_engine import delta as delta_engine
@@ -105,7 +106,7 @@ __all__ = [
 
 #: The five required contract inputs, in the order they are validated
 #: (design "Rule Engine Contract" — Inputs).
-REQUIRED_INPUTS: Tuple[str, ...] = (
+REQUIRED_INPUTS: tuple[str, ...] = (
     "provider",
     "boundary_id",
     "region",
@@ -116,7 +117,7 @@ REQUIRED_INPUTS: Tuple[str, ...] = (
 # Neutral resource-type -> per-provider native label (terminology normalization
 # table; profiles/terminology.yaml). Used for diagram node display labels and the
 # companion/inventory documents.
-_PROVIDER_LABELS: Dict[str, Dict[str, str]] = _provider_labels()
+_PROVIDER_LABELS: dict[str, dict[str, str]] = _provider_labels()
 
 # Highest zero-padded sequence permitted for NN (01–99).
 _MAX_SEQUENCE = 99
@@ -159,19 +160,16 @@ class ContractGenerationError(RuntimeError):
         artifact: str,
         findings: Sequence[Mapping[str, str]],
         *,
-        message: Optional[str] = None,
+        message: str | None = None,
     ) -> None:
         self.artifact = artifact
         self.findings = list(findings)
         if message is not None:
             super().__init__(message)
             return
-        rendered = ", ".join(
-            f"{f.get('rule')}({f.get('severity')})" for f in self.findings
-        )
+        rendered = ", ".join(f"{f.get('rule')}({f.get('severity')})" for f in self.findings)
         super().__init__(
-            f"generation error: artifact {artifact!r} blocked from publication: "
-            f"{rendered}"
+            f"generation error: artifact {artifact!r} blocked from publication: {rendered}"
         )
 
 
@@ -180,7 +178,7 @@ class ContractGenerationError(RuntimeError):
 # --------------------------------------------------------------------------- #
 
 
-def validate_inputs(inputs: Any) -> Dict[str, str]:
+def validate_inputs(inputs: Any) -> dict[str, str]:
     """Validate the contract inputs, returning the normalized input mapping.
 
     Checks, in :data:`REQUIRED_INPUTS` order:
@@ -198,7 +196,7 @@ def validate_inputs(inputs: Any) -> Dict[str, str]:
             f"inputs must be a mapping, got {type(inputs).__name__}",
         )
 
-    normalized: Dict[str, str] = {}
+    normalized: dict[str, str] = {}
     for key in REQUIRED_INPUTS:
         if key not in inputs:
             raise ContractInputError(key, f"required input {key!r} is missing")
@@ -214,8 +212,7 @@ def validate_inputs(inputs: Any) -> Dict[str, str]:
     if provider not in PROVIDERS:
         raise ContractInputError(
             "provider",
-            f"unrecognized provider {provider!r}; expected one of "
-            f"{', '.join(PROVIDERS)}",
+            f"unrecognized provider {provider!r}; expected one of {', '.join(PROVIDERS)}",
         )
 
     return normalized
@@ -226,7 +223,7 @@ def validate_inputs(inputs: Any) -> Dict[str, str]:
 # --------------------------------------------------------------------------- #
 
 
-def _load_snapshot(path: str) -> List[Dict[str, Any]]:
+def _load_snapshot(path: str) -> list[dict[str, Any]]:
     """Load a current snapshot as a list of Normalized Resource dicts.
 
     Accepts, in order of preference:
@@ -242,7 +239,7 @@ def _load_snapshot(path: str) -> List[Dict[str, Any]]:
     """
     p = Path(path)
     if p.is_dir():
-        resources: List[Dict[str, Any]] = []
+        resources: list[dict[str, Any]] = []
         for json_file in sorted(p.glob("*.json")):
             resources.extend(_resources_from_json(_read_json(json_file)))
         return resources
@@ -258,7 +255,7 @@ def _read_json(path: Path) -> Any:
         return None
 
 
-def _resources_from_json(data: Any) -> List[Dict[str, Any]]:
+def _resources_from_json(data: Any) -> list[dict[str, Any]]:
     if isinstance(data, list):
         return [r for r in data if isinstance(r, dict)]
     if isinstance(data, Mapping):
@@ -271,7 +268,7 @@ def _resources_from_json(data: Any) -> List[Dict[str, Any]]:
     return []
 
 
-def _load_previous_snapshot(path: str) -> Optional[List[Dict[str, Any]]]:
+def _load_previous_snapshot(path: str) -> list[dict[str, Any]] | None:
     """Load the previous snapshot for the Delta Engine.
 
     ``previous_doc_path`` may point at a previous versioned document, a JSON
@@ -293,7 +290,7 @@ def _load_previous_snapshot(path: str) -> Optional[List[Dict[str, Any]]]:
     return _extract_embedded_snapshot(p) or None
 
 
-def _extract_embedded_snapshot(path: Path) -> Optional[List[Dict[str, Any]]]:
+def _extract_embedded_snapshot(path: Path) -> list[dict[str, Any]] | None:
     """Pull an embedded ```json snapshot fenced block from a Markdown doc."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -315,7 +312,7 @@ def _extract_embedded_snapshot(path: Path) -> Optional[List[Dict[str, Any]]]:
 
 
 def _stamp_boundary_region(
-    resources: Sequence[Dict[str, Any]], boundary_id: str, region: str
+    resources: Sequence[dict[str, Any]], boundary_id: str, region: str
 ) -> None:
     """Fill in ``boundary`` / ``region`` on any resource missing them, in place.
 
@@ -365,9 +362,7 @@ def _next_sequence(output_dir: Path) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def _resolve_nodes(
-    provider: str, resources: Sequence[Mapping[str, Any]]
-) -> List[Dict[str, Any]]:
+def _resolve_nodes(provider: str, resources: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Resolve one diagram node per current resource via the Icon Resolver.
 
     Each node carries its neutral ``resource_type``, a display ``name``, the
@@ -376,7 +371,7 @@ def _resolve_nodes(
     back to the provider Boundary icon so the diagram never emits an unresolved
     placeholder (which would be an ``icon-resolved`` lint ERROR).
     """
-    nodes: List[Dict[str, Any]] = []
+    nodes: list[dict[str, Any]] = []
     for resource in resources:
         rtype = str(resource.get("resource_type") or "boundary")
         try:
@@ -438,9 +433,7 @@ def _resolve_nodes(
 # --------------------------------------------------------------------------- #
 
 
-def _title_cell(
-    provider: str, workload: str, boundary_id: str, region: str, version: int
-) -> str:
+def _title_cell(provider: str, workload: str, boundary_id: str, region: str, version: int) -> str:
     """Build the mandated title-cell string (diagram-standards — Title Cell).
 
     ``<provider> <workload> — <boundary id> / <region> | <date> | vN``
@@ -449,7 +442,7 @@ def _title_cell(
     return f"{provider} {workload} — {boundary_id} / {region} | {today} | v{version}"
 
 
-def _legend_lines() -> List[str]:
+def _legend_lines() -> list[str]:
     """The mandatory Legend block, one entry per line (diagram-standards).
 
     The **first** line is exactly ``Legend`` so the Linter's structural Legend
@@ -491,7 +484,7 @@ def _render_drawio(title: str, nodes: Sequence[Mapping[str, Any]]) -> str:
     honest output; the resulting ``node-connectivity`` findings are non-blocking
     WARNINGs.
     """
-    cells: List[str] = []
+    cells: list[str] = []
     # Title + legend as text cells.
     cells.append(
         f'        <mxCell id="title" value="{_xml_escape(title)}" '
@@ -515,7 +508,7 @@ def _render_drawio(title: str, nodes: Sequence[Mapping[str, Any]]) -> str:
         f"        </mxCell>"
     )
 
-    node_ids: List[str] = []
+    node_ids: list[str] = []
     for i, node in enumerate(nodes):
         node_id = f"n{i}"
         node_ids.append(node_id)
@@ -523,8 +516,8 @@ def _render_drawio(title: str, nodes: Sequence[Mapping[str, Any]]) -> str:
         # allowed unquoted set [A-Za-z0-9_-], so the label and name are slugged
         # into a single hyphen-joined token. Change markers are conveyed via the
         # Legend and the companion document, not embedded in the node name.
-        value = f'{_node_slug(node["label"])}-{_node_slug(node["name"])}'
-        style = f'{node["style_string"]};fillColor={node["brand_hex"]}'
+        value = f"{_node_slug(node['label'])}-{_node_slug(node['name'])}"
+        style = f"{node['style_string']};fillColor={node['brand_hex']}"
         cells.append(
             f'        <mxCell id="{node_id}" value="{_xml_escape(value)}" '
             f'style="{_xml_escape(style)}" vertex="1" parent="1">\n'
@@ -538,7 +531,7 @@ def _render_drawio(title: str, nodes: Sequence[Mapping[str, Any]]) -> str:
     return (
         '<mxfile host="rule-engine">\n'
         f'  <diagram name="{_xml_escape(title)}">\n'
-        "    <mxGraphModel dx=\"800\" dy=\"600\" grid=\"1\" gridSize=\"10\">\n"
+        '    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10">\n'
         "      <root>\n"
         '        <mxCell id="0"/>\n'
         '        <mxCell id="1" parent="0"/>\n'
@@ -568,7 +561,7 @@ def _frontmatter(
     boundary_id: str,
     tags: Sequence[str],
     related_docs: Sequence[str],
-    extra: Optional[Mapping[str, str]] = None,
+    extra: Mapping[str, str] | None = None,
 ) -> str:
     """Render a kb-frontmatter compliant YAML frontmatter block.
 
@@ -657,9 +650,7 @@ def _render_companion_doc(
         # landscape). Read by cli._load_companion_frontmatter.
         extra={"diagram_class": "flow"},
     )
-    node_lines = "\n".join(
-        f"- {n['label']} — {n['name']}" for n in nodes
-    )
+    node_lines = "\n".join(f"- {n['label']} — {n['name']}" for n in nodes)
     overview = _pad_section(
         f"This companion document describes the architecture diagram "
         f"{diagram_filename} for the {provider} boundary {boundary_id} in region "
@@ -719,14 +710,17 @@ def _render_infrastructure_doc(
         tags=[provider, "existing-infrastructure", boundary_id],
         related_docs=[f"{diagram_filename}.diagram.md"],
     )
-    counts: Dict[str, int] = {c: 0 for c in delta_engine.CLASSIFICATIONS}
+    counts: dict[str, int] = dict.fromkeys(delta_engine.CLASSIFICATIONS, 0)
     for rec in deltas:
         counts[rec.classification] = counts.get(rec.classification, 0) + 1
-    delta_lines = "\n".join(
-        f"- {rec.identity.resource_type} {rec.identity.identity_key}: "
-        f"{rec.classification} {rec.change_marker}".rstrip()
-        for rec in deltas
-    ) or "- (no resources enumerated in this snapshot)"
+    delta_lines = (
+        "\n".join(
+            f"- {rec.identity.resource_type} {rec.identity.identity_key}: "
+            f"{rec.classification} {rec.change_marker}".rstrip()
+            for rec in deltas
+        )
+        or "- (no resources enumerated in this snapshot)"
+    )
 
     # Duplicate identities are reported explicitly (never silently overwritten),
     # and are listed in the Troubleshooting section below (Requirement 5 AC8).
@@ -821,11 +815,11 @@ def _lint_written_file(path: Path) -> None:
 def invoke(
     inputs: Mapping[str, Any],
     *,
-    output_root: Optional[str | Path] = None,
+    output_root: str | Path | None = None,
     topic: str = "architecture",
     workload: str = "workload",
-    workspace_root: Optional[str] = None,
-) -> Dict[str, str]:
+    workspace_root: str | None = None,
+) -> dict[str, str]:
     """Invoke the Rule Engine contract for one provider Boundary.
 
     Parameters
@@ -1011,11 +1005,11 @@ def invoke(
 def invoke_result(
     inputs: Mapping[str, Any],
     *,
-    output_root: Optional[str | Path] = None,
+    output_root: str | Path | None = None,
     topic: str = "architecture",
     workload: str = "workload",
-    workspace_root: Optional[str] = None,
-) -> Dict[str, Any]:
+    workspace_root: str | None = None,
+) -> dict[str, Any]:
     """Non-raising variant of :func:`invoke`.
 
     On valid inputs returns the same output mapping as :func:`invoke`. On invalid

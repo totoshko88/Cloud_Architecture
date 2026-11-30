@@ -44,12 +44,14 @@ candidate generator, so what the lint calls avoidable is what the repair tries.
 Pure and deterministic: candidates are enumerated in a fixed order, ties break
 on that order, and nothing depends on unordered iteration.
 """
+
 from __future__ import annotations
 
 import itertools
+from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import AbstractSet, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
+from typing import AbstractSet
 
 from rule_engine import caption_routing as _cr
 from rule_engine.caption_routing import CaptionPlan, Route
@@ -68,12 +70,10 @@ from rule_engine.geometry import (
     grid_resolve_contact,
     is_node_edge,
     leg_axis,
-    node_caption_box,
-    segment_crosses_box,
     segments_cross,
 )
 
-Point = Tuple[float, float]
+Point = tuple[float, float]
 
 #: Stub length out of / into a face before the first / after the last turn.
 STUB = 2 * GRID
@@ -98,13 +98,13 @@ def _pair_x(a: Sequence[Point], b: Sequence[Point]) -> int:
     return sum(1 for s1 in zip(a, a[1:]) for s2 in zip(b, b[1:]) if segments_cross(s1, s2))
 
 
-def crossing_pairs(geo: DiagramGeometry) -> List[Tuple[str, str, int]]:
+def crossing_pairs(geo: DiagramGeometry) -> list[tuple[str, str, int]]:
     """``(a, b, n)`` for every crossing edge pair (ids sorted), route_cost's count."""
     polys = _cr._polylines(geo)
     ids = sorted(polys)
     out = []
     for i, a in enumerate(ids):
-        for b in ids[i + 1:]:
+        for b in ids[i + 1 :]:
             n = _pair_x(polys[a], polys[b])
             if n:
                 out.append((a, b, n))
@@ -120,7 +120,7 @@ def _has_caption(geo: DiagramGeometry, nid: str) -> bool:
     return bool(caption_lines(geo.node_labels.get(nid, "")))
 
 
-def _exits(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point, Tuple[float, float], str]]:
+def _exits(geo: DiagramGeometry, e: EdgeGeom) -> list[tuple[Point, tuple[float, float], str]]:
     """Free legal exits: the right face (centre and thirds), and the bottom face
     only when the source has no caption below its icon (Variant A, WS2)."""
     out = [(pt, frac, "right") for pt, frac in _cr._exit_options(geo, e)]
@@ -134,7 +134,7 @@ def _exits(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point, Tuple[float, 
     return out
 
 
-def face_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[_cr.Shape]:
+def face_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[_cr.Shape]:
     """Every stub + one-lane shape between the free legal faces of ``e``.
 
     For each exit / entry pair the route leaves the exit face head-on by one
@@ -145,7 +145,7 @@ def face_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[_cr.Shape]:
     s, t = geo.nodes[e.source], geo.nodes[e.target]
     cap_s, cap_t = _cr._caption(geo, e.source), _cr._caption(geo, e.target)
     low = max(s.bottom, t.bottom, cap_s.bottom if cap_s else 0.0, cap_t.bottom if cap_t else 0.0)
-    out: List[_cr.Shape] = []
+    out: list[_cr.Shape] = []
     for P, pf, fx in _exits(geo, e):
         for Q, qf in _cr._entry_options(geo, e):
             fn = "top" if "top" in contact_faces(*qf) else "left"
@@ -177,7 +177,7 @@ def is_return_edge(geo: DiagramGeometry, e: EdgeGeom) -> bool:
     return s is not None and t is not None and t.x + t.w / 2.0 < s.x
 
 
-def bus_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[_cr.Shape]:
+def bus_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[_cr.Shape]:
     """Return-bus shapes for a leftward / response edge (1.10.12 WS5, C2).
 
     The finishing-pass mirror of the layout router's return bus
@@ -203,7 +203,7 @@ def bus_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[_cr.Shape]:
         bottom = max(bottom, b.bottom, cap.bottom if cap else 0.0)
     above = [_cr._floor_grid(top) - k * GRID for k in _BUS_K]
     below = [_cr._ceil_grid(bottom) + k * GRID for k in _BUS_K]
-    out: List[_cr.Shape] = []
+    out: list[_cr.Shape] = []
     exits = [x for x in _exits(geo, e) if x[2] == "right"][:2]
     entries = _cr._entry_options(geo, e)
     for P, pf, _fx in exits:
@@ -236,12 +236,15 @@ def _route_of(e: EdgeGeom) -> Route:
 #: joint search ranks the same member against the same geometry several times
 #: (SEP 02: 204 rankings, 137 distinct). None outside a run; a ranking cut
 #: short by a spent work budget is never stored.
-_RANK_MEMO: List[Optional[Dict[tuple, Tuple[DiagramGeometry, List[_cr.Cand]]]]] = [None]
+_RANK_MEMO: list[dict[tuple, tuple[DiagramGeometry, list[_cr.Cand]]] | None] = [None]
 
 
 def _ranked(
-    geo: DiagramGeometry, e: EdgeGeom, free: Sequence[str] = (), side: bool = True,
-) -> List[_cr.Cand]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    free: Sequence[str] = (),
+    side: bool = True,
+) -> list[_cr.Cand]:
     """Admissible candidate routes for ``e``, fewest crossings first.
     ``free`` edges are re-routed together with ``e``: they reserve no face slot
     and are not obstacles (the joint search counts them itself). ``side`` adds
@@ -271,8 +274,11 @@ def ranking_memo():
 
 
 def _ranked_uncached(
-    geo: DiagramGeometry, e: EdgeGeom, free: Sequence[str], side: bool,
-) -> List[_cr.Cand]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    free: Sequence[str],
+    side: bool,
+) -> list[_cr.Cand]:
     if _cr.admissible_budget_spent():
         return []  # FEAT-004: no candidate could be admitted; skip the shapes
     view = _cr._without(geo, free) if free else geo
@@ -287,15 +293,20 @@ def _ranked_uncached(
         # 1.10.12 WS5: the return bus (a repair move only; ``Xav`` measures
         # single face swaps and stays on the face family).
         shapes += bus_shapes(view, e_view)
-    out: List[_cr.Cand] = []
-    seen: Set[tuple] = set()
+    out: list[_cr.Cand] = []
+    seen: set[tuple] = set()
     for order, (P, pf, Q, qf, pts) in enumerate(shapes):
         if _cr.admissible_budget_spent():
             break  # FEAT-004: the run's work budget is spent
         interior = _cr._normalised(P, pf, Q, qf, pts)
         poly = [tuple(P)] + interior + [tuple(Q)]
-        key = (round(pf[0], 4), round(pf[1], 4), round(qf[0], 4), round(qf[1], 4),
-               tuple((round(x), round(y)) for x, y in interior))
+        key = (
+            round(pf[0], 4),
+            round(pf[1], 4),
+            round(qf[0], 4),
+            round(qf[1], 4),
+            tuple((round(x), round(y)) for x, y in interior),
+        )
         if key in seen:
             continue
         seen.add(key)
@@ -307,8 +318,14 @@ def _ranked_uncached(
         x = sum(_cr._cross_segs(sp, o) for o in others)
         ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:]))
         grow = sum(b.w * b.h for b in grown.values())
-        out.append(((x, grow, len(interior), round(ink), order),
-                    (tuple(pf), tuple(qf), tuple(interior)), poly, grown))
+        out.append(
+            (
+                (x, grow, len(interior), round(ink), order),
+                (tuple(pf), tuple(qf), tuple(interior)),
+                poly,
+                grown,
+            )
+        )
     out.sort(key=lambda r: r[0])
     return out
 
@@ -318,14 +335,13 @@ def _ranked_uncached(
 # --------------------------------------------------------------------------- #
 
 
-def _end_to_end_merges(geo: DiagramGeometry) -> FrozenSet[Tuple[str, str]]:
+def _end_to_end_merges(geo: DiagramGeometry) -> frozenset[tuple[str, str]]:
     """The ``end-to-end-merge`` collinear pairs (two edges sharing NO endpoint
     whose facing ends read as one continuous line). Measured on the lint
     (widened) basis, so it is independent of the trunk-exemption flag — a
     genuine end-to-end merge is never a fan-out/fan-in trunk."""
     return frozenset(
-        (a, b) for a, b, kind in collinear_edge_findings(geo)
-        if kind == "end-to-end-merge"
+        (a, b) for a, b, kind in collinear_edge_findings(geo) if kind == "end-to-end-merge"
     )
 
 
@@ -339,20 +355,26 @@ class _Base:
     def __init__(self, geo: DiagramGeometry, collinear_cap: int):
         self.score = _cr._score(geo)
         errors, warnings = _cr._violations(geo)
-        self.findings: FrozenSet = frozenset(errors) | frozenset(warnings)
+        self.findings: frozenset = frozenset(errors) | frozenset(warnings)
         self.collinear_cap = collinear_cap
         self.merges = _end_to_end_merges(geo)
 
 
-def _accept(trial: DiagramGeometry, base: _Base) -> Optional[_cr._Score]:
+def _accept(trial: DiagramGeometry, base: _Base) -> _cr._Score | None:
     """The trial's score when it has fewer crossings than ``base`` and adds
     nothing the oracle or the route-quality ratchet reports, else None."""
     sc = _cr._score(trial)
     b = base.score
     if sc.crossings >= b.crossings:
         return None
-    if (sc.errors > b.errors or sc.warnings > b.warnings or sc.rails > b.rails
-            or sc.collinear > base.collinear_cap or sc.own > b.own or sc.vis > b.vis):
+    if (
+        sc.errors > b.errors
+        or sc.warnings > b.warnings
+        or sc.rails > b.rails
+        or sc.collinear > base.collinear_cap
+        or sc.own > b.own
+        or sc.vis > b.vis
+    ):
         return None
     # 1.13.0 phase 3 (verify, SEP 03 e13/e4): the ``collinear`` COUNT cap let a
     # move trade one plan pair for a DIFFERENT one while the total stayed flat.
@@ -372,19 +394,22 @@ def _accept(trial: DiagramGeometry, base: _Base) -> Optional[_cr._Score]:
 
 
 def _apply(
-    geo: DiagramGeometry, combo: Sequence[Tuple[str, Route]], grown: Dict[str, Box],
-) -> Optional[Tuple[DiagramGeometry, float]]:
+    geo: DiagramGeometry,
+    combo: Sequence[tuple[str, Route]],
+    grown: dict[str, Box],
+) -> tuple[DiagramGeometry, float] | None:
     trial = geo
     for rid, route in combo:
         trial = _cr._with_route(trial, rid, route)
     return _cr._with_growth(trial, grown)
 
 
-Move = Tuple[Dict[str, Route], Dict[str, Box], float, _cr._Score]
+Move = tuple[dict[str, Route], dict[str, Box], float, _cr._Score]
 
 
-def _try(geo: DiagramGeometry, combo: Sequence[Tuple[str, Route]], grown: Dict[str, Box],
-         base: _Base) -> Optional[Move]:
+def _try(
+    geo: DiagramGeometry, combo: Sequence[tuple[str, Route]], grown: dict[str, Box], base: _Base
+) -> Move | None:
     applied = _apply(geo, combo, grown)
     if applied is None:
         return None
@@ -395,7 +420,7 @@ def _try(geo: DiagramGeometry, combo: Sequence[Tuple[str, Route]], grown: Dict[s
     return dict(combo), grown, dx, sc
 
 
-def _better(a: Optional[Move], b: Optional[Move]) -> Optional[Move]:
+def _better(a: Move | None, b: Move | None) -> Move | None:
     if b is None:
         return a
     if a is None:
@@ -414,22 +439,23 @@ def _edge(geo: DiagramGeometry, eid: str) -> EdgeGeom:
     return next(o for o in geo.edges if o.id == eid)
 
 
-def _edge_x(polys: Dict[str, List[Point]], eid: str, poly: Sequence[Point],
-            skip: Sequence[str] = ()) -> int:
+def _edge_x(
+    polys: dict[str, list[Point]], eid: str, poly: Sequence[Point], skip: Sequence[str] = ()
+) -> int:
     return sum(_pair_x(poly, polys[o]) for o in sorted(polys) if o != eid and o not in skip)
 
 
-def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Optional[Move]:
+def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Move | None:
     e = _edge(geo, eid)
     polys = _cr._polylines(geo)
     cur = _edge_x(polys, eid, polys.get(eid, []))
-    best: Optional[Move] = None
+    best: Move | None = None
     for cand in [c for c in _ranked(geo, e) if c[0][0] < cur][:_ORACLE_BUDGET]:
         best = _better(best, _try(geo, [(eid, cand[1])], cand[3], base))
     return best
 
 
-def _swapped_leg(poly: Sequence[Point], last: bool, axis: str, value: float) -> Optional[List[Point]]:
+def _swapped_leg(poly: Sequence[Point], last: bool, axis: str, value: float) -> list[Point] | None:
     """``poly``'s interior points with its last (or first) INTERIOR leg along
     ``axis`` moved to ``value`` (a V leg's x, an H leg's y); None when there is
     no such leg. The two contact points never move."""
@@ -449,7 +475,7 @@ def _swapped_leg(poly: Sequence[Point], last: bool, axis: str, value: float) -> 
     return None
 
 
-def _leg_coord(poly: Sequence[Point], last: bool, axis: str) -> Optional[float]:
+def _leg_coord(poly: Sequence[Point], last: bool, axis: str) -> float | None:
     n = len(poly)
     idx = range(n - 3, 0, -1) if last else range(1, n - 2)
     for i in idx:
@@ -458,7 +484,7 @@ def _leg_coord(poly: Sequence[Point], last: bool, axis: str) -> Optional[float]:
     return None
 
 
-def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Optional[Move]:
+def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | None:
     """Corridor swap: two edges converging on one target face (or diverging
     from one source face) trade their approach (departure) corridor, so the
     corridor nesting follows the source (target) order."""
@@ -467,7 +493,7 @@ def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Optional[M
     pa, pb = polys.get(a), polys.get(b)
     if not pa or not pb:
         return None
-    best: Optional[Move] = None
+    best: Move | None = None
     pairs = []
     if ea.target == eb.target:
         fa, fb = contact_faces(*ea.entry), contact_faces(*eb.entry)
@@ -486,15 +512,17 @@ def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Optional[M
         na, nb = _swapped_leg(pa, last, axis, cb), _swapped_leg(pb, last, axis, ca)
         if na is None or nb is None:
             continue
-        combo = [(a, (tuple(ea.exit), tuple(ea.entry), tuple(_clean(pa[0], na, pa[-1])))),
-                 (b, (tuple(eb.exit), tuple(eb.entry), tuple(_clean(pb[0], nb, pb[-1]))))]
+        combo = [
+            (a, (tuple(ea.exit), tuple(ea.entry), tuple(_clean(pa[0], na, pa[-1])))),
+            (b, (tuple(eb.exit), tuple(eb.entry), tuple(_clean(pb[0], nb, pb[-1])))),
+        ]
         if not all(_admissible_route(geo, rid, r, [a, b]) for rid, r in combo):
             continue
         best = _better(best, _try(geo, combo, {}, base))
     return best
 
 
-def _clean(P: Point, pts: Sequence[Point], Q: Point) -> List[Point]:
+def _clean(P: Point, pts: Sequence[Point], Q: Point) -> list[Point]:
     return collapse_collinear([tuple(P)] + [tuple(p) for p in pts] + [tuple(Q)])[1:-1]
 
 
@@ -516,7 +544,7 @@ _TRIPLE_POOL = 24
 _MAX_THIRDS = 4
 
 
-def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Optional[Move]:
+def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move | None:
     """Re-route ``eids`` (two or three edges) together: each takes a candidate
     (or keeps its route), face slots stay distinct, no two share a corridor,
     and the group crosses less than before. Three edges cover a face whose
@@ -526,15 +554,19 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Optio
     ids = set(eids)
     rest = [_cr._segs(polys[x]) for x in sorted(polys) if x not in ids]
     cur = sum(_cr._cross_segs(_cr._segs(polys.get(m.id, [])), r) for m in members for r in rest)
-    cur += sum(_pair_x(polys.get(x, []), polys.get(y, []))
-               for x, y in itertools.combinations(eids, 2))
+    cur += sum(
+        _pair_x(polys.get(x, []), polys.get(y, [])) for x, y in itertools.combinations(eids, 2)
+    )
     pool = _JOINT_POOL if len(eids) == 2 else _TRIPLE_POOL
-    lists: List[List[_cr.Cand]] = []
+    lists: list[list[_cr.Cand]] = []
     for m in members:
         cands = _ranked(geo, m, free=sorted(ids - {m.id}))
         keep = _cr._keep(geo, m, rest)
-        lists.append(([keep] if keep is not None else []) + cands[:pool]
-                     + _diverse(cands[pool:], cands[:pool]))
+        lists.append(
+            ([keep] if keep is not None else [])
+            + cands[:pool]
+            + _diverse(cands[pool:], cands[:pool])
+        )
     if not all(lists):
         return None
     segs = [[_cr._segs(c[2]) for c in lst] for lst in lists]
@@ -546,12 +578,15 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Optio
     # is unchanged (``_cr._distinct`` on the same slots), so the result is too.
     xs = [[c[0][0] for c in lst] for lst in lists]
     keeps = [[c[0][-1] == -1 for c in lst] for lst in lists]
-    slots = [[(_cr._face_slot(c[1][0], True), _cr._face_slot(c[1][1], False)) for c in lst]
-             for lst in lists]
+    slots = [
+        [(_cr._face_slot(c[1][0], True), _cr._face_slot(c[1][1], False)) for c in lst]
+        for lst in lists
+    ]
     ends = [((m.source, True), (m.target, False)) for m in members]
-    shared = {(p, q): [(ia, ib) for ia, a in enumerate(ends[p])
-                       for ib, b in enumerate(ends[q]) if a == b]
-              for p, q in pairs}
+    shared = {
+        (p, q): [(ia, ib) for ia, a in enumerate(ends[p]) for ib, b in enumerate(ends[q]) if a == b]
+        for p, q in pairs
+    }
     combos = []
     # Every combination in ``itertools.product`` order, pruned level by level:
     # each term of a combination's crossing total (a member's own crossings,
@@ -561,13 +596,15 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Optio
     # are chosen; the kept combinations and their totals are exactly those of
     # the flat product test.
     last = n - 1
-    idx: List[int] = []
+    idx: list[int] = []
 
-    def pair_ok(level: int, i: int, x: int) -> Optional[int]:
+    def pair_ok(level: int, i: int, x: int) -> int | None:
         for p in range(level):
             j = idx[p]
-            if any(_cr._slots_clash(slots[p][j][ia], slots[level][i][ib])
-                   for ia, ib in shared[(p, level)]):
+            if any(
+                _cr._slots_clash(slots[p][j][ia], slots[level][i][ib])
+                for ia, ib in shared[(p, level)]
+            ):
                 return None
             x += _cr._cross_segs(segs[p][j], segs[level][i])
             if x >= cur or _cr._runs_collide(segs[p][j], segs[level][i]):
@@ -595,7 +632,7 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Optio
 
     extend(0, 0)
     combos.sort(key=lambda c: c[0])
-    best: Optional[Move] = None
+    best: Move | None = None
     for _, idx in combos[:_ORACLE_BUDGET]:
         picks = [lists[k][i] for k, i in enumerate(idx)]
         grown = _cr._merge_growth(*(p[3] for p in picks))
@@ -617,15 +654,25 @@ def _shape_key(c: _cr.Cand) -> tuple:
     shorter one of each shape fills the ink-ranked pool."""
     pf, qf, interior = c[1]
     poly = c[2]
-    lanes = tuple(sorted({round(p[1]) for p, q in zip(poly, poly[1:])
-                          if abs(p[1] - q[1]) < AXIS_EPS and abs(p[0] - q[0]) >= GRID}))
-    cols = [round(p[0]) for p, q in zip(poly, poly[1:])
-            if abs(p[0] - q[0]) < AXIS_EPS and abs(p[1] - q[1]) >= GRID]
+    lanes = tuple(
+        sorted(
+            {
+                round(p[1])
+                for p, q in zip(poly, poly[1:])
+                if abs(p[1] - q[1]) < AXIS_EPS and abs(p[0] - q[0]) >= GRID
+            }
+        )
+    )
+    cols = [
+        round(p[0])
+        for p, q in zip(poly, poly[1:])
+        if abs(p[0] - q[0]) < AXIS_EPS and abs(p[1] - q[1]) >= GRID
+    ]
     face = "top" if "top" in contact_faces(*qf) else "left"
     return face, lanes, cols[-1] if cols else None
 
 
-def _diverse(tail: Sequence[_cr.Cand], head: Sequence[_cr.Cand]) -> List[_cr.Cand]:
+def _diverse(tail: Sequence[_cr.Cand], head: Sequence[_cr.Cand]) -> list[_cr.Cand]:
     """The best candidate of each route shape in ``tail`` that ``head`` lacks.
 
     The joint search keeps the ``_JOINT_POOL`` lowest-ink candidates per
@@ -634,7 +681,7 @@ def _diverse(tail: Sequence[_cr.Cand], head: Sequence[_cr.Cand]) -> List[_cr.Can
     past the pool. Adding one candidate per missing shape keeps the search
     small and lets it find the nesting."""
     seen = {_shape_key(c) for c in head}
-    out: List[_cr.Cand] = []
+    out: list[_cr.Cand] = []
     for c in tail:
         k = _shape_key(c)
         if k in seen:
@@ -646,22 +693,27 @@ def _diverse(tail: Sequence[_cr.Cand], head: Sequence[_cr.Cand]) -> List[_cr.Can
     return out
 
 
-def _thirds(geo: DiagramGeometry, a: str, b: str) -> List[str]:
+def _thirds(geo: DiagramGeometry, a: str, b: str) -> list[str]:
     """Edges sharing an endpoint node with ``a`` or ``b`` (declared order)."""
     ends = {x for e in (_edge(geo, a), _edge(geo, b)) for x in (e.source, e.target)}
-    out = [o.id for o in geo.edges
-           if o.id not in (a, b) and None not in o.exit and None not in o.entry
-           and ({o.source, o.target} & ends)]
+    out = [
+        o.id
+        for o in geo.edges
+        if o.id not in (a, b)
+        and None not in o.exit
+        and None not in o.entry
+        and ({o.source, o.target} & ends)
+    ]
     return out[:_MAX_THIRDS]
 
 
-def _best_joint(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Optional[Move]:
+def _best_joint(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | None:
     """Joint re-route of a crossing pair, then of the pair with one edge that
     shares an endpoint with it."""
     found = _best_group(geo, (a, b), base)
     if found is not None:
         return found
-    best: Optional[Move] = None
+    best: Move | None = None
     for c in _thirds(geo, a, b):
         best = _better(best, _best_group(geo, (a, b, c), base))
     return best
@@ -673,8 +725,9 @@ def _best_joint(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Optional[M
 
 
 def plan_crossing_repair_geo(
-    geo: DiagramGeometry, frozen: AbstractSet[str] = frozenset(),
-) -> Tuple[CaptionPlan, DiagramGeometry]:
+    geo: DiagramGeometry,
+    frozen: AbstractSet[str] = frozenset(),
+) -> tuple[CaptionPlan, DiagramGeometry]:
     """Plan re-routes so every crossing a legal face / corridor change can
     remove without adding a finding is removed. Returns the plan and the
     geometry it produces; ``geo`` is not modified.
@@ -686,27 +739,32 @@ def plan_crossing_repair_geo(
 
 
 def _plan_crossing_repair_geo(
-    geo: DiagramGeometry, frozen: FrozenSet[str],
-) -> Tuple[CaptionPlan, DiagramGeometry]:
-    def ok(m: Optional[Move]) -> Optional[Move]:
+    geo: DiagramGeometry,
+    frozen: frozenset[str],
+) -> tuple[CaptionPlan, DiagramGeometry]:
+    def ok(m: Move | None) -> Move | None:
         if m is None or not frozen or not (set(m[0]) & frozen):
             return m
         return None
-    work = replace(geo, edges=list(geo.edges), containers=dict(geo.containers),
-                   text_boxes=dict(geo.text_boxes))
-    routes: Dict[str, Route] = {}
-    grown_all: Dict[str, Box] = {}
+
+    work = replace(
+        geo, edges=list(geo.edges), containers=dict(geo.containers), text_boxes=dict(geo.text_boxes)
+    )
+    routes: dict[str, Route] = {}
+    grown_all: dict[str, Box] = {}
     text_dx = 0.0
     _cr._RANK_CACHE.clear()
     cap = len(collinear_edge_pairs(geo))
     order = {e.id: i for i, e in enumerate(geo.edges)}
-    tried: Set[Tuple[str, str, int]] = set()
+    tried: set[tuple[str, str, int]] = set()
     for _ in range(_MAX_PASSES):
         pairs = crossing_pairs(work)
         if not pairs:
             break
         progressed = False
-        for a, b, _n in sorted(pairs, key=lambda p: (min(order.get(p[0], 0), order.get(p[1], 0)), p)):
+        for a, b, _n in sorted(
+            pairs, key=lambda p: (min(order.get(p[0], 0), order.get(p[1], 0)), p)
+        ):
             if not any((a, b) == (x, y) for x, y, _ in crossing_pairs(work)):
                 continue  # removed by an earlier move
             ea, eb = _edge(work, a), _edge(work, b)
@@ -725,11 +783,14 @@ def _plan_crossing_repair_geo(
             tried.add(key)
             base = _Base(work, cap)
             found = None
-            for move in (lambda: ok(_swap_moves(work, a, b, base)),
-                         lambda: _better(
-                             None if a in frozen else ok(_best_single(work, a, base)),
-                             None if b in frozen else ok(_best_single(work, b, base))),
-                         lambda: ok(_best_joint(work, a, b, base))):
+            for move in (
+                lambda: ok(_swap_moves(work, a, b, base)),
+                lambda: _better(
+                    None if a in frozen else ok(_best_single(work, a, base)),
+                    None if b in frozen else ok(_best_single(work, b, base)),
+                ),
+                lambda: ok(_best_joint(work, a, b, base)),
+            ):
                 found = move()
                 if found is not None:
                     break
@@ -762,7 +823,7 @@ def plan_crossing_repair(geo: DiagramGeometry) -> CaptionPlan:
 # --------------------------------------------------------------------------- #
 
 
-def avoidable_crossings(geo: DiagramGeometry) -> Tuple[int, List[str]]:
+def avoidable_crossings(geo: DiagramGeometry) -> tuple[int, list[str]]:
     """How many crossings a greedy sequence of single-edge legal face swaps
     removes, and the swaps (``"<edge> <exit>-><entry> -<gain>"``).
 
@@ -777,8 +838,8 @@ def avoidable_crossings(geo: DiagramGeometry) -> Tuple[int, List[str]]:
     ids = sorted(polys)
     by_id = {e.id: e for e in geo.edges}
 
-    def total(ps: Dict[str, List[Point]]) -> int:
-        return sum(_pair_x(ps[x], ps[y]) for i, x in enumerate(ids) for y in ids[i + 1:])
+    def total(ps: dict[str, list[Point]]) -> int:
+        return sum(_pair_x(ps[x], ps[y]) for i, x in enumerate(ids) for y in ids[i + 1 :])
 
     t0 = total(polys)
     if not t0:
@@ -786,8 +847,8 @@ def avoidable_crossings(geo: DiagramGeometry) -> Tuple[int, List[str]]:
     work = geo
     base_errors, base_warnings = _cr._violations(geo)
     base_findings = frozenset(base_errors) | frozenset(base_warnings)
-    swapped: Set[str] = set()
-    applied: List[str] = []
+    swapped: set[str] = set()
+    applied: list[str] = []
     while True:
         best = None
         for eid in ids:
@@ -832,7 +893,7 @@ def avoidable_crossings(geo: DiagramGeometry) -> Tuple[int, List[str]]:
     return t0 - total(polys), applied
 
 
-def _face_name(faces: Set[str]) -> str:
+def _face_name(faces: set[str]) -> str:
     for f in ("right", "bottom", "left", "top"):
         if f in faces:
             return f

@@ -53,14 +53,20 @@ def genai_spec(*, api_global: bool) -> DiagramSpec:
             for n in _NODES
         )
     return DiagramSpec(
-        diagram_id="genai-pipeline", diagram_name="genai-pipeline",
-        axis="north-south", nodes=nodes, edges=_EDGES, containers=_CONTAINERS,
-        flow_lines=(), title="genai-pipeline",
+        diagram_id="genai-pipeline",
+        diagram_name="genai-pipeline",
+        axis="north-south",
+        nodes=nodes,
+        edges=_EDGES,
+        containers=_CONTAINERS,
+        flow_lines=(),
+        title="genai-pipeline",
     )
 
 
 def _apply(node: NodeSpec, changes: dict) -> NodeSpec:
     import dataclasses as _dc
+
     return _dc.replace(node, **changes)
 
 
@@ -76,7 +82,9 @@ _NODES = (
     # api→queue feed stays at the top of the column, clear of the hub's fan-out.
     NodeSpec(id="queue", role="queue", lane="async", region="a", slot=3, container="region-a"),
     NodeSpec(id="ingest", role="fn", lane="workers", region="a", slot=1, container="region-a"),
-    NodeSpec(id="hub", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"),
+    NodeSpec(
+        id="hub", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"
+    ),
     NodeSpec(id="sec", role="sec", lane="platform", region="a", slot=4, container="region-a"),
     NodeSpec(id="obj", role="obj", lane="data", region="a", slot=2, container="region-a"),
 )

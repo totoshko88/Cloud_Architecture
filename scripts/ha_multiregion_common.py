@@ -34,8 +34,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
 
 # Make the package importable when run as a plain script (mirrors the other
 # build_*_example.py scripts).
@@ -43,26 +43,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import json  # noqa: E402
 
+from rule_engine.constants import load_terminology  # noqa: E402
 from rule_engine.diagram_layout import (  # noqa: E402
+    CONTAINER_PAD,
+    STANDARD_LEGEND_LINES,
     Boundary,
     Edge,
     Node,
+    OciStencilIcon,
     build_diagram,
     builtin_icon,
     caption_safe_plan,
     image_icon,
-    OciStencilIcon,
-    CONTAINER_PAD,
-    STANDARD_LEGEND_LINES,
 )
-from rule_engine.constants import load_terminology  # noqa: E402
-from rule_engine.icon_resolver import resolve_container  # noqa: E402
-from rule_engine.layout_engine import PlacedDiagram, layout  # noqa: E402
 from rule_engine.ha_multiregion_spec import (  # noqa: E402
     LANDSCAPE_LEGEND_EXTRA,
     LANDSCAPE_SPEC,
     SUMMARY_SPEC,
 )
+from rule_engine.icon_resolver import resolve_container  # noqa: E402
+from rule_engine.layout_engine import PlacedDiagram, layout  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ICON_INDEX = REPO_ROOT / "mappings" / "icon-index.json"
@@ -87,7 +87,11 @@ def index_renderer(role: str, provider: str, brand_hex: str = "#000000"):
     ref = entry["ref"]
     if provider == "oci":
         slug = ref.split("#", 1)[1] if "#" in ref else ref
-        stencils = json.loads((REPO_ROOT / "assets" / "vendor" / "oci-stencils" / "stencils.json").read_text(encoding="utf-8"))
+        stencils = json.loads(
+            (REPO_ROOT / "assets" / "vendor" / "oci-stencils" / "stencils.json").read_text(
+                encoding="utf-8"
+            )
+        )
         return OciStencilIcon(stencils, slug, brand_hex)
     return image_icon(ref)
 
@@ -96,27 +100,55 @@ def index_renderer(role: str, provider: str, brand_hex: str = "#000000"):
 # Node display labels (provider-neutral role names; concrete service names live
 # in the companion prose). Keyed by the node id declared in the two DiagramSpecs.
 # --------------------------------------------------------------------------- #
-LABELS: Dict[str, str] = {
-    "dns": "global-dns-failover", "cdn": "edge-cdn", "wafedge": "edge-waf-policy",
+LABELS: dict[str, str] = {
+    "dns": "global-dns-failover",
+    "cdn": "edge-cdn",
+    "wafedge": "edge-waf-policy",
     "audit": "audit-log-bucket",
-    "lb_a": "lb-primary", "app_a": "app-primary", "db_a": "db-primary", "obj_a": "objstore-primary",
-    "lb_b": "lb-passive", "app_b": "app-passive", "db_b": "db-passive", "obj_b": "objstore-passive",
-    "queue_a": "queue-primary", "fn_a": "worker-primary", "sec_a": "secrets-primary",
-    "app_a1": "app-az1", "cache_a1": "cache-az1", "db_a1": "db-writer-az1", "obj_a1": "objstore-az1",
-    "api_a1": "api-az1", "app_a2": "app-az2", "cache_a2": "cache-az2", "db_a2": "db-standby-az2",
-    "obj_a2": "objstore-az2", "api_a2": "api-az2", "mon_a": "observability-primary",
+    "lb_a": "lb-primary",
+    "app_a": "app-primary",
+    "db_a": "db-primary",
+    "obj_a": "objstore-primary",
+    "lb_b": "lb-passive",
+    "app_b": "app-passive",
+    "db_b": "db-passive",
+    "obj_b": "objstore-passive",
+    "queue_a": "queue-primary",
+    "fn_a": "worker-primary",
+    "sec_a": "secrets-primary",
+    "app_a1": "app-az1",
+    "cache_a1": "cache-az1",
+    "db_a1": "db-writer-az1",
+    "obj_a1": "objstore-az1",
+    "api_a1": "api-az1",
+    "app_a2": "app-az2",
+    "cache_a2": "cache-az2",
+    "db_a2": "db-standby-az2",
+    "obj_a2": "objstore-az2",
+    "api_a2": "api-az2",
+    "mon_a": "observability-primary",
     # 1.13.0: a passive-region peer marked ``standby`` already reads
     # ``<name>-standby`` (the overlay label channel), so its base name drops the
     # redundant ``-passive`` (``secrets-passive-standby`` ran past the region
     # box: container-padding ``caption-outside-container``).
-    "queue_b": "queue", "fn_b": "worker", "sec_b": "secrets",
-    "app_b1": "app-az1", "cache_b1": "cache-az1", "db_b1": "db-writer-az1", "obj_b1": "objstore-az1",
-    "api_b1": "api-az1", "app_b2": "app-az2", "cache_b2": "cache-az2", "db_b2": "db-az2",
-    "obj_b2": "objstore-az2", "api_b2": "api-az2", "mon_b": "observability",
+    "queue_b": "queue",
+    "fn_b": "worker",
+    "sec_b": "secrets",
+    "app_b1": "app-az1",
+    "cache_b1": "cache-az1",
+    "db_b1": "db-writer-az1",
+    "obj_b1": "objstore-az1",
+    "api_b1": "api-az1",
+    "app_b2": "app-az2",
+    "cache_b2": "cache-az2",
+    "db_b2": "db-az2",
+    "obj_b2": "objstore-az2",
+    "api_b2": "api-az2",
+    "mon_b": "observability",
 }
 
 
-def mapping_container_styles(provider: str) -> Dict[str, str]:
+def mapping_container_styles(provider: str) -> dict[str, str]:
     """Container styles for every HA container kind, read from the mapping.
 
     ``account`` → ``boundary``, ``region`` → ``region``, ``vpc`` →
@@ -132,7 +164,7 @@ def mapping_container_styles(provider: str) -> Dict[str, str]:
     return {k: resolve_container(v, provider)["style_string"] for k, v in kinds.items()}
 
 
-def native_terms(provider: str) -> "tuple[str, str]":
+def native_terms(provider: str) -> tuple[str, str]:
     """Return the provider's native ``(network, zone)`` caption slugs.
 
     Read from ``profiles/terminology.yaml`` (the terminology single source of
@@ -146,7 +178,7 @@ def native_terms(provider: str) -> "tuple[str, str]":
     return net.lower(), zone.lower()
 
 
-def _skinned_flow(lines: Sequence[str], provider: str) -> List[str]:
+def _skinned_flow(lines: Sequence[str], provider: str) -> list[str]:
     """Flow text in the provider's zone term (``AD-1`` on OCI, ``Zone-1`` on GCP)."""
     zone = (load_terminology().get("zone_label") or {}).get(provider, "AZ")
     if zone == "AZ":
@@ -163,8 +195,8 @@ class ProviderSkin:
     def __init__(
         self,
         provider: str,
-        renderers: Dict[str, IconRenderer],
-        container_styles: Dict[str, str],
+        renderers: dict[str, IconRenderer],
+        container_styles: dict[str, str],
         account_label: str,
         region_primary: str,
         region_passive: str,
@@ -192,7 +224,7 @@ class ProviderSkin:
 _PAGE_MARGIN = 2 * CONTAINER_PAD  # 60, a whole grid multiple
 
 
-def _nodes_from(placed: PlacedDiagram, skin: ProviderSkin) -> List[Node]:
+def _nodes_from(placed: PlacedDiagram, skin: ProviderSkin) -> list[Node]:
     """Build the skinned ``Node`` list from the placed node boxes.
 
     Each node's role (which chooses the provider icon renderer) comes from its
@@ -233,16 +265,16 @@ def _skinned_label(spec_node, zone: str = "az") -> str:
 def _boundaries_from(
     placed: PlacedDiagram,
     skin: ProviderSkin,
-    labels: Dict[str, str],
-    style_kind: Optional[Dict[str, str]] = None,
-) -> List[Boundary]:
+    labels: dict[str, str],
+    style_kind: dict[str, str] | None = None,
+) -> list[Boundary]:
     """Build the skinned ``Boundary`` list from the placed container boxes.
 
     The container box (x/y/w/h) comes from the engine; the concrete label
     (``labels`` keyed by container id) and the container style (keyed by the
     ``ContainerSpec.kind`` — account/vpc/az) come from the provider skin."""
     kind_of = {c.id: c.kind for c in placed.spec.containers}
-    out: List[Boundary] = []
+    out: list[Boundary] = []
     for c in placed.spec.containers:
         box = placed.containers.get(c.id)
         if box is None:
@@ -255,9 +287,7 @@ def _boundaries_from(
                 y=int(box.y),
                 w=int(box.w),
                 h=int(box.h),
-                style=skin.container_styles[
-                    (style_kind or {}).get(kind_of[c.id], kind_of[c.id])
-                ],
+                style=skin.container_styles[(style_kind or {}).get(kind_of[c.id], kind_of[c.id])],
                 # The PRESENTED kind: the summary draws its vpc boxes as regions.
                 kind=(style_kind or {}).get(kind_of[c.id], kind_of[c.id]),
             )
@@ -265,7 +295,7 @@ def _boundaries_from(
     return out
 
 
-def _edges_from(placed: PlacedDiagram) -> List[Edge]:
+def _edges_from(placed: PlacedDiagram) -> list[Edge]:
     """Build the ``Edge`` list from the placed edges (geometry-only; no skin)."""
     return [
         Edge(
@@ -282,7 +312,7 @@ def _edges_from(placed: PlacedDiagram) -> List[Edge]:
     ]
 
 
-def _page_size(placed: PlacedDiagram) -> "tuple[int, int]":
+def _page_size(placed: PlacedDiagram) -> tuple[int, int]:
     """Derive ``(page_w, page_h)`` from the placed geometry extent + margin.
 
     Width fits the rightmost of (every container/node right edge, the
@@ -312,22 +342,26 @@ _REPRESENTATIVE_CAPTIONS = {
     "boundary-region-b": "region-passive (us-phoenix-1)",
     "boundary-vpc-a": "vnet-primary",
     "boundary-vpc-b": "vnet-passive",
-    "boundary-az-a1": "zone-a1", "boundary-az-a2": "zone-a2",
-    "boundary-az-b1": "zone-b1", "boundary-az-b2": "zone-b2",
+    "boundary-az-a1": "zone-a1",
+    "boundary-az-a2": "zone-a2",
+    "boundary-az-b1": "zone-b1",
+    "boundary-az-b2": "zone-b2",
 }
 
 
-def _presented(spec, style_kind: Optional[Dict[str, str]] = None):
+def _presented(spec, style_kind: dict[str, str] | None = None):
     """``spec`` carrying the representative presentation (see above)."""
     import dataclasses
 
     styles = mapping_container_styles("aws")
     return dataclasses.replace(
         spec,
-        container_captions=tuple(sorted(
-            (c.id, _REPRESENTATIVE_CAPTIONS.get(c.id, c.id)) for c in spec.containers)),
-        container_styles=tuple(sorted(
-            (c.id, styles[(style_kind or {}).get(c.kind, c.kind)]) for c in spec.containers)),
+        container_captions=tuple(
+            sorted((c.id, _REPRESENTATIVE_CAPTIONS.get(c.id, c.id)) for c in spec.containers)
+        ),
+        container_styles=tuple(
+            sorted((c.id, styles[(style_kind or {}).get(c.kind, c.kind)]) for c in spec.containers)
+        ),
     )
 
 
@@ -335,7 +369,7 @@ def _presented(spec, style_kind: Optional[Dict[str, str]] = None):
 _HA_PROVIDERS = ("aws", "azure", "gcp", "oci")
 
 
-def _caption_plan(placed: PlacedDiagram, style_kind: Optional[Dict[str, str]] = None, **legend):
+def _caption_plan(placed: PlacedDiagram, style_kind: dict[str, str] | None = None, **legend):
     """1.10.12 WS2: the Variant A caption plan, computed ONCE for all four skins.
 
     ``build_diagram`` re-routes an edge that strikes its own node caption, and
@@ -352,7 +386,8 @@ def _caption_plan(placed: PlacedDiagram, style_kind: Optional[Dict[str, str]] = 
         tuple(sorted((k, b.x, b.y, b.w, b.h) for k, b in placed.nodes.items())),
         tuple(sorted((k, b.x, b.y, b.w, b.h) for k, b in placed.containers.items())),
         tuple((pe.spec.id, pe.exit, pe.entry, tuple(pe.points)) for pe in placed.edges),
-        tuple(sorted((style_kind or {}).items())), repr(sorted(legend.items())),
+        tuple(sorted((style_kind or {}).items())),
+        repr(sorted(legend.items())),
     )
     if key in _PLAN_CACHE:
         return _PLAN_CACHE[key]
@@ -361,8 +396,14 @@ def _caption_plan(placed: PlacedDiagram, style_kind: Optional[Dict[str, str]] = 
     _net, zone = native_terms(widest)
     stub = builtin_icon(_STUB_ICON_STYLE)
     nodes = [
-        Node(id=n.id, label=_skinned_label(n, zone), x=int(placed.nodes[n.id].x),
-             y=int(placed.nodes[n.id].y), render=stub, overlay=getattr(n, "overlay", None))
+        Node(
+            id=n.id,
+            label=_skinned_label(n, zone),
+            x=int(placed.nodes[n.id].x),
+            y=int(placed.nodes[n.id].y),
+            render=stub,
+            overlay=getattr(n, "overlay", None),
+        )
         for n in placed.spec.nodes
     ]
     styles = mapping_container_styles("aws")
@@ -372,15 +413,26 @@ def _caption_plan(placed: PlacedDiagram, style_kind: Optional[Dict[str, str]] = 
         if box is None:
             continue
         kind = (style_kind or {}).get(c.kind, c.kind)
-        boundaries.append(Boundary(
-            id=c.id, label=_REPRESENTATIVE_CAPTIONS.get(c.id, c.id),
-            x=int(box.x), y=int(box.y), w=int(box.w), h=int(box.h),
-            style=styles[kind], kind=kind,
-        ))
+        boundaries.append(
+            Boundary(
+                id=c.id,
+                label=_REPRESENTATIVE_CAPTIONS.get(c.id, c.id),
+                x=int(box.x),
+                y=int(box.y),
+                w=int(box.w),
+                h=int(box.h),
+                style=styles[kind],
+                kind=kind,
+            )
+        )
     plan = caption_safe_plan(
-        boundaries=boundaries, nodes=nodes, edges=_edges_from(placed),
+        boundaries=boundaries,
+        nodes=nodes,
+        edges=_edges_from(placed),
         flow_lines=_skinned_flow(placed.spec.flow_lines, widest),
-        legend_x=placed.legend_x, legend_w=placed.legend_w, **legend,
+        legend_x=placed.legend_x,
+        legend_w=placed.legend_w,
+        **legend,
     )
     _PLAN_CACHE[key] = plan
     return plan
@@ -388,7 +440,7 @@ def _caption_plan(placed: PlacedDiagram, style_kind: Optional[Dict[str, str]] = 
 
 #: The representative plan depends only on the placed geometry, which is the
 #: same for every skin; computed once per diagram per process.
-_PLAN_CACHE: Dict[tuple, object] = {}
+_PLAN_CACHE: dict[tuple, object] = {}
 
 
 def build_summary(skin: ProviderSkin, legacy: bool = False) -> str:
@@ -410,15 +462,22 @@ def build_summary(skin: ProviderSkin, legacy: bool = False) -> str:
     nodes = _nodes_from(placed, skin)
     edges = _edges_from(placed)
     page_w, page_h = _page_size(placed)
-    title = (f"{skin.provider} ha-multiregion-summary — {skin.account_label} / "
-             f"{skin.region_primary}+{skin.region_passive} | 2026-09-23 | v1")
+    title = (
+        f"{skin.provider} ha-multiregion-summary — {skin.account_label} / "
+        f"{skin.region_primary}+{skin.region_passive} | 2026-09-23 | v1"
+    )
     return build_diagram(
         diagram_id=f"{skin.provider}-ha-summary",
         diagram_name=f"{skin.provider}-ha-multiregion-summary",
-        title=title, boundaries=boundaries, nodes=nodes, edges=edges,
+        title=title,
+        boundaries=boundaries,
+        nodes=nodes,
+        edges=edges,
         flow_lines=_skinned_flow(placed.spec.flow_lines, skin.provider),
-        legend_x=placed.legend_x, legend_w=placed.legend_w,
-        page_w=page_w, page_h=page_h,
+        legend_x=placed.legend_x,
+        legend_w=placed.legend_w,
+        page_w=page_w,
+        page_h=page_h,
         caption_plan=_caption_plan(placed, {"vpc": "region"}),
         pinned_ids=(),  # layout()-routed edges, none hand-pinned
     )
@@ -439,36 +498,47 @@ def build_landscape(skin: ProviderSkin, legacy: bool = False) -> str:
         "boundary-region-b": f"region-passive {skin.region_passive}",
         "boundary-vpc-a": f"{net}-primary",
         "boundary-vpc-b": f"{net}-passive",
-        "boundary-az-a1": f"{zone}-a1", "boundary-az-a2": f"{zone}-a2",
-        "boundary-az-b1": f"{zone}-b1", "boundary-az-b2": f"{zone}-b2",
+        "boundary-az-a1": f"{zone}-a1",
+        "boundary-az-a2": f"{zone}-a2",
+        "boundary-az-b1": f"{zone}-b1",
+        "boundary-az-b2": f"{zone}-b2",
     }
     boundaries = _boundaries_from(placed, skin, labels)
     nodes = _nodes_from(placed, skin)
     edges = _edges_from(placed)
     page_w, page_h = _page_size(placed)
-    title = (f"{skin.provider} ha-multiregion-landscape — {skin.account_label} / "
-             f"{skin.region_primary}+{skin.region_passive} | 2026-09-23 | v1")
+    title = (
+        f"{skin.provider} ha-multiregion-landscape — {skin.account_label} / "
+        f"{skin.region_primary}+{skin.region_passive} | 2026-09-23 | v1"
+    )
     return build_diagram(
         diagram_id=f"{skin.provider}-ha-landscape",
         diagram_name=f"{skin.provider}-ha-multiregion-landscape",
-        title=title, boundaries=boundaries, nodes=nodes, edges=edges,
+        title=title,
+        boundaries=boundaries,
+        nodes=nodes,
+        edges=edges,
         flow_lines=_skinned_flow(placed.spec.flow_lines, skin.provider),
-        legend_x=placed.legend_x, legend_y_flow=120, legend_y_legend=460,
+        legend_x=placed.legend_x,
+        legend_y_flow=120,
+        legend_y_legend=460,
         legend_w=placed.legend_w,
         # The landscape uses the ``standby`` overlay, so its Legend must document
         # it (overlay-legend-coverage).
         legend_lines=STANDARD_LEGEND_LINES + LANDSCAPE_LEGEND_EXTRA,
-        page_w=page_w, page_h=page_h,
+        page_w=page_w,
+        page_h=page_h,
         caption_plan=_caption_plan(
-            placed, legend_y_flow=120, legend_y_legend=460,
-            legend_lines=STANDARD_LEGEND_LINES + LANDSCAPE_LEGEND_EXTRA),
+            placed,
+            legend_y_flow=120,
+            legend_y_legend=460,
+            legend_lines=STANDARD_LEGEND_LINES + LANDSCAPE_LEGEND_EXTRA,
+        ),
         pinned_ids=(),  # layout()-routed edges, none hand-pinned
     )
 
 
-def write_pair(
-    skin: ProviderSkin, out_dir: Path, stem: str, legacy: bool = False
-) -> List[Path]:
+def write_pair(skin: ProviderSkin, out_dir: Path, stem: str, legacy: bool = False) -> list[Path]:
     """Write both .drawio files of the pair; return the written paths.
 
     ``legacy`` threads the ``--legacy`` flag through to the layout pipeline."""
@@ -506,14 +576,15 @@ def _check_one(path: Path, regenerated: str, prog: str) -> bool:
     prints a clear ``STALE: regenerate`` message naming the file and returns
     ``False``. Writes nothing."""
     if not path.exists():
-        print(f"{prog}: STALE: regenerate {path} — committed file is missing",
-              file=sys.stderr)
+        print(f"{prog}: STALE: regenerate {path} — committed file is missing", file=sys.stderr)
         return False
     committed = path.read_text(encoding="utf-8")
     if committed == regenerated:
         return True
-    print(f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
-          file=sys.stderr)
+    print(
+        f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
+        file=sys.stderr,
+    )
     return False
 
 
@@ -522,7 +593,7 @@ def run_cli(
     out_dir: Path,
     stem: str,
     prog: str,
-    argv: Optional[Sequence[str]] = None,
+    argv: Sequence[str] | None = None,
 ) -> int:
     """Shared CLI for every ``build_<provider>_ha_example.py`` wrapper.
 
@@ -538,14 +609,14 @@ def run_cli(
         "--check",
         action="store_true",
         help="compare regenerated output byte-for-byte with the committed "
-             "files without writing; exit non-zero if either is stale or missing",
+        "files without writing; exit non-zero if either is stale or missing",
     )
     ap.add_argument(
         "--legacy",
         action="store_true",
         help="route via the retained ten-pass rule-driven Legacy_Path instead "
-             "of the (Phase C) scored solver; with the solver absent both paths "
-             "produce byte-identical output (scored-router 1.8.0, Req 1.5)",
+        "of the (Phase C) scored solver; with the solver absent both paths "
+        "produce byte-identical output (scored-router 1.8.0, Req 1.5)",
     )
     args = ap.parse_args(argv)
     if args.stdout_summary:
