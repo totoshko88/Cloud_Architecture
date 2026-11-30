@@ -91,15 +91,16 @@ With no files it measures ``examples/**/*.drawio`` (corpus goldens) and
 ``tests/fixtures/sep/**/*.drawio`` (SEP regression fixtures). Exit status: 0
 when every file parsed, 2 when one did not (it is still reported).
 """
+
 from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -107,10 +108,8 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from rule_engine.crossing_repair import avoidable_crossings as _avoidable  # noqa: E402
 from rule_engine.drawio_model import DrawioParseError, parse_drawio  # noqa: E402
 from rule_engine.geometry import (  # noqa: E402
-    AXIS_EPS,
     CONTAINER_LABEL_BAND,
     GRID,
-    LABEL_BAND,
     Box,
     DiagramGeometry,
     EdgeGeom,
@@ -118,19 +117,21 @@ from rule_engine.geometry import (  # noqa: E402
     build_geometry,
     caption_lines,
     check_edge_strikes_own_text,
-    container_caption_need,
-    largest_empty_rect as _largest_empty_rect,
-    collinear_edge_pairs,
     collapse_collinear,
+    collinear_edge_pairs,
     contact_faces,
+    container_caption_need,
     edge_polyline,
     leg_axis,
     node_caption_box,
     segment_crosses_box,
     segments_cross,
 )
+from rule_engine.geometry import (  # noqa: E402
+    largest_empty_rect as _largest_empty_rect,
+)
 
-Point = Tuple[float, float]
+Point = tuple[float, float]
 
 #: Default corpus: committed goldens + SEP regression fixtures.
 DEFAULT_GLOBS = ("examples/**/*.drawio", "tests/fixtures/sep/**/*.drawio")
@@ -146,7 +147,7 @@ LER_CELL = GRID
 
 _FACE_NORMAL = {"right": (1, 0), "bottom": (0, 1), "left": (-1, 0), "top": (0, -1)}
 _FACE_FRAC = {"right": (1.0, 0.5), "bottom": (0.5, 1.0), "left": (0.0, 0.5), "top": (0.5, 0.0)}
-_PAGE_ATTR_RE = re.compile(r'<mxGraphModel\b[^>]*>', re.S)
+_PAGE_ATTR_RE = re.compile(r"<mxGraphModel\b[^>]*>", re.S)
 _FLOW_STEP_RE = re.compile(r"^\s*(\d+)\s*[.)]")
 _MARKER_RE = re.compile(r"\d+")
 
@@ -164,8 +165,8 @@ class Metrics:
     edges: int = 0
     bbox_w: int = 0
     bbox_h: int = 0
-    page_w: Optional[int] = None
-    page_h: Optional[int] = None
+    page_w: int | None = None
+    page_h: int | None = None
     page_ok: bool = True
     utilisation: float = 0.0
     ler_out_w: int = 0
@@ -188,7 +189,7 @@ class Metrics:
     sibling_spread_same: int = 0
     sibling_spread_raw: int = 0
     error: str = ""
-    detail: Dict[str, list] = field(default_factory=dict)
+    detail: dict[str, list] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- #
@@ -204,31 +205,32 @@ def _companion_class(drawio: Path) -> str:
     return m.group(1) if m else "flow"
 
 
-def _page_sizes(text: str) -> List[Tuple[Optional[int], Optional[int]]]:
+def _page_sizes(text: str) -> list[tuple[int | None, int | None]]:
     out = []
     for m in _PAGE_ATTR_RE.finditer(text):
         tag = m.group(0)
         pw = re.search(r'\bpageWidth="([\d.]+)"', tag)
         ph = re.search(r'\bpageHeight="([\d.]+)"', tag)
-        out.append((int(float(pw.group(1))) if pw else None,
-                    int(float(ph.group(1))) if ph else None))
+        out.append(
+            (int(float(pw.group(1))) if pw else None, int(float(ph.group(1))) if ph else None)
+        )
     return out
 
 
-def _caption(geo: DiagramGeometry, nid: str) -> Optional[Box]:
+def _caption(geo: DiagramGeometry, nid: str) -> Box | None:
     label = geo.node_labels.get(nid, "")
     if not caption_lines(label):
         return None
     return node_caption_box(geo.nodes[nid], label)
 
 
-def _footprint(geo: DiagramGeometry, nid: str) -> List[Box]:
+def _footprint(geo: DiagramGeometry, nid: str) -> list[Box]:
     box = geo.nodes[nid]
     cap = _caption(geo, nid)
     return [box] + ([cap] if cap else [])
 
 
-def _polylines(geo: DiagramGeometry) -> Dict[str, List[Point]]:
+def _polylines(geo: DiagramGeometry) -> dict[str, list[Point]]:
     out = {}
     for e in geo.edges:
         poly = edge_polyline(geo, e)
@@ -238,15 +240,26 @@ def _polylines(geo: DiagramGeometry) -> Dict[str, List[Point]]:
 
 
 def _pair_crossings(a: Sequence[Point], b: Sequence[Point]) -> int:
-    return sum(1 for s1 in zip(a, a[1:]) for s2 in zip(b, b[1:]) if segments_cross(s1, s2))
+    return sum(
+        1
+        for s1 in zip(a, a[1:], strict=False)
+        for s2 in zip(b, b[1:], strict=False)
+        if segments_cross(s1, s2)
+    )
 
 
-def _bbox(boxes: Iterable[Box], points: Iterable[Point] = ()) -> Optional[Box]:
+def _bbox(boxes: Iterable[Box], points: Iterable[Point] = ()) -> Box | None:
     xs0, ys0, xs1, ys1 = [], [], [], []
     for b in boxes:
-        xs0.append(b.x); ys0.append(b.y); xs1.append(b.right); ys1.append(b.bottom)
+        xs0.append(b.x)
+        ys0.append(b.y)
+        xs1.append(b.right)
+        ys1.append(b.bottom)
     for x, y in points:
-        xs0.append(x); ys0.append(y); xs1.append(x); ys1.append(y)
+        xs0.append(x)
+        ys0.append(y)
+        xs1.append(x)
+        ys1.append(y)
     if not xs0:
         return None
     return Box("bbox", min(xs0), min(ys0), max(xs1) - min(xs0), max(ys1) - min(ys0))
@@ -266,15 +279,15 @@ largest_empty_rect = _largest_empty_rect
 # --------------------------------------------------------------------------- #
 
 
-def _faces_of(frac: Tuple[Optional[float], Optional[float]], legal: Tuple[str, str]) -> Set[str]:
+def _faces_of(frac: tuple[float | None, float | None], legal: tuple[str, str]) -> set[str]:
     return set(contact_faces(*frac)) & set(legal)
 
 
-def _candidate_routes(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[str, List[Point]]]:
+def _candidate_routes(geo: DiagramGeometry, e: EdgeGeom) -> list[tuple[str, list[Point]]]:
     src, tgt = geo.nodes[e.source], geo.nodes[e.target]
     cur_exit = _faces_of(e.exit, ("right", "bottom"))
     cur_entry = _faces_of(e.entry, ("left", "top"))
-    out: List[Tuple[str, List[Point]]] = []
+    out: list[tuple[str, list[Point]]] = []
     for fx in ("right", "bottom"):
         for fn in ("left", "top"):
             if fx in cur_exit and fn in cur_entry:
@@ -286,8 +299,12 @@ def _candidate_routes(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[str, List
             A = (P[0] + STUB * _FACE_NORMAL[fx][0], P[1] + STUB * _FACE_NORMAL[fx][1])
             B = (Q[0] + STUB * _FACE_NORMAL[fn][0], Q[1] + STUB * _FACE_NORMAL[fn][1])
             cap_s, cap_t = _caption(geo, src.id), _caption(geo, tgt.id)
-            low = max(src.bottom, tgt.bottom,
-                      cap_s.bottom if cap_s else 0.0, cap_t.bottom if cap_t else 0.0)
+            low = max(
+                src.bottom,
+                tgt.bottom,
+                cap_s.bottom if cap_s else 0.0,
+                cap_t.bottom if cap_t else 0.0,
+            )
             ys = {A[1], B[1], round((A[1] + B[1]) / 2 / GRID) * GRID}
             xs = {A[0], B[0], round((A[0] + B[0]) / 2 / GRID) * GRID}
             for k in (1, 2, 3):
@@ -303,20 +320,24 @@ def _candidate_routes(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[str, List
     return out
 
 
-def _route_admissible(geo: DiagramGeometry, route: List[Point], obstacles: Sequence[Box]) -> bool:
+def _route_admissible(geo: DiagramGeometry, route: list[Point], obstacles: Sequence[Box]) -> bool:
     if len(route) < 2:
         return False
-    if any(leg_axis(p, q) not in ("H", "V") for p, q in zip(route, route[1:])):
+    if any(leg_axis(p, q) not in ("H", "V") for p, q in zip(route, route[1:], strict=False)):
         return False
     return not any(
-        segment_crosses_box(p, q, b) for p, q in zip(route, route[1:]) for b in obstacles
+        segment_crosses_box(p, q, b)
+        for p, q in zip(route, route[1:], strict=False)
+        for b in obstacles
     )
 
 
-def avoidable_crossings_raw(geo: DiagramGeometry, polys: Dict[str, List[Point]]) -> Tuple[int, List[str]]:
+def avoidable_crossings_raw(
+    geo: DiagramGeometry, polys: dict[str, list[Point]]
+) -> tuple[int, list[str]]:
     """The WS0 ``Xav`` definition (now ``Xraw``), unchanged."""
     edges = {e.id: e for e in geo.edges if e.id in polys}
-    obstacles: List[Box] = list(geo.text_boxes.values())
+    obstacles: list[Box] = list(geo.text_boxes.values())
     for nid in geo.nodes:
         obstacles.extend(_footprint(geo, nid))
     polys = dict(polys)
@@ -325,10 +346,12 @@ def avoidable_crossings_raw(geo: DiagramGeometry, polys: Dict[str, List[Point]])
     def edge_x(eid: str, poly: Sequence[Point]) -> int:
         return sum(_pair_crossings(poly, polys[o]) for o in ids if o != eid)
 
-    total0 = sum(_pair_crossings(polys[a], polys[b]) for i, a in enumerate(ids) for b in ids[i + 1:])
-    swapped: Set[str] = set()
-    applied: List[str] = []
-    cand_cache: Dict[str, List[Tuple[str, List[Point]]]] = {}
+    total0 = sum(
+        _pair_crossings(polys[a], polys[b]) for i, a in enumerate(ids) for b in ids[i + 1 :]
+    )
+    swapped: set[str] = set()
+    applied: list[str] = []
+    cand_cache: dict[str, list[tuple[str, list[Point]]]] = {}
     while True:
         best = None  # (gain, eid, tag, route)
         for eid in ids:
@@ -346,7 +369,8 @@ def avoidable_crossings_raw(geo: DiagramGeometry, polys: Dict[str, List[Point]])
                     cand_cache[eid] = []
                 else:
                     cand_cache[eid] = [
-                        (tag, r) for tag, r in _candidate_routes(geo, e)
+                        (tag, r)
+                        for tag, r in _candidate_routes(geo, e)
                         if _route_admissible(geo, r, obstacles)
                     ]
             for tag, route in cand_cache[eid]:
@@ -359,7 +383,9 @@ def avoidable_crossings_raw(geo: DiagramGeometry, polys: Dict[str, List[Point]])
         polys[eid] = route
         swapped.add(eid)
         applied.append(f"{eid} {tag} -{gain}")
-    total1 = sum(_pair_crossings(polys[a], polys[b]) for i, a in enumerate(ids) for b in ids[i + 1:])
+    total1 = sum(
+        _pair_crossings(polys[a], polys[b]) for i, a in enumerate(ids) for b in ids[i + 1 :]
+    )
     return total0 - total1, applied
 
 
@@ -368,7 +394,7 @@ def avoidable_crossings_raw(geo: DiagramGeometry, polys: Dict[str, List[Point]])
 # --------------------------------------------------------------------------- #
 
 
-def own_caption_cuts(geo: DiagramGeometry, polys: Dict[str, List[Point]]) -> List[str]:
+def own_caption_cuts(geo: DiagramGeometry, polys: dict[str, list[Point]]) -> list[str]:
     out = []
     for e in geo.edges:
         poly = polys.get(e.id)
@@ -376,29 +402,32 @@ def own_caption_cuts(geo: DiagramGeometry, polys: Dict[str, List[Point]]) -> Lis
             continue
         for nid in {e.source, e.target}:
             cap = _caption(geo, nid) if nid in geo.nodes else None
-            if cap and any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if cap and any(
+                segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append(f"{e.id}@{nid}")
     return sorted(out)
 
 
-def collinear_pairs(geo: DiagramGeometry, polys: Dict[str, List[Point]]) -> List[str]:
+def collinear_pairs(geo: DiagramGeometry, polys: dict[str, list[Point]]) -> list[str]:
     return sorted(f"{x}~{y}" for x, y in collinear_edge_pairs(geo, polys))
 
 
-def caption_overflows(geo: DiagramGeometry) -> List[str]:
+def caption_overflows(geo: DiagramGeometry) -> list[str]:
     """Containers whose caption is wider than the box (shared with the
     ``container-caption-overflow`` lint rule, 1.10.12 WS6)."""
     out = []
     for cid, box in geo.containers.items():
-        need = container_caption_need(geo.container_labels.get(cid, ""),
-                                      geo.container_styles.get(cid, ""))
+        need = container_caption_need(
+            geo.container_labels.get(cid, ""), geo.container_styles.get(cid, "")
+        )
         if need > box.w:
             out.append(f"{cid}(+{int(need - box.w)})")
     return sorted(out)
 
 
-def undrawn_steps(page_cells, geo: DiagramGeometry) -> List[str]:
-    markers: Set[int] = set()
+def undrawn_steps(page_cells, geo: DiagramGeometry) -> list[str]:
+    markers: set[int] = set()
     for e in geo.edges:
         lab = (e.label or "").strip()
         if lab and re.fullmatch(r"[\d\s,/&+-]+", lab):
@@ -415,7 +444,7 @@ def undrawn_steps(page_cells, geo: DiagramGeometry) -> List[str]:
     return sorted(set(out), key=int)
 
 
-def components(geo: DiagramGeometry) -> Tuple[int, List[str]]:
+def components(geo: DiagramGeometry) -> tuple[int, list[str]]:
     parent = {n: n for n in geo.nodes}
 
     def find(x: str) -> str:
@@ -424,7 +453,7 @@ def components(geo: DiagramGeometry) -> Tuple[int, List[str]]:
             x = parent[x]
         return x
 
-    deg = {n: 0 for n in geo.nodes}
+    deg = dict.fromkeys(geo.nodes, 0)
     for e in geo.edges:
         if e.source in parent and e.target in parent:
             deg[e.source] += 1
@@ -434,27 +463,31 @@ def components(geo: DiagramGeometry) -> Tuple[int, List[str]]:
     return len(roots), sorted(n for n, d in deg.items() if d == 0)
 
 
-def sibling_spread(geo: DiagramGeometry) -> Tuple[int, int, List[str]]:
+def sibling_spread(geo: DiagramGeometry) -> tuple[int, int, list[str]]:
     # Sorted: build_geometry fills containers from a set, so their order follows
     # PYTHONHASHSEED; sorting keeps tie-breaks (and the baseline) reproducible.
     conts = sorted(geo.containers.values(), key=lambda b: b.id)
-    parent_of = {c.id: (_tightest_enclosing(c, conts).id if _tightest_enclosing(c, conts) else "")
-                 for c in conts}
+    parent_of = {
+        c.id: (_tightest_enclosing(c, conts).id if _tightest_enclosing(c, conts) else "")
+        for c in conts
+    }
     direct_nodes = {c.id: 0 for c in conts}
-    for nid, b in geo.nodes.items():
+    for _nid, b in geo.nodes.items():
         p = _tightest_enclosing(b, conts)
         if p is not None:
             direct_nodes[p.id] += 1
     same_best = raw_best = 0
-    notes: List[str] = []
-    groups: Dict[str, List[Box]] = {}
+    notes: list[str] = []
+    groups: dict[str, list[Box]] = {}
     for c in conts:
         groups.setdefault(parent_of[c.id], []).append(c)
     for sibs in groups.values():
-        for key, dim, axis in ((lambda b: b.x, lambda b: b.w, "col"),
-                               (lambda b: b.y, lambda b: b.h, "row")):
+        for key, dim, axis in (
+            (lambda b: b.x, lambda b: b.w, "col"),
+            (lambda b: b.y, lambda b: b.h, "row"),
+        ):
             pool = sorted(sibs, key=key)
-            clusters: List[List[Box]] = []
+            clusters: list[list[Box]] = []
             for b in pool:
                 if clusters and abs(key(b) - key(clusters[-1][0])) <= GRID:
                     clusters[-1].append(b)
@@ -464,7 +497,7 @@ def sibling_spread(geo: DiagramGeometry) -> Tuple[int, int, List[str]]:
                 if len(cl) < 2:
                     continue
                 raw = int(max(dim(b) for b in cl) - min(dim(b) for b in cl))
-                by_count: Dict[int, List[float]] = {}
+                by_count: dict[int, list[float]] = {}
                 for b in cl:
                     by_count.setdefault(direct_nodes[b.id], []).append(dim(b))
                 same = int(max((max(v) - min(v)) for v in by_count.values()))
@@ -486,11 +519,12 @@ def sibling_spread(geo: DiagramGeometry) -> Tuple[int, int, List[str]]:
 def measure_page(label: str, page, page_size, diagram_class: str) -> Metrics:
     geo = build_geometry(page)
     polys = _polylines(geo)
-    m = Metrics(diagram=label, diagram_class=diagram_class,
-                nodes=len(geo.nodes), edges=len(geo.edges))
+    m = Metrics(
+        diagram=label, diagram_class=diagram_class, nodes=len(geo.nodes), edges=len(geo.edges)
+    )
 
     # bbox (full: icons + captions + containers + text + waypoints)
-    boxes: List[Box] = list(geo.containers.values()) + list(geo.text_boxes.values())
+    boxes: list[Box] = list(geo.containers.values()) + list(geo.text_boxes.values())
     for nid in geo.nodes:
         boxes.extend(_footprint(geo, nid))
     pts = [p for poly in polys.values() for p in poly]
@@ -515,7 +549,9 @@ def measure_page(label: str, page, page_size, diagram_class: str) -> Metrics:
     outers = [c for c in conts if _tightest_enclosing(c, conts) is None]
     content = sum(c.w * c.h for c in outers)
     content += sum(n.w * n.h for n in geo.nodes.values() if _tightest_enclosing(n, conts) is None)
-    m.utilisation = round(content / (lint_bb.w * lint_bb.h), 3) if lint_bb and lint_bb.w * lint_bb.h else 0.0
+    m.utilisation = (
+        round(content / (lint_bb.w * lint_bb.h), 3) if lint_bb and lint_bb.w * lint_bb.h else 0.0
+    )
 
     # largest empty rectangles
     obst = list(geo.text_boxes.values()) + outers
@@ -541,7 +577,7 @@ def measure_page(label: str, page, page_size, diagram_class: str) -> Metrics:
     ids = sorted(polys)
     pairs = []
     for i, a in enumerate(ids):
-        for b in ids[i + 1:]:
+        for b in ids[i + 1 :]:
             n = _pair_crossings(polys[a], polys[b])
             if n:
                 m.crossings += n
@@ -549,7 +585,8 @@ def measure_page(label: str, page, page_size, diagram_class: str) -> Metrics:
     m.detail["crossings"] = pairs
     m.avoidable, m.detail["avoidable"] = _avoidable(geo) if m.crossings else (0, [])
     m.avoidable_raw, m.detail["avoidable_raw"] = (
-        avoidable_crossings_raw(geo, polys) if m.crossings else (0, []))
+        avoidable_crossings_raw(geo, polys) if m.crossings else (0, [])
+    )
 
     # back-edges
     back = []
@@ -576,7 +613,7 @@ def measure_page(label: str, page, page_size, diagram_class: str) -> Metrics:
     return m
 
 
-def measure_file(path: Path) -> List[Metrics]:
+def measure_file(path: Path) -> list[Metrics]:
     try:
         label = str(path.resolve().relative_to(REPO_ROOT))
     except ValueError:
@@ -603,8 +640,10 @@ def measure_file(path: Path) -> List[Metrics]:
 # Output
 # --------------------------------------------------------------------------- #
 
-HEADER = ("| diagram | class | N/E | bbox | page | util | ler_out | ler_in | X | Xav | Xraw | back "
-          "| own | vis | col | capovf | undrawn | comp/orph | sib same/raw |")
+HEADER = (
+    "| diagram | class | N/E | bbox | page | util | ler_out | ler_in | X | Xav | Xraw | back "
+    "| own | vis | col | capovf | undrawn | comp/orph | sib same/raw |"
+)
 RULE = "|" + "---|" * 19
 
 
@@ -621,7 +660,7 @@ def table_row(m: Metrics) -> str:
     )
 
 
-def detail_lines(m: Metrics) -> List[str]:
+def detail_lines(m: Metrics) -> list[str]:
     out = [f"{m.diagram}"]
     for key, vals in m.detail.items():
         if vals:
@@ -631,23 +670,23 @@ def detail_lines(m: Metrics) -> List[str]:
     return out
 
 
-def collect(files: Sequence[str]) -> List[Path]:
+def collect(files: Sequence[str]) -> list[Path]:
     if files:
         return [Path(f) for f in files]
-    found: List[Path] = []
+    found: list[Path] = []
     for pattern in DEFAULT_GLOBS:
         found.extend(sorted(REPO_ROOT.glob(pattern)))
     return found
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="canvas_metrics", description=__doc__.split("\n")[0])
     ap.add_argument("files", nargs="*", help="drawio files (default: corpus + SEP fixtures)")
     ap.add_argument("--detail", action="store_true", help="name the offenders of every metric")
     ap.add_argument("--json", action="store_true", help="emit JSON rows instead of a table")
     args = ap.parse_args(list(argv) if argv is not None else None)
 
-    rows: List[Metrics] = []
+    rows: list[Metrics] = []
     for path in collect(args.files):
         if not path.is_file():
             print(f"error: no such file: {path}", file=sys.stderr)

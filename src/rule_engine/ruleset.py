@@ -35,8 +35,6 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
-
 
 # The authoritative lint ruleset, relative to a workspace root.
 RULESET_RELATIVE_PATH = os.path.join(".kiro", "steering", "diagram-lint.md")
@@ -57,7 +55,7 @@ class RulesetUnavailableError(RuntimeError):
     generation error, both *before* any file is written (Requirement 10.2).
     """
 
-    def __init__(self, path: Optional[str] = None, reason: Optional[str] = None):
+    def __init__(self, path: str | None = None, reason: str | None = None):
         self.code = RULESET_UNAVAILABLE_ERROR
         self.path = path
         self.reason = reason
@@ -69,7 +67,7 @@ class RulesetUnavailableError(RuntimeError):
         )
 
 
-def _env_ruleset() -> Optional[str]:
+def _env_ruleset() -> str | None:
     """Return the ``RULE_ENGINE_RULESET`` value, or ``None`` when unset/blank."""
     value = os.environ.get(RULESET_ENV_VAR)
     if value is None:
@@ -79,9 +77,9 @@ def _env_ruleset() -> Optional[str]:
 
 
 def find_ruleset(
-    ruleset_path: Optional[str] = None,
-    workspace_root: Optional[str] = None,
-) -> Optional[str]:
+    ruleset_path: str | None = None,
+    workspace_root: str | None = None,
+) -> str | None:
     """Locate the authoritative ``diagram-lint.md`` ruleset.
 
     The resolution order (design §3, Requirement 10.2) is:
@@ -113,7 +111,7 @@ def find_ruleset(
     if env_path is not None:
         return env_path if _isfile(env_path) else None
 
-    candidates: List[str] = []
+    candidates: list[str] = []
 
     # 3. The workspace root (explicit argument) or the current working directory.
     base = workspace_root if workspace_root else os.getcwd()
@@ -140,7 +138,7 @@ def find_ruleset(
     return None
 
 
-def _isfile(candidate: Optional[str]) -> bool:
+def _isfile(candidate: str | None) -> bool:
     try:
         return bool(candidate) and os.path.isfile(candidate)
     except OSError:
@@ -148,8 +146,8 @@ def _isfile(candidate: Optional[str]) -> bool:
 
 
 def ruleset_available(
-    ruleset_path: Optional[str] = None,
-    workspace_root: Optional[str] = None,
+    ruleset_path: str | None = None,
+    workspace_root: str | None = None,
 ) -> bool:
     """Return True when the authoritative ruleset exists and is readable.
 
@@ -161,13 +159,13 @@ def ruleset_available(
     if resolved is None:
         return False
     try:
-        with open(resolved, "r", encoding="utf-8") as fh:
+        with open(resolved, encoding="utf-8") as fh:
             return bool(fh.read().strip())
     except OSError:
         return False
 
 
-def require_ruleset(workspace_root: Optional[str] = None) -> str:
+def require_ruleset(workspace_root: str | None = None) -> str:
     """Resolve the ruleset path or raise :class:`RulesetUnavailableError`.
 
     This is the single entry point the Lint_CLI and the Contract use to locate
@@ -186,15 +184,11 @@ def require_ruleset(workspace_root: Optional[str] = None) -> str:
                 path=env_path,
                 reason=f"{RULESET_ENV_VAR} is set but the path does not exist",
             )
-        raise RulesetUnavailableError(
-            reason=f"ruleset not found at {RULESET_RELATIVE_PATH}"
-        )
+        raise RulesetUnavailableError(reason=f"ruleset not found at {RULESET_RELATIVE_PATH}")
     try:
-        with open(resolved, "r", encoding="utf-8") as fh:
+        with open(resolved, encoding="utf-8") as fh:
             if not fh.read().strip():
-                raise RulesetUnavailableError(
-                    path=resolved, reason="ruleset file is empty"
-                )
+                raise RulesetUnavailableError(path=resolved, reason="ruleset file is empty")
     except OSError as exc:
         raise RulesetUnavailableError(
             path=resolved, reason=f"ruleset could not be read: {exc}"
@@ -241,12 +235,12 @@ class RuleRow:
     """
 
     name: str
-    default: Optional[str]
-    landscape: Optional[str] = None
+    default: str | None
+    landscape: str | None = None
     severities: tuple = ()
 
 
-def _split_row(line: str) -> Optional[List[str]]:
+def _split_row(line: str) -> list[str] | None:
     """Split a Markdown table row into its cell texts, or ``None`` if not a row.
 
     A table row starts (ignoring leading whitespace) with ``|``. Leading and
@@ -264,17 +258,17 @@ def _split_row(line: str) -> Optional[List[str]]:
     return [p.strip() for p in parts]
 
 
-def _is_delimiter_row(cells: List[str]) -> bool:
+def _is_delimiter_row(cells: list[str]) -> bool:
     """True for a GFM header delimiter row (``| --- | --- |``)."""
     return bool(cells) and all(set(c) <= {"-", ":", " "} and "-" in c for c in cells)
 
 
-def _rule_name(cell: str) -> Optional[str]:
+def _rule_name(cell: str) -> str | None:
     match = _RULE_NAME_RE.match(cell.strip())
     return match.group(1) if match else None
 
 
-def _severity_tokens(cell: str) -> List[str]:
+def _severity_tokens(cell: str) -> list[str]:
     """Extract the severity tokens (in order) from a "Severity" cell.
 
     Handles ``ERROR``, ``WARNING``, ``CRITICAL``, slash-joined pairs
@@ -282,7 +276,7 @@ def _severity_tokens(cell: str) -> List[str]:
     cells (``n/a``, prose, size budgets) yield an empty list.
     """
     upper = cell.upper()
-    found: List[tuple] = []
+    found: list[tuple] = []
     for token in _SEVERITY_TOKENS:
         start = 0
         while True:
@@ -295,7 +289,7 @@ def _severity_tokens(cell: str) -> List[str]:
     # De-duplicate while preserving first-seen order (a token may repeat in the
     # prose, e.g. "WARNING for flow; ERROR for landscape").
     seen = set()
-    ordered: List[str] = []
+    ordered: list[str] = []
     for _idx, token in found:
         if token not in seen:
             seen.add(token)
@@ -341,7 +335,7 @@ def _iter_section_rows(text: str, heading: str):
         yield cells
 
 
-def parse_rule_table(text: str) -> Dict[str, RuleRow]:
+def parse_rule_table(text: str) -> dict[str, RuleRow]:
     """Parse the ``## Lint Rules`` and ``## Diagram Class`` tables.
 
     Returns a mapping ``{rule_name: RuleRow}`` where ``default`` is the first
@@ -356,7 +350,7 @@ def parse_rule_table(text: str) -> Dict[str, RuleRow]:
     overrides), so a sync test can compare the document with the code
     (Requirement 10.1).
     """
-    rows: Dict[str, RuleRow] = {}
+    rows: dict[str, RuleRow] = {}
 
     # ## Lint Rules — columns: | Rule | Condition | Severity | Source |
     for cells in _iter_section_rows(text, "Lint Rules"):

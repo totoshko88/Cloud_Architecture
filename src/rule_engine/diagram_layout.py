@@ -35,11 +35,10 @@ import base64
 import logging
 import math
 import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
-from pathlib import Path
-from typing import (
-    AbstractSet, Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple,
-)
+from typing import Any
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 from rule_engine.text_metrics import FURNITURE_CHAR_W
@@ -157,9 +156,9 @@ _TEXT_STYLE = (
 
 #: Furniture border presets for the Flow/Legend text boxes.
 _FURNITURE_STROKE = {
-    "black": "#000000",   # 1.10.12 default — byte-identical
-    "light": "#B3B3B3",   # neutral light grey
-    "none": "none",       # borderless
+    "black": "#000000",  # 1.10.12 default — byte-identical
+    "light": "#B3B3B3",  # neutral light grey
+    "none": "none",  # borderless
     # "brand" is resolved per diagram from the provider boundary stroke by the
     # caller (draw_cli), which knows the provider; the renderer receives the
     # already-resolved hex via edge_stroke/furniture overrides.
@@ -183,7 +182,7 @@ class Skin:
     """
 
     furniture_stroke: str = "black"
-    edge_stroke: Optional[str] = None
+    edge_stroke: str | None = None
     marker_badge: str = "none"
 
     def furniture_stroke_hex(self) -> str:
@@ -210,14 +209,14 @@ class Node:
     y: int
     # Icon renderer: given (node, parent_id) returns the full <mxCell> XML for
     # this node (a single top-level cell, plus any nested glyph geometry).
-    render: "IconRenderer" = field(repr=False, default=None)  # type: ignore[assignment]
+    render: IconRenderer = field(repr=False, default=None)  # type: ignore[assignment]
     #: Optional overlay marker term (Overlay Vocabulary), e.g. ``"standby"``.
     #: Rendered by :func:`overlay_suffix` as a dashed outline plus the
     #: machine-readable ``overlay=<term>`` token the linter reads.
-    overlay: Optional[str] = None
+    overlay: str | None = None
     #: Caption background colour; set by ``build_diagram`` only for a node whose
     #: caption an edge painted beneath it crosses (see ``_edge_slots``).
-    label_bg: Optional[str] = None
+    label_bg: str | None = None
     #: Optional **effective-scope override** (1.11.0 ITEM A). When a node carries
     #: an explicit ``NodeSpec.scope`` (a VPC-attached ``serverless_fn``, a
     #: ``scope=regional`` WAF-on-ALB — Theme 14), it is emitted as a
@@ -227,7 +226,7 @@ class Node:
     #: a node with no override carries no token and the lint falls back to the
     #: node's role → ``ROLE_SCOPE`` — which keeps every pre-ITEM-A golden
     #: byte-identical.
-    scope: Optional[str] = None
+    scope: str | None = None
     #: 1.11.0 ITEM B (SEP audit E-02/E-03, correction R2-2). ``True`` when the
     #: source ``NodeSpec.external`` is set. Emitted as an ``external=1`` style
     #: token (see :func:`overlay_suffix`) so the ``scope-placement`` lint
@@ -243,10 +242,10 @@ class Node:
     #: mapping's ``badge`` is drawn on the icon (:func:`role_badge_cell`), so
     #: two look-alike glyphs never rely on their captions alone. ``None`` (and a
     #: role with no look-alike on the canvas) emits NOTHING (byte-inert).
-    role: Optional[str] = None
+    role: str | None = None
     #: 1.14.0: an explicit role badge (``GR``, ``KB``), overriding the mapping.
     #: A non-empty badge is always drawn, look-alike or not.
-    badge: Optional[str] = None
+    badge: str | None = None
 
 
 # Visual encoding of an overlay marker. diagram-standards → *Icon Fidelity*
@@ -321,7 +320,7 @@ OVERLAY_RING_PAD = 4
 OVERLAY_RING_STROKE = "#545B64"
 
 
-def overlay_ring_cell(n: "Node", parent: str = "1", origin: Tuple[float, float] = (0, 0)) -> str:
+def overlay_ring_cell(n: Node, parent: str = "1", origin: tuple[float, float] = (0, 0)) -> str:
     """The ``overlayring-<id>`` cell outlining ``n`` (``""`` when ``n`` carries
     no overlay term with a shape, see :data:`_OVERLAY_SHAPE`). ``parent`` /
     ``origin``: the node's own host cell and its absolute origin, so the ring
@@ -358,7 +357,7 @@ _ROLE_BADGE_CHAR_W = 8
 _ROLE_BADGE_INSET = 2
 
 
-def role_badge_cell(n: "Node", parent: str = "1", origin: Tuple[float, float] = (0, 0)) -> str:
+def role_badge_cell(n: Node, parent: str = "1", origin: tuple[float, float] = (0, 0)) -> str:
     """The ``rolebadge-<id>`` cell tagging ``n`` with its role badge (``""``
     when the node carries no badge). An opaque white tag with a dark border and
     bold 12px text (contrast 16:1) drawn ON TOP of the icon's top-right corner:
@@ -388,7 +387,7 @@ def role_badge_cell(n: "Node", parent: str = "1", origin: Tuple[float, float] = 
     )
 
 
-def _title_provider(title: str) -> Optional[str]:
+def _title_provider(title: str) -> str | None:
     """The provider the title names as its first token, else ``None``."""
     from rule_engine.constants import PROVIDERS
 
@@ -396,7 +395,7 @@ def _title_provider(title: str) -> Optional[str]:
     return tok if tok in PROVIDERS else None
 
 
-def _resolve_role_badges(nodes: Sequence["Node"], title: str) -> List["Node"]:
+def _resolve_role_badges(nodes: Sequence[Node], title: str) -> list[Node]:
     """Keep ``Node.role`` and fill ``Node.badge`` for every node whose glyph
     family has another role on this canvas (1.14.0, RE-FB-002); clear the role
     of every other node so it emits no token. An explicit ``Node.badge`` is
@@ -411,12 +410,12 @@ def _resolve_role_badges(nodes: Sequence["Node"], title: str) -> List["Node"]:
         for n in nodes:
             if n.role and n.role not in info:
                 info[n.role] = role_glyph(n.role, provider)
-    roles_by_family: Dict[str, set] = {}
+    roles_by_family: dict[str, set] = {}
     for n in nodes:
         g = info.get(n.role) if n.role else None
         if g and g["family"]:
             roles_by_family.setdefault(g["family"], set()).add(n.role)
-    out: List[Node] = []
+    out: list[Node] = []
     for n in nodes:
         g = info.get(n.role) if n.role else None
         shared = bool(g and len(roles_by_family.get(g["family"], ())) > 1)
@@ -449,11 +448,11 @@ def _already_standby_labelled(label: str) -> bool:
     return bool(last) and last[-1].lower() == "standby"
 
 
-def _overlay_labelled(nodes: Sequence["Node"]) -> List["Node"]:
+def _overlay_labelled(nodes: Sequence[Node]) -> list[Node]:
     """``nodes`` with ``-standby`` appended to every ``standby`` node whose
     label does not already name the standby channel (1.13.0). Idempotent, and
     does not double a label the author already wrote as ``… standby``."""
-    out: List[Node] = []
+    out: list[Node] = []
     for n in nodes:
         if n.overlay == "standby" and not _already_standby_labelled(n.label):
             n = replace(n, label=n.label.rstrip() + _STANDBY_SUFFIX)
@@ -461,9 +460,7 @@ def _overlay_labelled(nodes: Sequence["Node"]) -> List["Node"]:
     return out
 
 
-def overlay_legend_lines(
-    nodes: Sequence["Node"], edges: Sequence["Edge"] = ()
-) -> Tuple[str, ...]:
+def overlay_legend_lines(nodes: Sequence[Node], edges: Sequence[Edge] = ()) -> tuple[str, ...]:
     """The standard Legend lines for the overlay terms ``nodes`` (and ``edges``)
     carry, in first-use order (1.10.12 WS5; edges 1.13.0 phase 3 item 18). A term
     with no standard line is left to the builder's own Legend text.
@@ -474,7 +471,7 @@ def overlay_legend_lines(
     ``overlay-legend-coverage`` requires once the edge carries the
     ``overlay=unconfirmed`` style token. An edge with no overlay contributes
     nothing, so the default ``edges=()`` is byte-identical."""
-    out: List[str] = []
+    out: list[str] = []
     for n in nodes:
         line = OVERLAY_LEGEND_LINES.get(n.overlay or "")
         if line and line not in out:
@@ -487,7 +484,7 @@ def overlay_legend_lines(
     return tuple(out)
 
 
-def overlay_suffix(node: "Node") -> str:
+def overlay_suffix(node: Node) -> str:
     """Return the style suffix that encodes ``node.overlay``, or ``""``.
 
     Emits the dashed-outline shape channel plus ``overlay=<term>``, the token
@@ -560,11 +557,11 @@ class Edge:
     #: plain numeric marker. ``False`` emits NOTHING, so a pre-item-18 edge is
     #: byte-identical.
     unconfirmed: bool = False
-    exit: Tuple[float, float] = (1.0, 0.5)
-    entry: Tuple[float, float] = (0.0, 0.5)
+    exit: tuple[float, float] = (1.0, 0.5)
+    entry: tuple[float, float] = (0.0, 0.5)
     # Explicit routing waypoints (model coords) so parallel runs never share a
     # corridor. Each is (x, y).
-    points: Sequence[Tuple[float, float]] = ()
+    points: Sequence[tuple[float, float]] = ()
 
 
 def peering_legs(
@@ -575,7 +572,7 @@ def peering_legs(
     edge_id: str = "pcx",
     marker: str = "peering",
     dashed: bool = True,
-) -> "List[Edge]":
+) -> list[Edge]:
     """Two labelled peering legs for a HAND-PINNED build (1.13.0, item 5e).
 
     ``materialize_peerings`` (``rule_engine.layout.peering``) only runs inside
@@ -594,10 +591,22 @@ def peering_legs(
     """
     leg_marker = (marker or "").strip() or "peering"
     return [
-        Edge(id=f"{edge_id}-a", source=source, target=pcx, marker=leg_marker,
-             dashed=dashed, peering=False),
-        Edge(id=f"{edge_id}-b", source=pcx, target=target, marker="peering",
-             dashed=dashed, peering=False),
+        Edge(
+            id=f"{edge_id}-a",
+            source=source,
+            target=pcx,
+            marker=leg_marker,
+            dashed=dashed,
+            peering=False,
+        ),
+        Edge(
+            id=f"{edge_id}-b",
+            source=pcx,
+            target=target,
+            marker="peering",
+            dashed=dashed,
+            peering=False,
+        ),
     ]
 
 
@@ -613,7 +622,7 @@ class Boundary:
     h: int
     stroke: str = STACK_BOUNDARY_STROKE
     parent: str = "1"
-    style: Optional[str] = None  # full style override (e.g. AWS group shape)
+    style: str | None = None  # full style override (e.g. AWS group shape)
     #: The structural kind this box presents (``account`` / ``region`` / ``vpc``
     #: / ``az``), 1.10.7. Drives the conditional Legend (:func:`legend_lines_for`);
     #: ``""`` (the default, every hand-authored builder) keeps the full legend.
@@ -651,7 +660,7 @@ class Callout:
     h: int = 60
 
 
-def callout_cell(c: "Callout") -> str:
+def callout_cell(c: Callout) -> str:
     """Render a :class:`Callout` as a padded ``overlay=callout`` text cell."""
     value = "&#10;".join(_xml_escape(line) for line in c.text.split("\n"))
     style = _TEXT_STYLE + ";overlay=callout"
@@ -764,7 +773,7 @@ def image_icon(image_path: str) -> IconRenderer:
 _EMBEDDABLE_ASSET_PREFIX = "assets/vendor/"
 
 
-def _embed_asset_image(image_path: str) -> Tuple[str, Optional[str]]:
+def _embed_asset_image(image_path: str) -> tuple[str, str | None]:
     """Return ``(image_token_value, icon_ref)`` for an ``image=`` style value.
 
     For a repo-relative ``assets/vendor/*`` path that exists cwd-relative (or
@@ -819,7 +828,7 @@ def _embed_asset_style(style: str) -> str:
     embedded, icon_ref = _embed_asset_image(value)
     if icon_ref is None:
         return style
-    new_style = style[: m.start(1)] + embedded + style[m.end(1):]
+    new_style = style[: m.start(1)] + embedded + style[m.end(1) :]
     if "iconRef=" not in new_style:
         new_style = f"iconRef={icon_ref};{new_style}"
     return new_style
@@ -857,7 +866,7 @@ class OciStencilError(ValueError):
     """
 
 
-def _num(attrs: str, name: str) -> Optional[float]:
+def _num(attrs: str, name: str) -> float | None:
     m = re.search(rf'\b{name}="([-0-9.eE]+)"', attrs)
     return float(m.group(1)) if m else None
 
@@ -897,7 +906,7 @@ def embed_oci_stencil(
             "re-check scripts/fetch_assets.py stencil extraction."
         )
 
-    parent_of: Dict[str, str] = {}
+    parent_of: dict[str, str] = {}
     caption_ids: set[str] = set()
     icon_bottom = stencil_h
     for cell in cells:
@@ -940,8 +949,8 @@ def embed_oci_stencil(
     # D16). Accumulating every ancestor group's offset into a root-frame origin
     # first makes the bbox — and thus the pad — correct for a flat OR a nested
     # stencil (the accumulation is a no-op when the root is the only ancestor).
-    geom_x_of: Dict[str, float] = {}
-    geom_y_of: Dict[str, float] = {}
+    geom_x_of: dict[str, float] = {}
+    geom_y_of: dict[str, float] = {}
     for cell in cells:
         m = _ID_RE.search(cell)
         if not m:
@@ -950,7 +959,7 @@ def embed_oci_stencil(
         geom_x_of[m.group(1)] = (_num(gm.group(0), "x") if gm else None) or 0.0
         geom_y_of[m.group(1)] = (_num(gm.group(0), "y") if gm else None) or 0.0
 
-    def _ancestor_offset(cid: str) -> Tuple[float, float]:
+    def _ancestor_offset(cid: str) -> tuple[float, float]:
         # Sum the offsets of every group STRICTLY ABOVE ``cid`` up to the root
         # (id="2"), which itself is repositioned by the pad below — so the root's
         # own offset is deliberately excluded here.
@@ -999,10 +1008,7 @@ def embed_oci_stencil(
         # fraction of the declared height (>= half); otherwise fall back to the
         # full declared height.
         icon_w = stencil_w
-        if icon_bottom and icon_bottom >= 0.5 * stencil_h:
-            icon_h = icon_bottom
-        else:
-            icon_h = stencil_h
+        icon_h = icon_bottom if icon_bottom and icon_bottom >= 0.5 * stencil_h else stencil_h
         gx0 = gy0 = 0.0
 
     scale = min(box / icon_w, box / icon_h) if icon_w and icon_h else 1.0
@@ -1011,8 +1017,8 @@ def embed_oci_stencil(
     pad_y = (box - icon_h * scale) / 2.0 - gy0 * scale
 
     alloc = _IdAllocator(node_id)
-    id_map: Dict[str, str] = {}
-    kept: List[str] = []
+    id_map: dict[str, str] = {}
+    kept: list[str] = []
     for cell in cells:
         m = _ID_RE.search(cell)
         if not m:
@@ -1024,7 +1030,7 @@ def embed_oci_stencil(
         kept.append(cell)
 
     def _rescale(cell: str, is_group: bool) -> str:
-        def repl(gm: "re.Match[str]") -> str:
+        def repl(gm: re.Match[str]) -> str:
             attrs = gm.group(0)
             w = _num(attrs, "width")
             h = _num(attrs, "height")
@@ -1053,7 +1059,7 @@ def embed_oci_stencil(
 
         return _GEOM_RE.sub(repl, cell, count=1)
 
-    out: List[str] = []
+    out: list[str] = []
     for cell in kept:
         oid = _ID_RE.search(cell).group(1)
         new_id = id_map[oid]
@@ -1085,7 +1091,7 @@ class OciStencilIcon:
 
     def __init__(
         self,
-        stencils: Dict[str, Any],
+        stencils: dict[str, Any],
         slug: str,
         brand_hex: str = "#F80000",
         caption_hex: str = OCI_CAPTION_HEX,
@@ -1153,9 +1159,11 @@ def _set_style_token(style: str, key: str, value: str) -> str:
 
 
 def _clear_container_captions(
-    boundaries: Sequence[Boundary], nodes: Sequence[Node], edges: Sequence[Edge],
+    boundaries: Sequence[Boundary],
+    nodes: Sequence[Node],
+    edges: Sequence[Edge],
     max_wrap: int = 0,
-) -> List[Boundary]:
+) -> list[Boundary]:
     """Move a container caption off any vertical edge leg that would cut it.
 
     A draw.io group draws its caption inside its own top edge. A top entry into a
@@ -1175,8 +1183,9 @@ def _clear_container_captions(
     that wrapped label + anchor is emitted. 0 leaves every caption byte-identical.
     """
     from rule_engine.geometry import (
-        Box, free_caption_x0, vertical_caption_cuts, caption_text_extent,
-        _CAPTION_CLEARANCE,
+        Box,
+        free_caption_x0,
+        vertical_caption_cuts,
     )
 
     boxes = {n.id: Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE) for n in nodes}
@@ -1189,7 +1198,7 @@ def _clear_container_captions(
         pl += [tuple(p) for p in e.points]
         pl.append((t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h))
         polylines.append(pl)
-    out: List[Boundary] = []
+    out: list[Boundary] = []
     for b in boundaries:
         style = _boundary_style(b)
         box = Box(b.id, b.x, b.y, b.w, b.h)
@@ -1199,8 +1208,7 @@ def _clear_container_captions(
             spacing = 2  # draw.io default label spacing, added to spacingLeft
             new = _set_style_token(style, "align", "left")
             new = _set_style_token(new, "spacingLeft", str(int(round(x0 - b.x - spacing))))
-            out.append(Boundary(b.id, b.label, b.x, b.y, b.w, b.h,
-                                b.stroke, b.parent, new, b.kind))
+            out.append(Boundary(b.id, b.label, b.x, b.y, b.w, b.h, b.stroke, b.parent, new, b.kind))
             continue
         # A single-line shift could not clear the legs. Try an N-line wrap
         # (1.13.0 L5) when enabled and the caption is actually cut.
@@ -1215,7 +1223,7 @@ def _clear_container_captions(
 
 def _single_line_cut(label: str, style: str, box, cuts) -> bool:
     """Whether the one-line caption text extent is cut by any leg in ``cuts``."""
-    from rule_engine.geometry import caption_text_extent, _CAPTION_CLEARANCE
+    from rule_engine.geometry import _CAPTION_CLEARANCE, caption_text_extent
 
     tx0, tx1 = caption_text_extent(label, style, box)
     return any(tx0 - _CAPTION_CLEARANCE < cx < tx1 + _CAPTION_CLEARANCE for cx in cuts)
@@ -1225,14 +1233,14 @@ def _wrap_caption_clear(b: Boundary, style: str, box, cuts, max_wrap: int):
     """Return a ``Boundary`` whose caption is wrapped onto the smallest ``N`` in
     ``2..max_wrap`` that clears every ``cuts`` leg, or ``None`` if none does."""
     from rule_engine.geometry import (
-        caption_text_extent, free_caption_x0, _CAPTION_CLEARANCE,
+        _CAPTION_CLEARANCE,
+        caption_text_extent,
+        free_caption_x0,
     )
 
     def clears(x0: float, text_w: float) -> bool:
         x1 = x0 + text_w
-        return all(
-            not (x0 - _CAPTION_CLEARANCE < cx < x1 + _CAPTION_CLEARANCE) for cx in cuts
-        )
+        return all(not (x0 - _CAPTION_CLEARANCE < cx < x1 + _CAPTION_CLEARANCE) for cx in cuts)
 
     for n in range(2, max_wrap + 1):
         wrapped = _wrap_caption_n_lines(b.label, n)
@@ -1248,12 +1256,11 @@ def _wrap_caption_clear(b: Boundary, style: str, box, cuts, max_wrap: int):
         spacing = 2
         new = _set_style_token(style, "align", "left")
         new = _set_style_token(new, "spacingLeft", str(int(round(place - b.x - spacing))))
-        return Boundary(b.id, wrapped, b.x, b.y, b.w, b.h,
-                        b.stroke, b.parent, new, b.kind)
+        return Boundary(b.id, wrapped, b.x, b.y, b.w, b.h, b.stroke, b.parent, new, b.kind)
     return None
 
 
-def _wrap_caption_two_lines(label: str) -> Optional[str]:
+def _wrap_caption_two_lines(label: str) -> str | None:
     """Split a one-line caption at the space nearest its middle (``<br>``)."""
     if "<br" in label or " " not in label.strip():
         return None
@@ -1267,7 +1274,7 @@ def _wrap_caption_two_lines(label: str) -> Optional[str]:
     return best[1] if best else None
 
 
-def _wrap_caption_n_lines(label: str, n: int) -> Optional[str]:
+def _wrap_caption_n_lines(label: str, n: int) -> str | None:
     """Balance a one-line caption onto exactly ``n`` lines (``<br>`` joined).
 
     Greedy fill against an even per-line character budget, minimising the
@@ -1282,7 +1289,7 @@ def _wrap_caption_n_lines(label: str, n: int) -> Optional[str]:
     if len(words) < n:
         return None
     budget = math.ceil(len(label) / n)
-    lines: List[str] = []
+    lines: list[str] = []
     cur = ""
     for w in words:
         if cur and len(cur) + 1 + len(w) > budget and len(lines) < n - 1:
@@ -1300,8 +1307,8 @@ def fit_boundary_captions(
     boundaries: Sequence[Boundary],
     nodes: Sequence[Node],
     edges: Sequence[Edge],
-    legend_x: Optional[int] = None,
-) -> List[Boundary]:
+    legend_x: int | None = None,
+) -> list[Boundary]:
     """Make every boundary hold its caption (1.10.12 WS6, C4) — builder side.
 
     The layout engine sizes containers to their captions itself
@@ -1321,7 +1328,10 @@ def fit_boundary_captions(
     3. else leave it (``container-caption-overflow`` reports it).
     """
     from rule_engine.geometry import (
-        Box, caption_lines, container_caption_need, node_caption_box,
+        Box,
+        caption_lines,
+        container_caption_need,
+        node_caption_box,
     )
 
     out = list(boundaries)
@@ -1339,18 +1349,23 @@ def fit_boundary_captions(
         blocks.append((icon, boxes))
     pos = {n.id: (n.x, n.y) for n in nodes}
 
-    def _box(b: Boundary) -> "Box":
+    def _box(b: Boundary) -> Box:
         return Box(b.id, b.x, b.y, b.w, b.h)
 
     def _inside(p, b: Boundary) -> bool:
         return b.x <= p[0] <= b.x + b.w and b.y <= p[1] <= b.y + b.h
 
-    def _hits(a: "Box", c: "Box") -> bool:
+    def _hits(a: Box, c: Box) -> bool:
         return a.x < c.right and c.x < a.right and a.y < c.bottom and c.y < a.bottom
 
     def _encloses(a: Boundary, b: Boundary) -> bool:
-        return (a.id != b.id and a.x <= b.x and a.y <= b.y
-                and b.x + b.w <= a.x + a.w and b.y + b.h <= a.y + a.h)
+        return (
+            a.id != b.id
+            and a.x <= b.x
+            and a.y <= b.y
+            and b.x + b.w <= a.x + a.w
+            and b.y + b.h <= a.y + a.h
+        )
 
     def _strip_free(k: int, new_right: int) -> bool:
         b = out[k]
@@ -1360,8 +1375,12 @@ def fit_boundary_captions(
         if legend_x is not None and new_right + GRID > legend_x:
             return False
         for icon, boxes in blocks:
-            member = (b.x <= icon.x and icon.right <= b.x + b.w
-                      and b.y <= icon.y and icon.bottom <= b.y + b.h)
+            member = (
+                b.x <= icon.x
+                and icon.right <= b.x + b.w
+                and b.y <= icon.y
+                and icon.bottom <= b.y + b.h
+            )
             if not member and any(_hits(strip, o) for o in boxes):
                 return False
         for j, o in enumerate(out):
@@ -1376,9 +1395,14 @@ def fit_boundary_captions(
             if _inside(sc, b) or _inside(tc, b):
                 continue
             pts = [sc] + [tuple(p) for p in e.points] + [tc]
-            for p, q in zip(pts, pts[1:]):
-                seg = Box("e", min(p[0], q[0]), min(p[1], q[1]),
-                          max(abs(q[0] - p[0]), 1), max(abs(q[1] - p[1]), 1))
+            for p, q in zip(pts, pts[1:], strict=False):
+                seg = Box(
+                    "e",
+                    min(p[0], q[0]),
+                    min(p[1], q[1]),
+                    max(abs(q[0] - p[0]), 1),
+                    max(abs(q[1] - p[1]), 1),
+                )
                 if _hits(strip, seg):
                     return False
         return True
@@ -1420,7 +1444,7 @@ def fit_boundary_captions(
     return out
 
 
-def _wrap_caption_at_slash(label: str) -> Optional[str]:
+def _wrap_caption_at_slash(label: str) -> str | None:
     """Split a one-line caption after its first `` / `` (``a /<br>b``), or None.
 
     The boundary captions read ``<provider> account / <region>``; breaking after
@@ -1434,8 +1458,10 @@ def _wrap_caption_at_slash(label: str) -> Optional[str]:
 
 
 def _wrap_node_captions(
-    nodes: Sequence[Node], boundaries: Sequence[Boundary], max_lines: int,
-) -> List[Node]:
+    nodes: Sequence[Node],
+    boundaries: Sequence[Boundary],
+    max_lines: int,
+) -> list[Node]:
     """Wrap a node label wider than its enclosing boundary onto <= ``max_lines``
     lines (1.13.0 phase 3, item 7b).
 
@@ -1447,22 +1473,29 @@ def _wrap_node_captions(
     untouched — so a diagram whose captions all fit is byte-identical."""
     from rule_engine.text_metrics import caption_text_width
 
-    def _holder_width(n: Node) -> Optional[float]:
+    def _holder_width(n: Node) -> float | None:
         holders = [
-            b for b in boundaries
-            if b.x <= n.x and n.x + ICON_SIZE <= b.x + b.w
-            and b.y <= n.y and n.y + ICON_SIZE <= b.y + b.h
+            b
+            for b in boundaries
+            if b.x <= n.x
+            and n.x + ICON_SIZE <= b.x + b.w
+            and b.y <= n.y
+            and n.y + ICON_SIZE <= b.y + b.h
         ]
         if not holders:
             return None
         return min(b.w for b in holders)
 
-    out: List[Node] = []
+    out: list[Node] = []
     for n in nodes:
         w = _holder_width(n)
         label = n.label or ""
-        if (w is None or "<br" in label or " " not in label.strip()
-                or caption_text_width(label) <= w):
+        if (
+            w is None
+            or "<br" in label
+            or " " not in label.strip()
+            or caption_text_width(label) <= w
+        ):
             out.append(n)
             continue
         wrapped = None
@@ -1480,10 +1513,14 @@ def _wrap_node_captions(
 
 def _local_background(n: Node, boundaries: Sequence[Boundary]) -> str:
     """The fill of the innermost FILLED container holding ``n`` (else white)."""
-    best: Optional[Boundary] = None
+    best: Boundary | None = None
     for b in boundaries:
-        if not (b.x <= n.x and n.x + ICON_SIZE <= b.x + b.w
-                and b.y <= n.y and n.y + ICON_SIZE <= b.y + b.h):
+        if not (
+            b.x <= n.x
+            and n.x + ICON_SIZE <= b.x + b.w
+            and b.y <= n.y
+            and n.y + ICON_SIZE <= b.y + b.h
+        ):
             continue
         m = re.search(r"(?:^|;)fillColor=(#[0-9A-Fa-f]{6})", _boundary_style(b))
         if m and (best is None or b.w * b.h < best.w * best.h):
@@ -1526,6 +1563,7 @@ def container_style(kind: str, provider: str, *, with_kind_token: bool = True) -
     that declares no style raises the underlying
     :class:`~rule_engine.icon_resolver.IconResolverError`."""
     from rule_engine import icon_resolver
+
     style = icon_resolver.resolve_container(kind, provider)["style_string"]
     if with_kind_token and "kind=" not in style:
         style = f"{style};kind={kind}"
@@ -1547,7 +1585,8 @@ _FLOW_GROUP_SPACING_LEFT = 6
 
 
 def flow_group_cells(
-    groups: Sequence[Tuple[str, Sequence[str]]], nodes: Sequence[Node],
+    groups: Sequence[tuple[str, Sequence[str]]],
+    nodes: Sequence[Node],
 ) -> str:
     """Emit one grey box per logical group (1.11.0 WS2), sized to enclose its
     named member nodes' footprints plus a caption band. Members not present are
@@ -1557,8 +1596,9 @@ def flow_group_cells(
         return ""
     from rule_engine.geometry import caption_band
     from rule_engine.text_metrics import caption_text_width
+
     pos = {n.id: n for n in nodes}
-    out: List[str] = []
+    out: list[str] = []
     for gi, (label, members) in enumerate(groups):
         boxes = [pos[m] for m in members if m in pos]
         if not boxes:
@@ -1569,8 +1609,9 @@ def flow_group_cells(
         y1 = max(n.y + ICON_SIZE + caption_band(n.label) for n in boxes) + _FLOW_GROUP_PAD
         # 1.13.0: never narrower than its caption (spacingLeft 6 + text + pads),
         # so a one-member group does not truncate or overflow its name.
-        x1 = max(x1, x0 + caption_text_width(label) + _FLOW_GROUP_SPACING_LEFT
-                 + 2 * _FLOW_GROUP_PAD)
+        x1 = max(
+            x1, x0 + caption_text_width(label) + _FLOW_GROUP_SPACING_LEFT + 2 * _FLOW_GROUP_PAD
+        )
         out.append(
             f'        <mxCell id="flowgroup-{gi}" value="{_xml_escape(label)}" '
             f'style="{_FLOW_GROUP_STYLE}" vertex="1" parent="1">\n'
@@ -1590,9 +1631,9 @@ _BAND_GROUP_CAPTION = 28
 
 
 def band_group_cells(
-    groups: Sequence[Tuple[str, Sequence[str]]],
+    groups: Sequence[tuple[str, Sequence[str]]],
     nodes: Sequence[Node],
-    styles: Optional[dict] = None,
+    styles: dict | None = None,
 ) -> str:
     """Emit one captioned boundary box per band group (1.13.0, regional-band).
 
@@ -1608,9 +1649,10 @@ def band_group_cells(
         return ""
     from rule_engine.geometry import caption_band
     from rule_engine.text_metrics import caption_text_width
+
     pos = {n.id: n for n in nodes}
     styles = styles or {}
-    out: List[str] = []
+    out: list[str] = []
     for gi, (label, members) in enumerate(groups):
         boxes = [pos[m] for m in members if m in pos]
         if not boxes:
@@ -1637,9 +1679,10 @@ def band_group_cells(
 
 
 def _orthogonalised(
-    edges: Sequence[Edge], nodes: Sequence[Node],
+    edges: Sequence[Edge],
+    nodes: Sequence[Node],
     keep_legal: AbstractSet[str] = frozenset(),
-) -> List[Edge]:
+) -> list[Edge]:
     """Return ``edges`` with every route rewritten to axis-aligned legs (v1.6.0).
 
     An ``orthogonalEdgeStyle`` edge never draws a diagonal: when two consecutive
@@ -1673,11 +1716,15 @@ def _orthogonalised(
     on the same face and the directional contract is unaffected.
     """
     from rule_engine.geometry import (
-        Box, contact_faces, grid_resolve_contact, orthogonalise_route, pin_is_legal,
+        Box,
+        contact_faces,
+        grid_resolve_contact,
+        orthogonalise_route,
+        pin_is_legal,
     )
 
     boxes = {n.id: Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE) for n in nodes}
-    out: List[Edge] = []
+    out: list[Edge] = []
     for e in edges:
         src, tgt = boxes.get(e.source), boxes.get(e.target)
         if src is None or tgt is None:
@@ -1686,23 +1733,33 @@ def _orthogonalised(
         exit_abs, exit_frac = grid_resolve_contact(src, e.exit)
         entry_abs, entry_frac = grid_resolve_contact(tgt, e.entry)
         legal = e.id in keep_legal and pin_is_legal(
-            exit_abs, e.points, entry_abs, exit_frac, entry_frac, src, tgt)
+            exit_abs, e.points, entry_abs, exit_frac, entry_frac, src, tgt
+        )
         pts = orthogonalise_route(
-            exit_abs, e.points, entry_abs,
-            contact_faces(*exit_frac), contact_faces(*entry_frac),
+            exit_abs,
+            e.points,
+            entry_abs,
+            contact_faces(*exit_frac),
+            contact_faces(*entry_frac),
             stretch=not legal,
         )
         out.append(
             Edge(
-                id=e.id, source=e.source, target=e.target, marker=e.marker,
-                dashed=e.dashed, peering=e.peering, exit=exit_frac, entry=entry_frac,
+                id=e.id,
+                source=e.source,
+                target=e.target,
+                marker=e.marker,
+                dashed=e.dashed,
+                peering=e.peering,
+                exit=exit_frac,
+                entry=entry_frac,
                 points=tuple(pts),
             )
         )
     return out
 
 
-def _marker_value(marker: str, skin: "Skin | None") -> str:
+def _marker_value(marker: str, skin: Skin | None) -> str:
     """The edge-label value for a numbered marker.
 
     ``marker_badge='none'`` (default) → the bare escaped number, byte-identical
@@ -1743,8 +1800,9 @@ def _marker_value(marker: str, skin: "Skin | None") -> str:
     return span
 
 
-def edge_cell(e: Edge, parent: str = "1", origin: Tuple[float, float] = (0, 0),
-              skin: "Skin | None" = None) -> str:
+def edge_cell(
+    e: Edge, parent: str = "1", origin: tuple[float, float] = (0, 0), skin: Skin | None = None
+) -> str:
     """Emit one edge cell. ``parent`` / ``origin``: the cell the edge is a child
     of and that cell's absolute origin — draw.io stores an edge's waypoints
     relative to its parent, so they are written as ``point - origin``.
@@ -1757,9 +1815,7 @@ def edge_cell(e: Edge, parent: str = "1", origin: Tuple[float, float] = (0, 0),
     # overlay token the linter reads (overlay-legend-coverage) plus a long-gap
     # dash pattern distinct from a plain dashed edge; appended LAST so it never
     # reorders the existing tokens (a non-unconfirmed edge is byte-identical).
-    unconfirmed_tok = (
-        f"dashPattern=8 8;overlay=unconfirmed;" if e.unconfirmed else ""
-    )
+    unconfirmed_tok = "dashPattern=8 8;overlay=unconfirmed;" if e.unconfirmed else ""
     ex, ey = e.exit
     nx, ny = e.entry
     if e.peering:
@@ -1819,8 +1875,15 @@ def edge_cell(e: Edge, parent: str = "1", origin: Tuple[float, float] = (0, 0),
     return head + '          <mxGeometry relative="1" as="geometry" />\n        </mxCell>\n'
 
 
-def text_cell(cid: str, lines: Sequence[str], x: int, y: int, w: int = 320, h: int = 200,
-              skin: "Skin | None" = None) -> str:
+def text_cell(
+    cid: str,
+    lines: Sequence[str],
+    x: int,
+    y: int,
+    w: int = 320,
+    h: int = 200,
+    skin: Skin | None = None,
+) -> str:
     value = "&#10;".join(_xml_escape(line) for line in lines)
     style = _TEXT_STYLE
     # Style channel: swap the furniture border colour. Default skin (or None)
@@ -1828,7 +1891,9 @@ def text_cell(cid: str, lines: Sequence[str], x: int, y: int, w: int = 320, h: i
     # non-black furniture_stroke rewrites the single strokeColor token in place,
     # preserving token order (fillColor and spacing are untouched).
     if skin is not None and skin.furniture_stroke != "black":
-        style = _TEXT_STYLE.replace("strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}")
+        style = _TEXT_STYLE.replace(
+            "strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}"
+        )
     return (
         f'        <mxCell id="{cid}" value="{value}" style="{style}" '
         f'vertex="1" parent="1">\n'
@@ -1865,7 +1930,7 @@ DOCUMENT_MARKER_LEGEND_LINE = (
 _FLOW_STEP_LINE_RE = re.compile(r"^\s*(\d+)\s*[.)]")
 
 
-def _flow_body(flow_lines: Sequence[str]) -> List[str]:
+def _flow_body(flow_lines: Sequence[str]) -> list[str]:
     """``flow_lines`` without its leading ``Flow`` header (when present)."""
     lines = [str(line) for line in flow_lines]
     if lines and lines[0].strip().casefold() == "flow":
@@ -1873,7 +1938,7 @@ def _flow_body(flow_lines: Sequence[str]) -> List[str]:
     return lines
 
 
-def document_flow_index(flow_lines: Sequence[str], diagram_name: str) -> Tuple[str, ...]:
+def document_flow_index(flow_lines: Sequence[str], diagram_name: str) -> tuple[str, ...]:
     """The on-canvas Flow INDEX a ``flow_steps='document'`` diagram draws (1.13.0).
 
     ``Flow``, then any section header lines the Flow list carries (Theme 28,
@@ -1883,8 +1948,7 @@ def document_flow_index(flow_lines: Sequence[str], diagram_name: str) -> Tuple[s
     pointer and reads the steps from the companion."""
     body = _flow_body(flow_lines)
     nums = [int(m.group(1)) for line in body if (m := _FLOW_STEP_LINE_RE.match(line))]
-    headers = [line.strip() for line in body
-               if line.strip() and not _FLOW_STEP_LINE_RE.match(line)]
+    headers = [line.strip() for line in body if line.strip() and not _FLOW_STEP_LINE_RE.match(line)]
     rng = f"Steps 1–{max(nums)}" if nums else "Steps"
     return ("Flow", *headers, f"{rng}: see companion {diagram_name}.diagram.md → ## Flow")
 
@@ -1896,7 +1960,7 @@ def flow_companion_section(flow_lines: Sequence[str]) -> str:
     ``.diagram.md``; the linter reads the numbered ``N.`` lines of that section
     (until the next heading) as the diagram's Flow legend. Section header lines
     (Theme 28) become bold paragraphs, so they never end the section."""
-    out: List[str] = ["## Flow", ""]
+    out: list[str] = ["## Flow", ""]
     for line in _flow_body(flow_lines):
         text = line.strip()
         if not text:
@@ -1917,7 +1981,7 @@ _OUTER_BOUNDARY_LINE = "Outer boundary = stack Boundary (captioned; provider sty
 _INNER_BOUNDARY_LINE = "Inner boundary = Network Boundary (captioned; provider style)"
 
 
-def legend_lines_for(boundaries: Sequence[Boundary]) -> Tuple[str, ...]:
+def legend_lines_for(boundaries: Sequence[Boundary]) -> tuple[str, ...]:
     """Return the standard Legend lines for the boundaries actually drawn (1.10.7).
 
     The outer/inner boundary lines are required only when that boundary is on the
@@ -1938,10 +2002,10 @@ def legend_lines_for(boundaries: Sequence[Boundary]) -> Tuple[str, ...]:
     return tuple(line for line in STANDARD_LEGEND_LINES if line not in drop)
 
 
-
 def _drop_undrawn_boundary_lines(
-    lines: Sequence[str], boundaries: Sequence[Boundary],
-) -> Tuple[str, ...]:
+    lines: Sequence[str],
+    boundaries: Sequence[Boundary],
+) -> tuple[str, ...]:
     """Drop an explicit Legend's boundary lines that describe no drawn box (1.13.0).
 
     ``build_diagram`` used to pass a caller's ``legend_lines`` through verbatim,
@@ -1962,23 +2026,30 @@ def _drop_undrawn_boundary_lines(
     if not boundaries or {b.kind for b in boundaries} == {""}:
         return lines
     has_inner = any(
-        o.x <= i.x and i.x + i.w <= o.x + o.w
-        and o.y <= i.y and i.y + i.h <= o.y + o.h
+        o.x <= i.x
+        and i.x + i.w <= o.x + o.w
+        and o.y <= i.y
+        and i.y + i.h <= o.y + o.h
         and o.w * o.h > i.w * i.h
-        for i in boundaries for o in boundaries if i is not o
+        for i in boundaries
+        for o in boundaries
+        if i is not o
     )
     if has_inner or _INNER_BOUNDARY_LINE not in lines:
         return lines
     logging.getLogger("rule_engine.diagram_layout").warning(
         "build_diagram dropped a Legend line that names no drawn boundary: %r "
-        "(no boundary is nested inside another)", _INNER_BOUNDARY_LINE)
+        "(no boundary is nested inside another)",
+        _INNER_BOUNDARY_LINE,
+    )
     return tuple(line for line in lines if line != _INNER_BOUNDARY_LINE)
 
 
 def _node_membership(
-    nodes: Sequence["Node"], boundaries: Sequence["Boundary"],
-    membership: Optional[Mapping[str, str]] = None,
-) -> Dict[str, Tuple[str, int, int]]:
+    nodes: Sequence[Node],
+    boundaries: Sequence[Boundary],
+    membership: Mapping[str, str] | None = None,
+) -> dict[str, tuple[str, int, int]]:
     """Map node id -> (host boundary id, host x, host y) for structural nesting.
 
     Wave C (container-cell model): a node is a *structural member* of the
@@ -1993,7 +2064,7 @@ def _node_membership(
     icons, and the label band hangs below. Ties (equal area) are impossible for
     well-formed nested boundaries; the smallest-area winner is deterministic.
     """
-    host: Dict[str, Tuple[str, int, int]] = {}
+    host: dict[str, tuple[str, int, int]] = {}
     by_id = {b.id: b for b in boundaries}
     for n in nodes:
         if membership is not None and n.id in membership:
@@ -2033,15 +2104,15 @@ ASPECT_LEGEND_BELOW = 2.2
 
 
 def theme43_legend_placement(
-    nodes: Sequence["Node"],
-    boundaries: Sequence["Boundary"],
+    nodes: Sequence[Node],
+    boundaries: Sequence[Boundary],
     flow_lines: Sequence[str],
     legend_lines: Sequence[str],
     legend_w: int,
     *,
     pad: int = CONTAINER_PAD,
     engine_legend_x: int | None = None,
-    edges: Sequence["Edge"] = (),
+    edges: Sequence[Edge] = (),
 ):
     """Aspect-driven Flow/Legend placement (Theme 43).
 
@@ -2130,19 +2201,19 @@ def build_diagram(
     page_h: int = 950,
     caption_safe: bool = True,
     caption_plan=None,
-    skin: "Skin | None" = None,
-    flow_groups: Sequence[Tuple[str, Sequence[str]]] = (),
+    skin: Skin | None = None,
+    flow_groups: Sequence[tuple[str, Sequence[str]]] = (),
     flow_steps: str = "box",
     flow_columns: int | None = None,
-    band_groups: Sequence[Tuple[str, Sequence[str]]] = (),
-    band_group_styles: Optional[dict] = None,
+    band_groups: Sequence[tuple[str, Sequence[str]]] = (),
+    band_group_styles: dict | None = None,
     container_caption_wrap: int = 0,
     node_caption_wrap: int = 0,
-    callouts: Sequence["Callout"] = (),
-    membership: Optional[Mapping[str, str]] = None,
-    respect_pins: Optional[bool] = None,
-    reroute_report: Optional[List[str]] = None,
-    pinned_ids: Optional[Iterable[str]] = None,
+    callouts: Sequence[Callout] = (),
+    membership: Mapping[str, str] | None = None,
+    respect_pins: bool | None = None,
+    reroute_report: list[str] | None = None,
+    pinned_ids: Iterable[str] | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2246,25 +2317,35 @@ def build_diagram(
     # 1.10.12 WS6: a boundary narrower than its caption grows right into free
     # space or wraps the caption (a no-op on layout() output, which is fitted).
     boundaries = fit_boundary_captions(
-        boundaries, nodes, edges, legend_x if legend_mode != "row-below" else None)
-    kwargs = dict(
-        diagram_id=diagram_id, diagram_name=diagram_name, title=title,
-        boundaries=boundaries, nodes=nodes, flow_lines=flow_lines,
-        legend_x=legend_x, legend_y_flow=legend_y_flow,
-        legend_y_legend=legend_y_legend, legend_w=legend_w,
-        legend_lines=legend_lines, legend_mode=legend_mode,
-        page_w=page_w, page_h=page_h,
-        skin=skin,
-        flow_groups=flow_groups,
-        flow_steps=flow_steps,
-        flow_columns=flow_columns,
-        band_groups=band_groups,
-        band_group_styles=band_group_styles,
-        container_caption_wrap=container_caption_wrap,
-        membership=membership,
+        boundaries, nodes, edges, legend_x if legend_mode != "row-below" else None
     )
-    pinned = (frozenset(e.id for e in edges if e.points) if pinned_ids is None
-              else frozenset(pinned_ids))
+    kwargs = {
+        "diagram_id": diagram_id,
+        "diagram_name": diagram_name,
+        "title": title,
+        "boundaries": boundaries,
+        "nodes": nodes,
+        "flow_lines": flow_lines,
+        "legend_x": legend_x,
+        "legend_y_flow": legend_y_flow,
+        "legend_y_legend": legend_y_legend,
+        "legend_w": legend_w,
+        "legend_lines": legend_lines,
+        "legend_mode": legend_mode,
+        "page_w": page_w,
+        "page_h": page_h,
+        "skin": skin,
+        "flow_groups": flow_groups,
+        "flow_steps": flow_steps,
+        "flow_columns": flow_columns,
+        "band_groups": band_groups,
+        "band_group_styles": band_group_styles,
+        "container_caption_wrap": container_caption_wrap,
+        "membership": membership,
+    }
+    pinned = (
+        frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
+    )
     # ``respect_pins=True`` additionally freezes pins (never moved, still
     # obstacles); ``None``/``False`` let the finishing passes re-route them.
     frozen = pinned if respect_pins else frozenset()
@@ -2274,9 +2355,11 @@ def build_diagram(
     # so naming a hand pin never gives it LESS protection than leaving it
     # inferred. ``False`` stretches everything; ``None`` with ``pinned_ids=()``
     # (engine/solver seeds) also opts out.
-    keep = frozenset() if respect_pins is False \
-        or (respect_pins is None and pinned_ids == ()) \
+    keep = (
+        frozenset()
+        if respect_pins is False or (respect_pins is None and pinned_ids == ())
         else pinned
+    )
     routed = _orthogonalised(edges, nodes, keep_legal=keep)
     seeds = sorted({e.id for e in edges if e.points} - pinned)
     pin_routes = {e.id: e for e in routed if e.id in pinned and e.points}
@@ -2309,14 +2392,19 @@ def build_diagram(
             plan = attempt()
             if plan is not None and frozen and set(plan.routes) & frozen:
                 # A precomputed plan may name a pinned edge; drop those routes.
-                plan = replace(plan, routes={k: v for k, v in plan.routes.items()
-                                             if k not in frozen})
+                plan = replace(
+                    plan, routes={k: v for k, v in plan.routes.items() if k not in frozen}
+                )
             safe = _apply_plan(plan, routed, boundaries, legend_x)
             if safe is None:
                 break  # nothing to apply (a subset of the passes changes no more)
             cand_routed, cand_bounds, cand_legend_x = safe
-            cand_kwargs = dict(kwargs, boundaries=cand_bounds, legend_x=cand_legend_x,
-                               nodes=_apply_wraps(plan, nodes))
+            cand_kwargs = dict(
+                kwargs,
+                boundaries=cand_bounds,
+                legend_x=cand_legend_x,
+                nodes=_apply_wraps(plan, nodes),
+            )
             candidate = _assemble_document(routed=cand_routed, **cand_kwargs)
             if caption_plan is None:
                 if base_score is None:
@@ -2327,17 +2415,23 @@ def build_diagram(
                 rerouted = sorted(pinned & set(plan.routes))
                 log = logging.getLogger("rule_engine.diagram_layout")
                 if seeds and set(seeds) & set(plan.routes):
-                    log.debug("build_diagram re-routed engine-seeded edges: %s",
-                              ", ".join(sorted(set(seeds) & set(plan.routes))))
+                    log.debug(
+                        "build_diagram re-routed engine-seeded edges: %s",
+                        ", ".join(sorted(set(seeds) & set(plan.routes))),
+                    )
                 if rerouted and caption_plan is None:
                     cand_routed, candidate = _revert_worse_reroutes(
-                        rerouted, pin_routes, cand_routed, candidate, cand_kwargs)
-                    rerouted = [r for r in rerouted
-                                if _route_of(cand_routed, r) != _route_of(routed, r)]
+                        rerouted, pin_routes, cand_routed, candidate, cand_kwargs
+                    )
+                    rerouted = [
+                        r for r in rerouted if _route_of(cand_routed, r) != _route_of(routed, r)
+                    ]
                 if rerouted and pinned_ids is not None:
                     log.warning(
                         "build_diagram rerouted hand-pinned edges: %s "
-                        "(pass respect_pins=True to keep them)", ", ".join(rerouted))
+                        "(pass respect_pins=True to keep them)",
+                        ", ".join(rerouted),
+                    )
                 elif rerouted:
                     # Unnamed: these may be layout()/solver seeds, not owner pins.
                     log.warning(
@@ -2345,7 +2439,8 @@ def build_diagram(
                         "(hand pins or layout() seeds; not told apart): %s. Pass "
                         "pinned_ids=<hand-pinned ids> to name real pins (or () for "
                         "layout() routes), respect_pins=True to keep them",
-                        ", ".join(rerouted))
+                        ", ".join(rerouted),
+                    )
                 if rerouted and reroute_report is not None:
                     reroute_report.extend(rerouted)
             routed, kwargs, text = cand_routed, cand_kwargs, candidate
@@ -2368,8 +2463,7 @@ def build_diagram(
         cells = "".join(callout_cell(c) for c in callouts)
         text = text.replace("      </root>", cells + "      </root>", 1)
 
-    return _cover_page(
-        marker_hygiene_text(pin_long_marker_anchors_text(text))[0], page_w, page_h)
+    return _cover_page(marker_hygiene_text(pin_long_marker_anchors_text(text))[0], page_w, page_h)
 
 
 #: Most re-routed pinned edges the per-edge no-worse guard re-scores; above it
@@ -2392,8 +2486,8 @@ def _revert_worse_reroutes(rerouted, pin_routes, cand_routed, candidate, cand_kw
     edges. Returns the possibly reverted ``(routed, text)``."""
     if len(rerouted) > _PIN_GUARD_MAX:
         logging.getLogger("rule_engine.diagram_layout").info(
-            "build_diagram: %d pinned edges re-routed, per-edge guard skipped",
-            len(rerouted))
+            "build_diagram: %d pinned edges re-routed, per-edge guard skipped", len(rerouted)
+        )
         return cand_routed, candidate
     current = _pin_guard_score(candidate)
     for eid in sorted(rerouted):
@@ -2406,13 +2500,17 @@ def _revert_worse_reroutes(rerouted, pin_routes, cand_routed, candidate, cand_kw
         # Revert only when the pin is no worse on every component AND strictly
         # better on one: a tie keeps the plan's route (which exists to fix a
         # caption strike the score would otherwise not see).
-        if (score is not None and current is not None
-                and all(a <= b for a, b in zip(score, current)) and score != current):
+        if (
+            score is not None
+            and current is not None
+            and all(a <= b for a, b in zip(score, current, strict=False))
+            and score != current
+        ):
             cand_routed, candidate, current = trial, text, score
     return cand_routed, candidate
 
 
-def _pin_guard_score(text: str) -> Optional[Tuple[int, ...]]:
+def _pin_guard_score(text: str) -> tuple[int, ...] | None:
     """:func:`_finishing_score` plus the caption-class findings the per-edge pin
     guard must see: an edge through its own / another node's caption and an edge
     through a container caption (01/02/03 got a worse top entry through the
@@ -2422,20 +2520,28 @@ def _pin_guard_score(text: str) -> Optional[Tuple[int, ...]]:
         return None
     from rule_engine.drawio_model import parse_drawio
     from rule_engine.geometry import (
-        build_geometry, check_edge_crosses_container_label, check_edge_crosses_label)
+        build_geometry,
+        check_edge_crosses_container_label,
+        check_edge_crosses_label,
+    )
+
     geo = build_geometry(parse_drawio(text.encode("utf-8"), path="<build_diagram>")[0])
-    return base + (len(check_edge_crosses_label(geo)),
-                   len(check_edge_crosses_container_label(geo)))
+    return base + (len(check_edge_crosses_label(geo)), len(check_edge_crosses_container_label(geo)))
 
 
-def _finishing_score(text: str) -> Optional[Tuple[int, int, int]]:
+def _finishing_score(text: str) -> tuple[int, int, int] | None:
     """``(rule_violations errors, crossings, container-overlap findings)`` of an
     assembled document, the quantities the FEAT-004 no-worse guard compares;
     None when it does not parse. Function-local imports: geometry imports this
     module."""
     from rule_engine.drawio_model import DrawioParseError, parse_drawio
     from rule_engine.geometry import (
-        build_geometry, check_container_overlap, edge_crossing_stats, rule_violations)
+        build_geometry,
+        check_container_overlap,
+        edge_crossing_stats,
+        rule_violations,
+    )
+
     try:
         pages = parse_drawio(text.encode("utf-8"), path="<build_diagram>")
     except DrawioParseError:
@@ -2445,17 +2551,21 @@ def _finishing_score(text: str) -> Optional[Tuple[int, int, int]]:
     geo = build_geometry(pages[0])
     errors, _warnings = rule_violations(geo)
     return (len(errors), edge_crossing_stats(geo)[0], len(check_container_overlap(geo)))
-def _no_worse(after: Optional[Tuple[int, int, int]],
-              before: Optional[Tuple[int, int, int]]) -> bool:
+
+
+def _no_worse(after: tuple[int, int, int] | None, before: tuple[int, int, int] | None) -> bool:
     """True when a finishing candidate scoring ``after`` is no worse than the
     document it replaces on every component (errors, crossings, overlaps)."""
     if after is None:
         return False
     if before is None:
         return True
-    return all(a <= b for a, b in zip(after, before))
-def _plan_from_text(text: str, frozen: AbstractSet[str] = frozenset(),
-                    passes: Sequence[str] = _FINISH_PASSES):
+    return all(a <= b for a, b in zip(after, before, strict=False))
+
+
+def _plan_from_text(
+    text: str, frozen: AbstractSet[str] = frozenset(), passes: Sequence[str] = _FINISH_PASSES
+):
     """The Variant A plan for an assembled document (None when unparsable).
     ``frozen``: edge ids no pass may move (1.13.0, ``respect_pins``).
     ``passes``: which of :data:`_FINISH_PASSES` to plan (FEAT-004); each pass
@@ -2466,6 +2576,7 @@ def _plan_from_text(text: str, frozen: AbstractSet[str] = frozenset(),
     from rule_engine.crossing_repair import plan_crossing_repair_geo
     from rule_engine.drawio_model import DrawioParseError, parse_drawio
     from rule_engine.geometry import build_geometry
+
     try:
         pages = parse_drawio(text.encode("utf-8"), path="<build_diagram>")
     except DrawioParseError:
@@ -2497,21 +2608,26 @@ def _plan_from_text(text: str, frozen: AbstractSet[str] = frozenset(),
         text_dx=caption.text_dx + crossing.text_dx + collinear.text_dx,
         wraps=dict(caption.wraps),
     )
+
+
 def _apply_plan(
-    plan, routed: Sequence[Edge], boundaries: Sequence[Boundary], legend_x: int,
-) -> Optional[Tuple[List[Edge], List[Boundary], int]]:
+    plan,
+    routed: Sequence[Edge],
+    boundaries: Sequence[Boundary],
+    legend_x: int,
+) -> tuple[list[Edge], list[Boundary], int] | None:
     """``(edges, boundaries, legend_x)`` with ``plan``'s re-routes, grown
     containers and right-margin legend shift applied; None when it changes
     nothing."""
     if plan is None or not plan.routes:
         return None
-    out: List[Edge] = []
+    out: list[Edge] = []
     for e in routed:
         if e.id in plan.routes:
             exit_frac, entry_frac, pts = plan.routes[e.id]
             e = replace(e, exit=tuple(exit_frac), entry=tuple(entry_frac), points=tuple(pts))
         out.append(e)
-    bounds: List[Boundary] = []
+    bounds: list[Boundary] = []
     for b in boundaries:
         g = plan.containers.get(b.id)
         if g is not None and b.parent == "1":
@@ -2520,7 +2636,7 @@ def _apply_plan(
     return out, bounds, int(math.ceil(legend_x + plan.text_dx))
 
 
-def _apply_wraps(plan, nodes: Sequence[Node]) -> List[Node]:
+def _apply_wraps(plan, nodes: Sequence[Node]) -> list[Node]:
     """``nodes`` with the plan's wrapped captions (1.10.12 WS2). Each node's
     OWN label is wrapped (:func:`geometry.wrap_caption`, deterministic), so a
     plan computed on a representative presentation (the HA skins) wraps every
@@ -2530,7 +2646,7 @@ def _apply_wraps(plan, nodes: Sequence[Node]) -> List[Node]:
         return list(nodes)
     from rule_engine.geometry import wrap_caption
 
-    out: List[Node] = []
+    out: list[Node] = []
     for n in nodes:
         if n.id in wraps:
             w = wrap_caption(n.label)
@@ -2554,7 +2670,7 @@ def _render_node(n: Node, parent_id: str) -> str:
     # external and the rendered style string lacks the token, inject it into the
     # node's own ``style="…"`` attribute. A renderer that already emitted the
     # token (via ``overlay_suffix``) is unchanged (byte-identical).
-    if (n.scope or n.external):
+    if n.scope or n.external:
         inject = ""
         if n.scope and "scope=" not in out:
             inject += f";scope={n.scope}"
@@ -2562,14 +2678,17 @@ def _render_node(n: Node, parent_id: str) -> str:
             inject += ";external=1"
         if inject:
             spat = re.compile(
-                r'(<mxCell\b[^>]*?\bid="' + re.escape(n.id) + r'"[^>]*?\bstyle=")([^"]*)(")',
-                re.S)
-            out = spat.sub(lambda m: m.group(1) + m.group(2) + inject + m.group(3),
-                           out, count=1)
+                r'(<mxCell\b[^>]*?\bid="' + re.escape(n.id) + r'"[^>]*?\bstyle=")([^"]*)(")', re.S
+            )
+            out = spat.sub(lambda m: m.group(1) + m.group(2) + inject + m.group(3), out, count=1)
     if "\n" not in n.label:
         return out
-    pat = re.compile(r'(<mxCell\b[^>]*?\bid="' + re.escape(n.id) + r'"[^>]*?\bvalue=")([^"]*)(")', re.S)
-    return pat.sub(lambda m: m.group(1) + m.group(2).replace("\n", "&#10;") + m.group(3), out, count=1)
+    pat = re.compile(
+        r'(<mxCell\b[^>]*?\bid="' + re.escape(n.id) + r'"[^>]*?\bvalue=")([^"]*)(")', re.S
+    )
+    return pat.sub(
+        lambda m: m.group(1) + m.group(2).replace("\n", "&#10;") + m.group(3), out, count=1
+    )
 
 
 def caption_safe_plan(
@@ -2596,11 +2715,21 @@ def caption_safe_plan(
     skin's caption."""
     routed = _orthogonalised(edges, nodes)
     text = _assemble_document(
-        diagram_id="plan", diagram_name="plan", title="plan",
-        boundaries=boundaries, nodes=nodes, routed=routed, flow_lines=flow_lines,
-        legend_x=legend_x, legend_y_flow=legend_y_flow, legend_y_legend=legend_y_legend,
-        legend_w=legend_w, legend_lines=legend_lines, legend_mode=legend_mode,
-        page_w=0, page_h=0,
+        diagram_id="plan",
+        diagram_name="plan",
+        title="plan",
+        boundaries=boundaries,
+        nodes=nodes,
+        routed=routed,
+        flow_lines=flow_lines,
+        legend_x=legend_x,
+        legend_y_flow=legend_y_flow,
+        legend_y_legend=legend_y_legend,
+        legend_w=legend_w,
+        legend_lines=legend_lines,
+        legend_mode=legend_mode,
+        page_w=0,
+        page_h=0,
     )
     return _plan_from_text(text)
 
@@ -2612,7 +2741,7 @@ def _is_filled(style: str) -> bool:
     return m is None or m.group(1).strip().lower() not in ("none", "")
 
 
-def _edge_polyline(e: Edge, boxes: Dict[str, Tuple[float, float]]) -> List[Tuple[float, float]]:
+def _edge_polyline(e: Edge, boxes: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
     s, t = boxes.get(e.source), boxes.get(e.target)
     if s is None or t is None:
         return []
@@ -2631,9 +2760,11 @@ def _segment_meets_rect(p, q, x0: float, y0: float, x1: float, y1: float) -> boo
 
 
 def _edge_slots(
-    boundaries: Sequence[Boundary], nodes: Sequence[Node], edges: Sequence[Edge],
-    membership: Optional[Mapping[str, str]] = None,
-) -> Tuple[Dict[str, int], set]:
+    boundaries: Sequence[Boundary],
+    nodes: Sequence[Node],
+    edges: Sequence[Edge],
+    membership: Mapping[str, str] | None = None,
+) -> tuple[dict[str, int], set]:
     """Choose where each edge sits in draw order so it renders BENEATH vertices.
 
     draw.io paints the model depth-first in document order. Boundaries are flat
@@ -2655,23 +2786,22 @@ def _edge_slots(
     from rule_engine.geometry import Box, caption_lines, node_caption_box, segment_crosses_box
 
     boxes = {n.id: (n.x, n.y) for n in nodes}
-    filled = [
-        (i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))
-    ]
-    index = {b.id: i for i, b in enumerate(boundaries)}
-    host = {nid: index[h[0]] for nid, h in _node_membership(nodes, boundaries, membership).items()}
+    filled = [(i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))]
     captions = {
         n.id: node_caption_box(Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE), n.label)
-        for n in nodes if caption_lines(n.label)
+        for n in nodes
+        if caption_lines(n.label)
     }
-    slots: Dict[str, int] = {}
+    slots: dict[str, int] = {}
     masked: set = set()
     for e in edges:
         poly = _edge_polyline(e, boxes)
         slot = -1
         for i, b in filled:
-            if any(_segment_meets_rect(p, q, b.x, b.y, b.x + b.w, b.y + b.h)
-                   for p, q in zip(poly, poly[1:])):
+            if any(
+                _segment_meets_rect(p, q, b.x, b.y, b.x + b.w, b.y + b.h)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 slot = max(slot, i)
         slots[e.id] = slot
         for nid, cap in captions.items():
@@ -2689,7 +2819,7 @@ def _edge_slots(
             # (edge 8 under a caption). Dropping the guard sets the opaque
             # background on every genuinely-crossed caption; it is byte-inert
             # where no edge crosses a caption.
-            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
                 masked.add(nid)
     return slots, masked
 
@@ -2711,20 +2841,20 @@ def _assemble_document(
     legend_mode: str,
     page_w: int,
     page_h: int,
-    skin: "Skin | None" = None,
-    flow_groups: Sequence[Tuple[str, Sequence[str]]] = (),
+    skin: Skin | None = None,
+    flow_groups: Sequence[tuple[str, Sequence[str]]] = (),
     flow_steps: str = "box",
     flow_columns: int | None = None,
-    band_groups: Sequence[Tuple[str, Sequence[str]]] = (),
-    band_group_styles: Optional[dict] = None,
+    band_groups: Sequence[tuple[str, Sequence[str]]] = (),
+    band_group_styles: dict | None = None,
     container_caption_wrap: int = 0,
-    membership: Optional[Mapping[str, str]] = None,
+    membership: Mapping[str, str] | None = None,
 ) -> str:
     """Emit the ``.drawio`` document for already-routed edges (no hygiene)."""
     nodes = _overlay_labelled(nodes)
     # 1.14.0 (RE-FB-002): role tokens + badges for look-alike glyphs.
     nodes = _resolve_role_badges(nodes, title)
-    parts: List[str] = []
+    parts: list[str] = []
     parts.append(
         f'<mxfile host="app.diagrams.net" agent="rule-engine golden-example" version="24.0.0">\n'
         f'  <diagram id="{diagram_id}" name="{diagram_name}">\n'
@@ -2803,6 +2933,7 @@ def _assemble_document(
             parts.append(overlay_ring_cell(n, host_id, (hx, hy)))
             parts.append(role_badge_cell(n, host_id, (hx, hy)))
     parts.append("\n")
+
     # Size each text box from its content plus uniform padding so no line is
     # clipped or abuts the border. Height: one 12px line ~= 16px of leading, plus
     # one grid step of padding top and bottom. Width: wide enough that the
@@ -2833,7 +2964,7 @@ def _assemble_document(
         raw = int(longest * FURNITURE_CHAR_W) + 2 * GRID
         return int(-(-raw // GRID) * GRID)  # round up to a grid multiple
 
-    def _flow_split(lines: Sequence[str], n: int) -> List[List[str]]:
+    def _flow_split(lines: Sequence[str], n: int) -> list[list[str]]:
         """Split a ``Flow`` cell's lines into ``n`` balanced side-by-side columns.
 
         Line 0 is the ``Flow`` header; it leads the FIRST column. The remaining
@@ -2850,7 +2981,7 @@ def _assemble_document(
         header, markers = lines[0], lines[1:]
         n = min(n, len(markers)) or 1
         per = -(-len(markers) // n)  # ceil
-        cols: List[List[str]] = []
+        cols: list[list[str]] = []
         for i in range(n):
             chunk = markers[i * per : (i + 1) * per]
             if not chunk and cols:
@@ -2884,18 +3015,17 @@ def _assemble_document(
 
     #: Multi-column Flow is active only when a caller asked for >1 columns and
     #: the Flow box is actually drawn on canvas (not ``flow_steps='document'``).
-    _multi_col = (
-        flow_columns is not None
-        and flow_columns > 1
-        and flow_steps != "document"
-    )
+    _multi_col = flow_columns is not None and flow_columns > 1 and flow_steps != "document"
 
     # A caller may extend the standard Legend (e.g. a diagram that uses an
     # overlay marker must document it — ``overlay-legend-coverage``).
     # Without an explicit list the Legend names only the boundaries drawn
     # (:func:`legend_lines_for`, 1.10.7).
-    legend_body = (legend_lines_for(boundaries) if legend_lines is None
-                   else _drop_undrawn_boundary_lines(legend_lines, boundaries))
+    legend_body = (
+        legend_lines_for(boundaries)
+        if legend_lines is None
+        else _drop_undrawn_boundary_lines(legend_lines, boundaries)
+    )
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot
         # holds an index pointing at the companion ``## Flow`` section
@@ -2940,13 +3070,21 @@ def _assemble_document(
                 legend_h,
             )
             right = _emit_flow_columns(flow_x, legend_y_flow, row_h=row_h)
-            parts.append(text_cell("legend", legend_body, int(right + GRID), legend_y_flow, box_w, row_h, skin=skin))
+            parts.append(
+                text_cell(
+                    "legend", legend_body, int(right + GRID), legend_y_flow, box_w, row_h, skin=skin
+                )
+            )
         else:
             # Equal-height row (owner finding, 1.11.0): Flow and Legend sit
             # side-by-side, so both render at the common max height.
             row_h = max(flow_h, legend_h)
-            parts.append(text_cell("flow-legend", flow_lines, flow_x, legend_y_flow, box_w, row_h, skin=skin))
-            parts.append(text_cell("legend", legend_body, legend2_x, legend_y_flow, box_w, row_h, skin=skin))
+            parts.append(
+                text_cell("flow-legend", flow_lines, flow_x, legend_y_flow, box_w, row_h, skin=skin)
+            )
+            parts.append(
+                text_cell("legend", legend_body, legend2_x, legend_y_flow, box_w, row_h, skin=skin)
+            )
     else:
         # Mode A (default, stack): the Legend stacks BELOW the Flow box. A caller's
         # ``legend_y_legend`` is a hint, not a guarantee: a long Flow list (or a
@@ -2963,7 +3101,9 @@ def _assemble_document(
             tallest = max((_text_h(c, legend_w) for c in cols), default=flow_h)
             _emit_flow_columns(legend_x, legend_y_flow)
             legend_y = max(legend_y_legend, legend_y_flow + tallest + GRID)
-            parts.append(text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin))
+            parts.append(
+                text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin)
+            )
         else:
             # 1.13.0 phase 3 (item 14): in DOCUMENT mode the Flow box is a short
             # index (a few lines), so a caller's ``legend_y_legend`` computed
@@ -2986,11 +3126,15 @@ def _assemble_document(
             if _panel:
                 flow_box_h = max(flow_h, int(page_h - legend_y_flow - CONTAINER_PAD))
                 legend_y = max(legend_y_legend, legend_y_flow + flow_box_h + GRID)
-            parts.append(text_cell("flow-legend", flow_lines, legend_x, legend_y_flow, box_w, flow_box_h, skin=skin))
-            parts.append(text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin))
-    parts.append(
-        "      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n"
-    )
+            parts.append(
+                text_cell(
+                    "flow-legend", flow_lines, legend_x, legend_y_flow, box_w, flow_box_h, skin=skin
+                )
+            )
+            parts.append(
+                text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin)
+            )
+    parts.append("      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n")
     return "".join(parts)
 
 
@@ -3030,21 +3174,43 @@ def _cover_page(text: str, page_w: int, page_h: int) -> str:
     new_w, new_h = _cover(page_w, bb.right), _cover(page_h, bb.bottom)
     if (new_w, new_h) == (page_w, page_h):
         return text
-    return _PAGE_SIZE_RE.sub(
-        f'pageWidth="{new_w}" pageHeight="{new_h}"', text, count=1
-    )
+    return _PAGE_SIZE_RE.sub(f'pageWidth="{new_w}" pageHeight="{new_h}"', text, count=1)
 
 
 __all__ = [
-    "ICON_SIZE", "GRID", "COL_STEP", "ROW_STEP", "CONTAINER_PAD",
-    "STACK_BOUNDARY_STROKE", "NETWORK_BOUNDARY_STROKE",
-    "Node", "Edge", "Boundary", "IconRenderer", "peering_legs",
-    "Callout", "callout_cell", "container_style",
-    "builtin_icon", "embed_oci_stencil", "OciStencilIcon", "OciStencilError",
-    "title_cell", "boundary_cell", "edge_cell", "text_cell",
-    "legend_lines_for", "build_diagram", "caption_safe_plan",
+    "ICON_SIZE",
+    "GRID",
+    "COL_STEP",
+    "ROW_STEP",
+    "CONTAINER_PAD",
+    "STACK_BOUNDARY_STROKE",
+    "NETWORK_BOUNDARY_STROKE",
+    "Node",
+    "Edge",
+    "Boundary",
+    "IconRenderer",
+    "peering_legs",
+    "Callout",
+    "callout_cell",
+    "container_style",
+    "builtin_icon",
+    "embed_oci_stencil",
+    "OciStencilIcon",
+    "OciStencilError",
+    "title_cell",
+    "boundary_cell",
+    "edge_cell",
+    "text_cell",
+    "legend_lines_for",
+    "build_diagram",
+    "caption_safe_plan",
     "fit_boundary_captions",
-    "OVERLAY_LEGEND_LINES", "OVERLAY_TERMS", "overlay_legend_lines", "overlay_ring_cell",
+    "OVERLAY_LEGEND_LINES",
+    "OVERLAY_TERMS",
+    "overlay_legend_lines",
+    "overlay_ring_cell",
     "role_badge_cell",
-    "document_flow_index", "flow_companion_section", "DOCUMENT_MARKER_LEGEND_LINE",
+    "document_flow_index",
+    "flow_companion_section",
+    "DOCUMENT_MARKER_LEGEND_LINE",
 ]

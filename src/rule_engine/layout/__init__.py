@@ -34,19 +34,19 @@ from __future__ import annotations
 from .model import DiagramSpec, PlacedDiagram
 
 try:  # package-relative import when used as ``rule_engine.layout``
-    from .pipeline import layout, membership_of, scope_membership_warnings
     from .peering import (
         materialize_peerings,
         peering_id_for,
         peering_label_for,
     )
+    from .pipeline import layout, membership_of, scope_membership_warnings
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from layout.pipeline import layout, membership_of, scope_membership_warnings  # type: ignore[no-redef]
     from layout.peering import (  # type: ignore[no-redef]
         materialize_peerings,
         peering_id_for,
         peering_label_for,
     )
+    from layout.pipeline import layout, membership_of, scope_membership_warnings  # type: ignore[no-redef]
 
 __all__ = [
     "layout",

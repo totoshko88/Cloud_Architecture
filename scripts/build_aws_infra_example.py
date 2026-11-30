@@ -41,8 +41,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -53,7 +53,7 @@ from rule_engine.diagram_layout import (  # noqa: E402
     build_diagram,
     builtin_icon,
 )
-from rule_engine.icon_resolver import resolve_icon, resolve_container  # noqa: E402
+from rule_engine.icon_resolver import resolve_container, resolve_icon  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OUT = REPO_ROOT / "examples" / "aws" / "03-aws-hybrid-infrastructure.drawio"
@@ -68,7 +68,7 @@ def _icon(role: str) -> str:
 
 
 # Cache resolved icon styles
-_ICON_CACHE: Dict[str, str] = {}
+_ICON_CACHE: dict[str, str] = {}
 
 
 def _get_icon(role: str) -> str:
@@ -120,27 +120,49 @@ NODE_SPECS = [
 # Node centres (icon 78 → +39): corp-user(99,429) dns(419,189) cdn(699,189)
 # alb(559,429) app-a(419,589) app-b(699,589) db-a(419,749) db-b(699,749)
 # efs(1059,589) logs(1059,189) onprem-db(1219,749)
-EDGES: List[Edge] = [
+EDGES: list[Edge] = [
     # 1: the external actor resolves the public zone. Actor → cloud: exits right,
     # enters left, crossing the Account boundary (the whole point of drawing the
     # actor outside it).
-    Edge("e1", "corp-user", "dns", "1", exit=(1.0, 0.25), entry=(0.0, 0.5),
-         points=[(240, 410), (240, 189)]),
+    Edge(
+        "e1",
+        "corp-user",
+        "dns",
+        "1",
+        exit=(1.0, 0.25),
+        entry=(0.0, 0.5),
+        points=[(240, 410), (240, 189)],
+    ),
     # 2: DNS answers with the CDN distribution (same row, straight).
     Edge("e2", "dns", "cdn", "2", exit=(1.0, 0.5), entry=(0.0, 0.5)),
     # 3: CDN origin fetch descends into the VPC's public load balancer. Bottom
     # exit → top entry: a clean vertical drop through the VPC's caption-free
     # entry corridor.
-    Edge("e3", "cdn", "alb", "3", exit=(0.5, 1.0), entry=(0.5, 0.0),
-         points=[(699, 320), (559, 320)]),
+    Edge(
+        "e3", "cdn", "alb", "3", exit=(0.5, 1.0), entry=(0.5, 0.0), points=[(699, 320), (559, 320)]
+    ),
     # 4/5: the load balancer fans out to both AZs — the East–West redundancy
     # dimension. The straight-down branch is not available (neither app node
     # shares the ALB's column), so both branches leave the bottom face on
     # distinct bands and turn in the gap before their target.
-    Edge("e4", "alb", "app-a", "4", exit=(0.25, 1.0), entry=(0.5, 0.0),
-         points=[(539, 510), (419, 510)]),
-    Edge("e5", "alb", "app-b", "5", exit=(0.75, 1.0), entry=(0.5, 0.0),
-         points=[(579, 510), (699, 510)]),
+    Edge(
+        "e4",
+        "alb",
+        "app-a",
+        "4",
+        exit=(0.25, 1.0),
+        entry=(0.5, 0.0),
+        points=[(539, 510), (419, 510)],
+    ),
+    Edge(
+        "e5",
+        "alb",
+        "app-b",
+        "5",
+        exit=(0.75, 1.0),
+        entry=(0.5, 0.0),
+        points=[(579, 510), (699, 510)],
+    ),
     # 6/7: each AZ's application writes to its own database tier (straight down).
     Edge("e6", "app-a", "db-a", "6", exit=(0.5, 1.0), entry=(0.5, 0.0)),
     Edge("e7", "app-b", "db-b", "7", exit=(0.5, 1.0), entry=(0.5, 0.0)),
@@ -151,8 +173,16 @@ EDGES: List[Edge] = [
     # outside the VPC in its own column, so the edge crosses the VPC border.
     Edge("e9", "app-b", "efs", "9", exit=(1.0, 0.5), entry=(0.0, 0.5)),
     # 10: the load balancer ships access logs to the regional bucket (async).
-    Edge("e10", "alb", "logs", "10", dashed=True, exit=(1.0, 0.25), entry=(0.0, 0.5),
-         points=[(880, 410), (880, 189)]),
+    Edge(
+        "e10",
+        "alb",
+        "logs",
+        "10",
+        dashed=True,
+        exit=(1.0, 0.25),
+        entry=(0.0, 0.5),
+        points=[(880, 410), (880, 189)],
+    ),
     # 11: the hybrid edge — an in-VPC application replicating to the on-premises
     # database. It visibly crosses OUT of the VPC, out of the Account, and INTO
     # the on-premises boundary.
@@ -191,26 +221,39 @@ def build() -> str:
     boundaries = [
         # Account ⊃ VPC ⊃ (az-a | az-b). Top padding reserves each container's
         # own caption strip (30) plus one grid-step of clearance (30).
-        Boundary("boundary-account", "Account 111122223333",
-                 x=300, y=60, w=840, h=890, style=STYLE_ACCOUNT),
-        Boundary("boundary-vpc", "vpc-hybrid 10.0.0.0/16",
-                 x=330, y=280, w=600, h=640, style=STYLE_VPC),
+        Boundary(
+            "boundary-account",
+            "Account 111122223333",
+            x=300,
+            y=60,
+            w=840,
+            h=890,
+            style=STYLE_ACCOUNT,
+        ),
+        Boundary(
+            "boundary-vpc", "vpc-hybrid 10.0.0.0/16", x=330, y=280, w=600, h=640, style=STYLE_VPC
+        ),
         # Peer AZ bands: same top edge and height, side by side — the East–West
         # redundancy dimension of a North–South layout.
-        Boundary("boundary-az-a", "az-eu-central-1a",
-                 x=360, y=530, w=258, h=360, style=STYLE_AZ),
-        Boundary("boundary-az-b", "az-eu-central-1b",
-                 x=640, y=530, w=258, h=360, style=STYLE_AZ),
+        Boundary("boundary-az-a", "az-eu-central-1a", x=360, y=530, w=258, h=360, style=STYLE_AZ),
+        Boundary("boundary-az-b", "az-eu-central-1b", x=640, y=530, w=258, h=360, style=STYLE_AZ),
         # Disjoint sibling of the Account — the on-premises estate is not in the
         # cloud, so it never nests inside the Account boundary. D8: shifted left
         # to x=1150 (Account ends at 1140, so a ≥ grid-step gap keeps it a
         # disjoint sibling) and narrowed to w=150 around the onprem-db node so
         # the outermost container ends at 1300 and the Flow/Legend block fits the
         # flow budget.
-        Boundary("boundary-onprem", "on-premises datacenter",
-                 x=1150, y=650, w=150, h=300, style=STYLE_ONPREM),
+        Boundary(
+            "boundary-onprem",
+            "on-premises datacenter",
+            x=1150,
+            y=650,
+            w=150,
+            h=300,
+            style=STYLE_ONPREM,
+        ),
     ]
-    nodes: List[Node] = [
+    nodes: list[Node] = [
         Node(id=nid, label=label, x=x, y=y, render=builtin_icon(_get_icon(role)))
         for (nid, label, role, x, y) in NODE_SPECS
     ]
@@ -242,7 +285,7 @@ def _first_diff_line(expected: str, actual: str) -> str:
     every generator's ``--check`` reports a stale file identically."""
     exp_lines = expected.splitlines()
     act_lines = actual.splitlines()
-    for i, (e, a) in enumerate(zip(exp_lines, act_lines), start=1):
+    for i, (e, a) in enumerate(zip(exp_lines, act_lines, strict=False), start=1):
         if e != a:
             return f"line {i}: committed {e!r} != regenerated {a!r}"
     if len(exp_lines) != len(act_lines):
@@ -259,25 +302,26 @@ def _check_one(path: Path, regenerated: str, prog: str) -> bool:
     prints a clear ``STALE: regenerate`` message naming the file and returns
     ``False``. Writes nothing."""
     if not path.exists():
-        print(f"{prog}: STALE: regenerate {path} — committed file is missing",
-              file=sys.stderr)
+        print(f"{prog}: STALE: regenerate {path} — committed file is missing", file=sys.stderr)
         return False
     committed = path.read_text(encoding="utf-8")
     if committed == regenerated:
         return True
-    print(f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
-          file=sys.stderr)
+    print(
+        f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
+        file=sys.stderr,
+    )
     return False
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="build_aws_infra_example")
     parser.add_argument("--stdout", action="store_true")
     parser.add_argument(
         "--check",
         action="store_true",
         help="compare regenerated output byte-for-byte with the committed file "
-             "without writing; exit non-zero if it is stale or missing",
+        "without writing; exit non-zero if it is stale or missing",
     )
     parser.add_argument("--out", default=str(OUT))
     args = parser.parse_args(argv)

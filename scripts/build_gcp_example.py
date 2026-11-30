@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rule_engine.diagram_layout import image_icon  # noqa: E402
 from genai_pipeline_common import GenaiSkin, run_cli  # noqa: E402
+from rule_engine.diagram_layout import image_icon  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OUT = REPO_ROOT / "examples" / "gcp" / "01-gcp-vertex-pipeline.drawio"
@@ -45,10 +45,15 @@ _ICONS = {
     "obj": f"{_CORE}/Cloud Storage/SVG/Cloud_Storage-512-color.svg",
 }
 LABELS = {
-    "api": "api-gateway", "lb": "load-balancer", "queue": "pubsub-events",
-    "sec": "secret-manager", "ingest": "ingest-function",
+    "api": "api-gateway",
+    "lb": "load-balancer",
+    "queue": "pubsub-events",
+    "sec": "secret-manager",
+    "ingest": "ingest-function",
     "hub": "gemini-agent-platform",
-    "train": "training-gke", "sql": "cloud-sql", "obj": "model-storage",
+    "train": "training-gke",
+    "sql": "cloud-sql",
+    "obj": "model-storage",
 }
 FLOW_LINES = (
     "Flow",
@@ -68,8 +73,11 @@ def skin() -> GenaiSkin:
     return GenaiSkin(
         provider="gcp",
         renderers={nid: image_icon(path) for nid, path in _ICONS.items()},
-        labels=LABELS, account_label="project-acme-prod", region="us-central1",
-        network_name="prod", flow_lines=FLOW_LINES,
+        labels=LABELS,
+        account_label="project-acme-prod",
+        region="us-central1",
+        network_name="prod",
+        flow_lines=FLOW_LINES,
         title="gcp vertex-pipeline — acme-prod / us-central1 | 2026-09-30 | v2",
         diagram_id="gcp-vertex-pipeline",
         # Apigee is a REGIONAL product, so the API front door sits inside the

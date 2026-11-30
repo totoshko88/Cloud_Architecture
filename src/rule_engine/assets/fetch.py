@@ -44,9 +44,9 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
-from dataclasses import asdict, dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 __all__ = [
     "AssetSource",
@@ -138,9 +138,7 @@ ASSET_SOURCES: dict[str, tuple[AssetSource, ...]] = {
             provider="aws",
             asset_pack="AWS Architecture Icons",
             icon_source="custom",
-            urls=(
-                "https://d1.awsstatic.com/webteam/architecture-icons/Asset-Package.zip",
-            ),
+            urls=("https://d1.awsstatic.com/webteam/architecture-icons/Asset-Package.zip",),
             archive_kind="zip",
             description="Official AWS Architecture Icons asset package (supplementary to mxgraph.aws4).",
         ),
@@ -150,9 +148,7 @@ ASSET_SOURCES: dict[str, tuple[AssetSource, ...]] = {
             provider="azure",
             asset_pack="Azure architecture icons V24",
             icon_source="custom",
-            urls=(
-                "https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V24.zip",
-            ),
+            urls=("https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V24.zip",),
             archive_kind="zip",
             description="Microsoft Azure public service / architecture icon set, version V24.",
         ),
@@ -162,9 +158,7 @@ ASSET_SOURCES: dict[str, tuple[AssetSource, ...]] = {
             provider="gcp",
             asset_pack="GCP architecture icons (category + core-products)",
             icon_source="custom",
-            urls=(
-                "https://cloud.google.com/static/architecture/images/icons.zip",
-            ),
+            urls=("https://cloud.google.com/static/architecture/images/icons.zip",),
             archive_kind="zip",
             description="Google Cloud architecture icons: category icon set plus core-products icon set.",
         ),
@@ -288,9 +282,11 @@ def _write_source_marker(target_dir: Path, source: AssetSource, result: FetchRes
 def _download(url: str, dest: Path, timeout: float) -> None:
     """Download ``url`` to ``dest``. Raises ``urllib.error.URLError`` on failure."""
     req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetch/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as response:  # noqa: S310 (declared source URLs)
-        with dest.open("wb") as fh:
-            shutil.copyfileobj(response, fh)
+    with (
+        urllib.request.urlopen(req, timeout=timeout) as response,  # noqa: S310 (declared source URLs)
+        dest.open("wb") as fh,
+    ):
+        shutil.copyfileobj(response, fh)
 
 
 def _unpack_zip(archive: Path, target_dir: Path) -> None:
@@ -446,12 +442,18 @@ def _main(argv: list[str] | None = None) -> int:
     """
     import argparse
 
-    parser = argparse.ArgumentParser(description="Stage provider asset packs into assets/<provider>/.")
-    parser.add_argument("providers", nargs="*", choices=list(PROVIDERS),
-                        help="Providers to fetch (default: all).")
-    parser.add_argument("--assets-root", type=Path, default=None,
-                        help="Override the assets/ staging directory.")
-    parser.add_argument("--timeout", type=float, default=30.0, help="Per-download timeout in seconds.")
+    parser = argparse.ArgumentParser(
+        description="Stage provider asset packs into assets/<provider>/."
+    )
+    parser.add_argument(
+        "providers", nargs="*", choices=list(PROVIDERS), help="Providers to fetch (default: all)."
+    )
+    parser.add_argument(
+        "--assets-root", type=Path, default=None, help="Override the assets/ staging directory."
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=30.0, help="Per-download timeout in seconds."
+    )
     args = parser.parse_args(argv)
 
     selected = args.providers or None

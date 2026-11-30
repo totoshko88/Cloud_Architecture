@@ -24,76 +24,78 @@ imported those names already exist on the partially-initialised
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
-
 from dataclasses import replace
 
 try:  # package-relative import when used as ``rule_engine.layout.place``
-    from ..diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE, COL_STEP, ROW_STEP
+    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP  # noqa: F401
     from ..geometry import (
-        Box, LABEL_BAND, CONTAINER_LABEL_BAND, caption_lines,
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        Box,
+        caption_lines,
         container_caption_need,
     )
     from ..text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W
     from ..text_metrics import UNKNOWN_STYLE_CAPTION_INSET as _CONTAINER_LABEL_INSET
-    from .model import DiagramSpec
     from .base import (
-        SpecError,
-        TOP_LANE,
-        _top_lane_containers,
         _ORIGIN,
-        _snap,
-        _grid_ceil,
-        col_step,
-        _validate_spec,
-        _secondary_axis,
-        _place_base,
-        _region_secondary_offset,
-        _region_primary_rebase,
-        _region_band_offsets,
-        _extent,
-        _with_extent,
-        _container_axes,
-        _children_of,
+        TOP_LANE,
+        SpecError,
         _assign_nodes_to_leaves,
         _bbox,
-        _stack_peer_azs_in_vpc,
+        _children_of,
+        _container_axes,
         _equalize_peer_widths,
+        _extent,
+        _grid_ceil,
+        _place_base,
+        _region_band_offsets,
+        _region_primary_rebase,  # noqa: F401
+        _region_secondary_offset,  # noqa: F401
+        _secondary_axis,
         _size_account,
+        _snap,
+        _stack_peer_azs_in_vpc,
+        _top_lane_containers,
+        _validate_spec,
+        _with_extent,
+        col_step,
     )
+    from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE, COL_STEP, ROW_STEP  # type: ignore[no-redef]
+    from diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE  # type: ignore[no-redef]
     from geometry import (  # type: ignore[no-redef]
-        Box, LABEL_BAND, CONTAINER_LABEL_BAND, caption_lines,
+        CONTAINER_LABEL_BAND,
+        LABEL_BAND,
+        Box,
+        caption_lines,
         container_caption_need,
     )
-    from text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W  # type: ignore[no-redef]
-    from text_metrics import UNKNOWN_STYLE_CAPTION_INSET as _CONTAINER_LABEL_INSET  # type: ignore[no-redef]
-    from layout.model import DiagramSpec  # type: ignore[no-redef]
     from layout.base import (  # type: ignore[no-redef]
-        SpecError,
-        TOP_LANE,
-        _top_lane_containers,
         _ORIGIN,
-        _snap,
-        _grid_ceil,
-        col_step,
-        _validate_spec,
-        _secondary_axis,
-        _place_base,
-        _region_secondary_offset,
-        _region_primary_rebase,
-        _region_band_offsets,
-        _extent,
-        _with_extent,
-        _container_axes,
-        _children_of,
+        TOP_LANE,
+        SpecError,
         _assign_nodes_to_leaves,
         _bbox,
-        _stack_peer_azs_in_vpc,
+        _children_of,
+        _container_axes,
         _equalize_peer_widths,
+        _extent,
+        _grid_ceil,
+        _place_base,
+        _region_band_offsets,
+        _secondary_axis,
         _size_account,
+        _snap,
+        _stack_peer_azs_in_vpc,
+        _top_lane_containers,
+        _validate_spec,
+        _with_extent,
+        col_step,
     )
+    from layout.model import DiagramSpec  # type: ignore[no-redef]
+    from text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W  # type: ignore[no-redef]
+    from text_metrics import UNKNOWN_STYLE_CAPTION_INSET as _CONTAINER_LABEL_INSET  # type: ignore[no-redef]
 
 
 #: Theme 21/18 (1.10.10): the kinds that form the EXTERNAL band — a peer AWS
@@ -102,6 +104,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
 #: :func:`_wrap_external_bands` so a long row of peers stacks instead of running
 #: the canvas ever wider (which `canvas-quality` → aspect-ratio penalises).
 _EXTERNAL_BAND_KINDS = frozenset({"peer_account", "external_cloud"})
+
 
 #: Horizontal gap between two external sibling boxes on one band, and the
 #: vertical gap between stacked external bands. One region step keeps a clear
@@ -112,12 +115,12 @@ def _external_band_gap() -> int:
     return _grid_ceil(col_step())
 
 
-def _external_groups(spec: DiagramSpec) -> Dict[str, list]:
+def _external_groups(spec: DiagramSpec) -> dict[str, list]:
     """``boundary id -> member node ids`` (declared order) of the external
     sibling bands (peer_account / external_cloud), or ``{}`` when the spec
     declares fewer than two: one band is not a sibling group."""
     kind_of = {c.id: c.kind for c in spec.containers}
-    groups: Dict[str, list] = {}
+    groups: dict[str, list] = {}
     for n in spec.nodes:
         if n.container is not None and kind_of.get(n.container) in _EXTERNAL_BAND_KINDS:
             groups.setdefault(n.container, []).append(n.id)
@@ -149,7 +152,7 @@ def external_band_pitch(spec: DiagramSpec) -> int:
     return max(_grid_ceil(col_step()), _grid_ceil(widest + 2 * GRID))
 
 
-def _repitch_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str, Box]:
+def _repitch_external_bands(placed: dict[str, Box], spec: DiagramSpec) -> dict[str, Box]:
     """Re-space each external band's slot columns at :func:`external_band_pitch`,
     keeping its first column where it is (relative order and rows unchanged)."""
     groups = _external_groups(spec)
@@ -166,7 +169,7 @@ def _repitch_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[s
     return out
 
 
-def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str, Box]:
+def _wrap_external_bands(placed: dict[str, Box], spec: DiagramSpec) -> dict[str, Box]:
     """Stack external sibling boxes (peer_account / external_cloud) into rows.
 
     Theme 21/18. A spec may declare several peer-account / external-cloud
@@ -197,11 +200,11 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
 
     # Band extent of each group: its slot cells (pitch-wide, centred on each
     # column) across, icon + caption band down.
-    def _footprint(box: Box) -> Tuple[int, int, int, int]:
+    def _footprint(box: Box) -> tuple[int, int, int, int]:
         cx = box.x + box.w / 2.0
         return (cx - half, box.y, cx + half, box.y + box.h + LABEL_BAND)
 
-    group_bbox: Dict[str, Tuple[int, int, int, int]] = {}
+    group_bbox: dict[str, tuple[int, int, int, int]] = {}
     for gid, ids in groups.items():
         xs1 = min(_footprint(placed[i])[0] for i in ids)
         ys1 = min(_footprint(placed[i])[1] for i in ids)
@@ -222,7 +225,7 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
     external_ids_all = {i for ids in groups.values() for i in ids}
     _node_x = {nid: b.x for nid, b in placed.items()}
 
-    def _affinity(gid: str) -> Tuple[int, float, int]:
+    def _affinity(gid: str) -> tuple[int, float, int]:
         members = set(groups[gid])
         targets = []
         for e in spec.edges:
@@ -248,13 +251,13 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
         subj_left = min(b.x for b in inner)
         subj_right = max(b.x + b.w for b in inner)
         subj_top = min(b.y for b in inner)
-        subj_bottom = max(b.y + b.h for b in inner)
+        max(b.y + b.h for b in inner)
         band_left = subj_left
         max_right = max(subj_right, subj_left + 2 * col_step())
     else:  # pragma: no cover - external-only spec is not a real diagram
         band_left = _ORIGIN[0]
         max_right = band_left + 2 * col_step()
-        subj_top = subj_bottom = None
+        subj_top = None
 
     # The external band starts one gap below the lowest external row as placed
     # (``_place_base`` already drops it below the account); keep that top.
@@ -305,17 +308,13 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
     # with ≥ 2 pure-external groups, so every other diagram — and the whole
     # shipped golden corpus, which declares no external bands at all — is inert.
     pure_groups = [g for g in order if _affinity(g)[0] == 1]
-    stack_pure = (
-        subj_top is not None
-        and band_top < subj_top
-        and len(pure_groups) >= 2
-    )
+    stack_pure = subj_top is not None and band_top < subj_top and len(pure_groups) >= 2
     linked_order = [g for g in order if g not in pure_groups] if stack_pure else order
 
     cur_x = band_left
     cur_y = band_top
     col_base_x = band_left
-    moves: Dict[str, Tuple[int, int]] = {}
+    moves: dict[str, tuple[int, int]] = {}
     for gid in linked_order:
         gx1, gy1, gx2, gy2 = group_bbox[gid]
         gw = gx2 - gx1
@@ -344,9 +343,11 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
         # keeping a clear gap. The column's left edge is a single shared x; each
         # band drops one footprint-height below the previous. Order top→bottom
         # by declared order (stable), so the stack reads in the spec's intent.
-        linked_right = max(
-            (group_bbox[g][2] + moves[g][0]) for g in linked_order
-        ) if linked_order else max_right
+        linked_right = (
+            max((group_bbox[g][2] + moves[g][0]) for g in linked_order)
+            if linked_order
+            else max_right
+        )
         stack_x = _snap(max(linked_right, max_right) + _external_band_gap())
         stack_y = band_top
         for gid in pure_groups:
@@ -382,6 +383,7 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
     # non-overlapping bands are by definition clear of the subject's x-span,
     # raising the subject into their y-range collides with none of them.
     if inner and subj_top is not None and band_top < subj_top:
+
         def _band_box(gid):
             gx1, gy1, gx2, gy2 = group_bbox[gid]
             dx, dy = moves[gid]
@@ -419,8 +421,8 @@ def _wrap_external_bands(placed: Dict[str, Box], spec: DiagramSpec) -> Dict[str,
 
 
 def lift_subject_over_external_lane(
-    placed: Dict[str, Box], containers: Dict[str, Box], spec: DiagramSpec
-) -> Tuple[Dict[str, Box], Dict[str, Box]]:
+    placed: dict[str, Box], containers: dict[str, Box], spec: DiagramSpec
+) -> tuple[dict[str, Box], dict[str, Box]]:
     """Theme 44: lift an account subject that hangs too far below its overhead
     external lane (SEP 03/08). The companion of Theme 42 for the PLAIN external-
     lane case (externals as ordinary ``actors``-lane nodes above an ``account``
@@ -441,6 +443,7 @@ def lift_subject_over_external_lane(
     goldens; the k8s cluster, whose Ingress actor sits a full drop above it, is
     the one that legitimately tightens)."""
     from .base import EXTERNAL_LANES
+
     acct_ids = [c.id for c in spec.containers if c.kind == "account"]
     if not acct_ids:
         return placed, containers
@@ -454,9 +457,9 @@ def lift_subject_over_external_lane(
         return placed, containers
     # External nodes above the account box that x-overlap its columns.
     overhead = [
-        b for b in exts
-        if b.y + b.h <= acct.y
-        and not (b.x + b.w <= acct.x or acct.x + acct.w <= b.x)
+        b
+        for b in exts
+        if b.y + b.h <= acct.y and not (b.x + b.w <= acct.x or acct.x + acct.w <= b.x)
     ]
     if not overhead:
         return placed, containers
@@ -474,11 +477,9 @@ def lift_subject_over_external_lane(
         changed = False
         for cid, par in parent_of.items():
             if par in acct_descendants and cid not in acct_descendants:
-                acct_descendants.add(cid); changed = True
-    inner_node_ids = {
-        n.id for n in spec.nodes
-        if n.lane not in EXTERNAL_LANES
-    }
+                acct_descendants.add(cid)
+                changed = True
+    inner_node_ids = {n.id for n in spec.nodes if n.lane not in EXTERNAL_LANES}
     out_nodes = dict(placed)
     for nid in inner_node_ids:
         b = out_nodes.get(nid)
@@ -492,7 +493,7 @@ def lift_subject_over_external_lane(
     return out_nodes, out_conts
 
 
-def place_nodes(spec: DiagramSpec) -> Dict[str, Box]:
+def place_nodes(spec: DiagramSpec) -> dict[str, Box]:
     """Place every node on the lane grid, returning ``id -> Box`` (Req 3).
 
     Placement is pure and coordinate-free in its input: each node's ``x``/``y``
@@ -544,7 +545,7 @@ def place_nodes(spec: DiagramSpec) -> Dict[str, Box]:
     primary = "y" if spec.axis == "north-south" else "x"
     band_offsets = _region_band_offsets(spec, base)
 
-    placed: Dict[str, Box] = {}
+    placed: dict[str, Box] = {}
     for node in spec.nodes:
         box = base[node.id]
         off, lift = band_offsets.get(node.region, (0, 0))
@@ -584,11 +585,11 @@ def place_nodes(spec: DiagramSpec) -> Dict[str, Box]:
 
 
 def size_containers(
-    placed: Dict[str, Box],
+    placed: dict[str, Box],
     spec: DiagramSpec,
     pad: int = CONTAINER_PAD,
-    min_w: Optional[Dict[str, int]] = None,
-) -> Dict[str, Box]:
+    min_w: dict[str, int] | None = None,
+) -> dict[str, Box]:
     """Size every container bottom-up, returning ``id -> Box`` (Req 4).
 
     * **Bottom-up footprint bounding box + pad** — each container's box wraps
@@ -629,7 +630,7 @@ def size_containers(
     primary, secondary = _container_axes(spec)
     leaf_nodes = _assign_nodes_to_leaves(spec, placed)
     child_containers = _children_of(spec)
-    kind_of = {c.id: c.kind for c in spec.containers}
+    {c.id: c.kind for c in spec.containers}
     # 1.10.6: containers whose first row is entered from the side reserve one
     # corridor lane below their caption strip (``_top_lane_containers``).
     lane_containers = _top_lane_containers(spec)
@@ -637,7 +638,7 @@ def size_containers(
     pitch = external_band_pitch(spec)
     min_w = min_w or {}
 
-    boxes: Dict[str, Box] = {}
+    boxes: dict[str, Box] = {}
 
     def _size(cid: str) -> Box:
         if cid in boxes:
@@ -647,10 +648,7 @@ def size_containers(
             child_boxes.append(_size(child.id))
         child_boxes.extend(placed[nid] for nid in leaf_nodes.get(cid, []))
         if not child_boxes:
-            raise SpecError(
-                f"container {cid!r} has no children to size around "
-                "(empty region band)"
-            )
+            raise SpecError(f"container {cid!r} has no children to size around (empty region band)")
         x0, y0, x1, y1 = _bbox(child_boxes)
         top = pad + CONTAINER_LABEL_BAND  # reserve the caption strip (see below)
         if cid in lane_containers:
@@ -715,8 +713,7 @@ def size_containers(
     for c in spec.containers:
         if c.kind in ("account", "az"):
             continue
-        children = [boxes[ch.id] for ch in child_containers.get(c.id, [])
-                    if ch.id in boxes]
+        children = [boxes[ch.id] for ch in child_containers.get(c.id, []) if ch.id in boxes]
         children.extend(placed[nid] for nid in leaf_nodes.get(c.id, []))
         if not children:
             continue
@@ -744,8 +741,8 @@ _CAPTION_FIT_PASSES = 8
 
 
 def fit_container_captions(
-    placed: Dict[str, Box], spec: DiagramSpec, pad: int = CONTAINER_PAD
-) -> Tuple[Dict[str, Box], Dict[str, Box]]:
+    placed: dict[str, Box], spec: DiagramSpec, pad: int = CONTAINER_PAD
+) -> tuple[dict[str, Box], dict[str, Box]]:
     """Size the containers so every caption fits its box (1.10.12 WS6, C4).
 
     A container is sized from its children, so a one-node VPC with a long
@@ -763,7 +760,7 @@ def fit_container_captions(
     Returns ``(placed, containers)``."""
     captions = dict(getattr(spec, "container_captions", ()) or ())
     styles = dict(getattr(spec, "container_styles", ()) or ())
-    min_w: Dict[str, int] = {}
+    min_w: dict[str, int] = {}
     containers = size_containers(placed, spec, pad, min_w)
     if not captions:
         return placed, containers
@@ -803,9 +800,11 @@ def _translate(box: Box, dx: float, dy: float) -> Box:
 
 
 def compact_external_bands(
-    placed: Dict[str, Box], containers: Dict[str, Box], spec: DiagramSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
     pad: int = CONTAINER_PAD,
-) -> Tuple[Dict[str, Box], Dict[str, Box]]:
+) -> tuple[dict[str, Box], dict[str, Box]]:
     """Pull the external bands to one pad from the account (1.10.12 WS6, C9).
 
     Two cases, both pure translations of whole bands (box + member nodes), so
@@ -830,19 +829,21 @@ def compact_external_bands(
     a ``container-padding`` spill, so its clearance stays the Theme 44 one.
     Inert for every spec without an external band."""
     from .base import EXTERNAL_LANES
-    band_ids = [c.id for c in spec.containers
-                if c.kind in _EXTERNAL_BAND_KINDS and c.id in containers]
-    acct_id = next((c.id for c in spec.containers
-                    if c.kind == "account" and c.id in containers), None)
+
+    band_ids = [
+        c.id for c in spec.containers if c.kind in _EXTERNAL_BAND_KINDS and c.id in containers
+    ]
+    acct_id = next(
+        (c.id for c in spec.containers if c.kind == "account" and c.id in containers), None
+    )
     if not band_ids or acct_id is None:
         return placed, containers
     acct = containers[acct_id]
-    members: Dict[str, list] = {b: [] for b in band_ids}
+    members: dict[str, list] = {b: [] for b in band_ids}
     for n in spec.nodes:
         if n.container in members:
             members[n.container].append(n.id)
-    ext_free = [n.id for n in spec.nodes
-                if n.lane in EXTERNAL_LANES and n.container not in members]
+    ext_free = [n.id for n in spec.nodes if n.lane in EXTERNAL_LANES and n.container not in members]
     out_n, out_c = dict(placed), dict(containers)
 
     def _move(bid: str, dx: float, dy: float) -> None:
@@ -928,7 +929,7 @@ def compact_external_bands(
     return out_n, out_c
 
 
-def place_and_size(spec: DiagramSpec) -> Tuple[Dict[str, Box], Dict[str, Box]]:
+def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     """``place → size (+ caption fit) → Theme 44 lift → external-band
     compaction → in-VPC centring``: the placement stage every layout path shares
     (the scored and legacy pipelines and the ordering proxy)."""
@@ -941,8 +942,8 @@ def place_and_size(spec: DiagramSpec) -> Tuple[Dict[str, Box], Dict[str, Box]]:
 
 
 def centre_block_in_vpc(
-    placed: Dict[str, Box], containers: Dict[str, Box], spec: DiagramSpec
-) -> Dict[str, Box]:
+    placed: dict[str, Box], containers: dict[str, Box], spec: DiagramSpec
+) -> dict[str, Box]:
     """Centre each region's node block inside its VPC box (Req 3.4).
 
     For each ``vpc`` container, compute its member nodes' block centre along the
@@ -962,8 +963,7 @@ def centre_block_in_vpc(
     # the VPC above the AZ boxes). When the vpc has no az children, its own
     # directly-assigned nodes are the members.
     def _vpc_members(vpc_id: str) -> list:
-        az_children = [c.id for c in child_containers.get(vpc_id, [])
-                       if kind_of.get(c.id) == "az"]
+        az_children = [c.id for c in child_containers.get(vpc_id, []) if kind_of.get(c.id) == "az"]
         members: list = list(leaf_nodes.get(vpc_id, []))
         for az in az_children:
             members.extend(leaf_nodes.get(az, []))

@@ -47,15 +47,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any
 
 from rule_engine import secret_safety
 from rule_engine.constants import PROVIDERS as _PROVIDERS
 from rule_engine.identity import content_identity, native_identity
-
 
 # ---------------------------------------------------------------------------
 # Provider read-only verb contracts (inventory-standards.md §1, provider-profiles)
@@ -78,7 +78,7 @@ from rule_engine.identity import content_identity, native_identity
 # two accepted spellings of each prefix are listed explicitly, so the boundary
 # stays case-sensitive. Kebab case (``describe-instances``, the form the
 # inventory-standards §6 examples use) is accepted too.
-_READ_ONLY_VERB_PATTERNS: Dict[str, Tuple[re.Pattern[str], ...]] = {
+_READ_ONLY_VERB_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "aws": (
         re.compile(r"^(?:list|List)(?:$|[_-]|[A-Z])"),
         re.compile(r"^(?:describe|Describe)(?:$|[_-]|[A-Z])"),
@@ -165,7 +165,7 @@ _SHELL_META_RE = re.compile(r"[;&|<>`$\\\n\r]")
 # Those patterns are scoped to the provider whose command they describe.
 _ALL = None
 _AZURE = frozenset({"azure"})
-_SECRET_VERB_PATTERNS: Tuple[Tuple[re.Pattern[str], Optional[frozenset]], ...] = (
+_SECRET_VERB_PATTERNS: tuple[tuple[re.Pattern[str], frozenset | None], ...] = (
     # Secrets Manager GetSecretValue / BatchGetSecretValue.
     (re.compile(r"(?:^|_)secret_value(?:_|$)"), _ALL),
     # OCI ``secrets secret-bundle get`` (returns the secret content).
@@ -265,12 +265,12 @@ class CollectionResult:
     """The result of a collection run."""
 
     snapshot_folder: str
-    manifest: Dict[str, Any]
-    failures: List[Dict[str, str]] = field(default_factory=list)
+    manifest: dict[str, Any]
+    failures: list[dict[str, str]] = field(default_factory=list)
     mutating_verbs_executed: int = 0
-    rejected_verbs: List[Dict[str, str]] = field(default_factory=list)
+    rejected_verbs: list[dict[str, str]] = field(default_factory=list)
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "snapshot_folder": self.snapshot_folder,
             "manifest": self.manifest,
@@ -286,7 +286,7 @@ class ProviderError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def _verb_segments(verb: str) -> List[str]:
+def _verb_segments(verb: str) -> list[str]:
     """Split a verb name into lowercase alphanumeric segments."""
     # Take only the terminal command word for CLI-style verbs like
     # "az storage account list" as well as the full name for camel/snake verbs.
@@ -313,7 +313,7 @@ def has_shell_metacharacters(verb: str) -> bool:
     return bool(_SHELL_META_RE.search(verb))
 
 
-def is_secret_verb(verb: str, provider: Optional[str] = None) -> bool:
+def is_secret_verb(verb: str, provider: str | None = None) -> bool:
     """Return True when ``verb`` returns a secret value or mints a credential.
 
     Such operations are read-only in the provider's sense but violate
@@ -334,7 +334,7 @@ def is_secret_verb(verb: str, provider: Optional[str] = None) -> bool:
     )
 
 
-def rejection_reason(provider: str, verb: str) -> Optional[str]:
+def rejection_reason(provider: str, verb: str) -> str | None:
     """Return why ``verb`` may not run for ``provider``, or ``None`` if it may.
 
     The checks run in order of severity, so a verb that is both chained and
@@ -369,15 +369,13 @@ def is_read_only_verb(provider: str, verb: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def snapshot_folder_name(
-    provider: str, boundary_id: str, region: str, started_at: datetime
-) -> str:
+def snapshot_folder_name(provider: str, boundary_id: str, region: str, started_at: datetime) -> str:
     """Build the mandated snapshot folder name.
 
     ``inventory-<provider>-<boundary-id>-<region>-<YYYY-MM-DD_HHMM>`` where the
     timestamp is the UTC collection start.
     """
-    ts = started_at.astimezone(timezone.utc).strftime("%Y-%m-%d_%H%M")
+    ts = started_at.astimezone(UTC).strftime("%Y-%m-%d_%H%M")
     return f"inventory-{provider}-{boundary_id}-{region}-{ts}"
 
 
@@ -416,7 +414,13 @@ def _render_manifest_md(manifest: Mapping[str, Any]) -> str:
     # Surface non-fatal failures in the human-readable manifest as well.
     failures = manifest.get("failures") or []
     if failures:
-        lines += ["", "## Enumeration failures (non-fatal)", "", "| Service | Reason |", "| --- | --- |"]
+        lines += [
+            "",
+            "## Enumeration failures (non-fatal)",
+            "",
+            "| Service | Reason |",
+            "| --- | --- |",
+        ]
         for fail in failures:
             lines.append(f"| {fail.get('service', '')} | {fail.get('reason', '')} |")
 
@@ -513,15 +517,11 @@ def _validate_target(root: Path, boundary_id: str, region: str, folder: str) -> 
             f"unsafe boundary_id {boundary_id!r}: must match {BOUNDARY_RE.pattern}"
         )
     if not BOUNDARY_RE.match(region):
-        raise CollectorInputError(
-            f"unsafe region {region!r}: must match {BOUNDARY_RE.pattern}"
-        )
+        raise CollectorInputError(f"unsafe region {region!r}: must match {BOUNDARY_RE.pattern}")
     resolved_root = root.resolve()
     target = (root / folder).resolve()
     if target != resolved_root and resolved_root not in target.parents:
-        raise CollectorInputError(
-            f"snapshot path {target} escapes output_root {resolved_root}"
-        )
+        raise CollectorInputError(f"snapshot path {target} escapes output_root {resolved_root}")
     return target
 
 
@@ -551,8 +551,8 @@ _RESOURCE_DIRNAME_MAX = 100
 def _resource_dirname(
     service: str,
     identity: str,
-    taken: Dict[str, str],
-    resource: Optional[Mapping[str, Any]] = None,
+    taken: dict[str, str],
+    resource: Mapping[str, Any] | None = None,
 ) -> str:
     """Return a collision-free ``<slug(service)>-<slug(identity)>`` folder name.
 
@@ -593,9 +593,7 @@ def _resource_dirname(
             ensure_ascii=False,
             default=str,
         )
-        dup_hash = hashlib.sha256(
-            (identity + canonical).encode("utf-8")
-        ).hexdigest()[:8]
+        dup_hash = hashlib.sha256((identity + canonical).encode("utf-8")).hexdigest()[:8]
         stem = anchor[: _RESOURCE_DIRNAME_MAX - 9]
         candidate = _fit(f"{stem}-{dup_hash}")
         n = 2
@@ -643,15 +641,15 @@ def collect(
     boundary_id: str,
     region: str,
     *,
-    output_root: Optional[str | Path] = None,
-    enumerators: Optional[Sequence[Enumerator | Mapping[str, Any]]] = None,
+    output_root: str | Path | None = None,
+    enumerators: Sequence[Enumerator | Mapping[str, Any]] | None = None,
     caller_identity: str = "read-only-inventory-collector",
-    tool_versions: Optional[Mapping[str, str]] = None,
-    region_set: Optional[Sequence[str]] = None,
-    cost_endpoint: Optional[str] = None,
+    tool_versions: Mapping[str, str] | None = None,
+    region_set: Sequence[str] | None = None,
+    cost_endpoint: str | None = None,
     collect_cost: bool = False,
-    started_at: Optional[datetime] = None,
-) -> Dict[str, Any]:
+    started_at: datetime | None = None,
+) -> dict[str, Any]:
     """Collect a read-only inventory Snapshot for one provider boundary.
 
     Parameters
@@ -692,11 +690,9 @@ def collect(
         ``{"snapshot_folder": <path str>, "manifest": <manifest dict>}``.
     """
     if provider not in _PROVIDERS:
-        raise ProviderError(
-            f"unknown provider {provider!r}; expected one of {_PROVIDERS}"
-        )
+        raise ProviderError(f"unknown provider {provider!r}; expected one of {_PROVIDERS}")
 
-    start = started_at or datetime.now(timezone.utc)
+    start = started_at or datetime.now(UTC)
     root = Path(output_root) if output_root is not None else Path.cwd()
 
     folder_name = snapshot_folder_name(provider, boundary_id, region, start)
@@ -710,28 +706,25 @@ def collect(
     resources_dir.mkdir(parents=True, exist_ok=True)
 
     # Normalize enumerators to Enumerator instances.
-    norm_enumerators: List[Enumerator] = []
+    norm_enumerators: list[Enumerator] = []
     for enum in enumerators or ():
         if isinstance(enum, Enumerator):
             norm_enumerators.append(enum)
         elif isinstance(enum, Mapping):
             norm_enumerators.append(
-                Enumerator(
-                    service=enum["service"], verb=enum["verb"], fn=enum["fn"]
-                )
+                Enumerator(service=enum["service"], verb=enum["verb"], fn=enum["fn"])
             )
         else:  # pragma: no cover - defensive
             raise TypeError(
-                "each enumerator must be an Enumerator or a mapping with "
-                "service/verb/fn keys"
+                "each enumerator must be an Enumerator or a mapping with service/verb/fn keys"
             )
 
-    failures: List[Dict[str, str]] = []
-    rejected: List[Dict[str, str]] = []
+    failures: list[dict[str, str]] = []
+    rejected: list[dict[str, str]] = []
     mutating_executed = 0  # invariant: stays zero — mutating verbs never run
 
     # service -> list of redacted resource metadata dicts
-    service_resources: Dict[str, List[Dict[str, Any]]] = {}
+    service_resources: dict[str, list[dict[str, Any]]] = {}
 
     for enum in norm_enumerators:
         # Read-only enforcement: reject anything not matching the profile's
@@ -771,8 +764,8 @@ def collect(
     # collision or a lossy slug), so a write never targets an existing
     # resource.json. A same-identity duplicate is written under a hashed
     # subfolder and recorded in the manifest's ``duplicates`` list (R5.5).
-    taken: Dict[str, str] = {}
-    duplicates: List[Dict[str, str]] = []
+    taken: dict[str, str] = {}
+    duplicates: list[dict[str, str]] = []
     for service, resources in service_resources.items():
         seen_identities: set = set()
         for resource in resources:
@@ -781,9 +774,7 @@ def collect(
             seen_identities.add(identity)
             dirname = _resource_dirname(service, identity, taken, resource=resource)
             if is_duplicate:
-                duplicates.append(
-                    {"service": service, "identity": identity, "dirname": dirname}
-                )
+                duplicates.append({"service": service, "identity": identity, "dirname": dirname})
             sub = resources_dir / dirname
             sub.mkdir(parents=True, exist_ok=True)
             (sub / "resource.json").write_text(
@@ -794,14 +785,18 @@ def collect(
     # failures.json is written (v1.6.1): the "no declared cost endpoint" failure
     # used to be appended after the file was already on disk, so it reached the
     # manifest but never failures.json.
-    cost_note: Optional[str] = None
+    cost_note: str | None = None
     if collect_cost:
         if cost_endpoint:
             cost_note = f"cost data via declared endpoint: {cost_endpoint}"
         else:
             cost_note = "cost collection requested but no declared cost endpoint; skipped"
             failures.append(
-                {"service": "cost", "verb": "cost-endpoint", "reason": "no declared cost endpoint in profile"}
+                {
+                    "service": "cost",
+                    "verb": "cost-endpoint",
+                    "reason": "no declared cost endpoint in profile",
+                }
             )
 
     # Failure reasons are exception text, and provider SDK errors routinely echo
@@ -827,7 +822,7 @@ def collect(
     # Add one for 00-MANIFEST.md, which is written after this count.
     file_count += 1
 
-    manifest: Dict[str, Any] = {
+    manifest: dict[str, Any] = {
         "provider": provider,
         "boundary_id": boundary_id,
         "region_set": resolved_region_set,
@@ -856,9 +851,7 @@ def collect(
     manifest = redact_secrets(manifest)
 
     # Write 00-MANIFEST.md at the snapshot root.
-    (snapshot_dir / "00-MANIFEST.md").write_text(
-        _render_manifest_md(manifest), encoding="utf-8"
-    )
+    (snapshot_dir / "00-MANIFEST.md").write_text(_render_manifest_md(manifest), encoding="utf-8")
 
     result = CollectionResult(
         snapshot_folder=str(snapshot_dir),

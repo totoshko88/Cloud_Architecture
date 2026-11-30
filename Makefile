@@ -4,6 +4,7 @@
 #   make test                  full pytest suite (parallel, pytest-xdist)
 #   make test-fast             suite without the slow and SEP-fixture tests
 #   make test-sep              only the SEP regression-fixture tests
+#   make lint-python           ruff check + ruff format --check + mypy (src, scripts)
 #   make gates                 every CI gate except the test suite
 #   make preflight             every CI gate, then the test suite
 #   make examples              regenerate every example + re-export stale rasters
@@ -14,7 +15,12 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 export PYTHONPATH := src
 
-.PHONY: test test-fast test-sep gates preflight examples examples-check bump bump-dry publish publish-dry
+.PHONY: lint-python test test-fast test-sep gates preflight examples examples-check bump bump-dry publish publish-dry
+
+lint-python:
+	$(PYTHON) -m ruff check src scripts
+	$(PYTHON) -m ruff format --check src scripts
+	$(PYTHON) -m mypy
 
 test:
 	$(PYTHON) -m pytest -q -n auto

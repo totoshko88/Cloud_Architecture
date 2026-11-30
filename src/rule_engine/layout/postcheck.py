@@ -37,10 +37,12 @@ Scope notes
   so judging the layout() geometry reports overprints the published document
   does not have (the kubernetes landscape golden: ``e14`` on ``ns-data``).
 """
+
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .model import PlacedDiagram
 
@@ -58,17 +60,17 @@ BLOCKING_RULES = (
 )
 
 
-def _providers(title: str) -> List[str]:
+def _providers(title: str) -> list[str]:
     from ..constants import PROVIDERS
 
     token = ((title or "").split() or [""])[0].lower()
     return [token] if token in PROVIDERS else list(PROVIDERS)
 
 
-def _container_mappings(providers: Sequence[str]) -> Dict[str, Mapping]:
+def _container_mappings(providers: Sequence[str]) -> dict[str, Mapping]:
     from .. import icon_resolver
 
-    out: Dict[str, Mapping] = {}
+    out: dict[str, Mapping] = {}
     for provider in providers:
         try:
             out[provider] = icon_resolver.load_mapping(provider).get("containers") or {}
@@ -101,10 +103,9 @@ def _styled_spec(placed: PlacedDiagram, providers: Sequence[str]):
         if len(providers) == 1:
             from ..draw_cli import _container_style
 
-            try:
+            # an unknown kind stays unrecognised
+            with contextlib.suppress(Exception):
                 style = _container_style(c.kind, providers[0])
-            except Exception:  # an unknown kind stays unrecognised
-                pass
         styles[c.id] = style
     return replace(spec, container_styles=tuple(sorted(styles.items())))
 
@@ -120,16 +121,19 @@ def _geometry(placed: PlacedDiagram, providers: Sequence[str]):
     try:
         # Every container is styled here, so the serializer writes it under its
         # oracle id (``boundary-<id>``); membership must name the same box.
-        membership = {nid: _oracle_container_id(cid) if cid else ""
-                      for nid, cid in membership_of(placed).items()}
+        membership = {
+            nid: _oracle_container_id(cid) if cid else ""
+            for nid, cid in membership_of(placed).items()
+        }
     except (KeyError, ValueError):
         membership = None
     text = _serialize_candidate(cand, labels, membership=membership)
     return build_geometry(parse_drawio(text.encode("utf-8"), path="<postcheck>.drawio")[0])
 
 
-def _scope_findings(geo, placed: PlacedDiagram, providers: Sequence[str],
-                    mappings: Mapping) -> List[Tuple[str, str]]:
+def _scope_findings(
+    geo, placed: PlacedDiagram, providers: Sequence[str], mappings: Mapping
+) -> list[tuple[str, str]]:
     from ..geometry import check_scope_placement
     from .base import effective_scope, is_vpc_edge, provider_role_scope
 
@@ -139,7 +143,7 @@ def _scope_findings(geo, placed: PlacedDiagram, providers: Sequence[str],
     def node(nid: str):
         return nodes.get(nid)
 
-    def scope_of(nid: str) -> Optional[str]:
+    def scope_of(nid: str) -> str | None:
         n = node(nid)
         return effective_scope(n) if n is not None else None
 
@@ -155,18 +159,25 @@ def _scope_findings(geo, placed: PlacedDiagram, providers: Sequence[str],
         n = node(nid)
         return bool(n is not None and is_vpc_edge(n.role))
 
-    def provider_scope(nid: str) -> Optional[str]:
+    def provider_scope(nid: str) -> str | None:
         n = node(nid)
         if n is None or single is None:
             return None
         return provider_role_scope(n.role, getattr(n, "provider", None) or single)
 
-    return check_scope_placement(geo, scope_of, external, providers, mappings,
-                                 scope_is_explicit=explicit, is_vpc_edge=vpc_edge,
-                                 provider_scope=provider_scope)
+    return check_scope_placement(
+        geo,
+        scope_of,
+        external,
+        providers,
+        mappings,
+        scope_is_explicit=explicit,
+        is_vpc_edge=vpc_edge,
+        provider_scope=provider_scope,
+    )
 
 
-def postcheck(placed: PlacedDiagram) -> Tuple[List[str], bool]:
+def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
     """``('<rule>: <payload>' lines, blocking)`` for the lint-only ERROR rules
     on a finished ``layout()`` result. Never raises: a diagram that cannot be
     serialized or parsed yields ``([], False)``."""
@@ -178,7 +189,7 @@ def postcheck(placed: PlacedDiagram) -> Tuple[List[str], bool]:
         geo = _geometry(placed, providers)
     except Exception:
         return [], False
-    lines: List[str] = []
+    lines: list[str] = []
 
     def add(rule: str, findings) -> None:
         for finding in findings:
@@ -189,18 +200,27 @@ def postcheck(placed: PlacedDiagram) -> Tuple[List[str], bool]:
     add("container-style", _geo.check_container_style(geo, providers, mappings))
     declared = {cid for cid, _ in (getattr(placed.spec, "container_captions", ()) or ())}
     declared |= {f"boundary-{cid}" for cid in declared}
-    add("container-caption-overflow", [
-        (cid, f"caption-overprints-node:+{over}", tuple(nodes))
-        for cid, over, nodes in _geo.check_container_caption_overflow(geo)
-        if nodes and cid in declared])
-    add("legend-placement", [
-        f for f in _geo.check_legend_placement(geo)
-        if str(f[1]).startswith("overlaps-node-")])
+    add(
+        "container-caption-overflow",
+        [
+            (cid, f"caption-overprints-node:+{over}", tuple(nodes))
+            for cid, over, nodes in _geo.check_container_caption_overflow(geo)
+            if nodes and cid in declared
+        ],
+    )
+    add(
+        "legend-placement",
+        [f for f in _geo.check_legend_placement(geo) if str(f[1]).startswith("overlaps-node-")],
+    )
     # Integration (1.13.0): the item-17 reason, an ERROR on a landscape. The
     # spec's own captions are serialized, so the overhang is the published one.
-    add("container-padding", [
-        (nid, cid, f"caption-outside-container:+{over:g}")
-        for nid, cid, over in _geo.check_caption_outside_container(geo)])
+    add(
+        "container-padding",
+        [
+            (nid, cid, f"caption-outside-container:+{over:g}")
+            for nid, cid, over in _geo.check_caption_outside_container(geo)
+        ],
+    )
     return lines, bool(lines)
 
 
@@ -210,8 +230,11 @@ def with_postcheck(placed: PlacedDiagram) -> PlacedDiagram:
     lines, blocking = postcheck(placed)
     if not lines:
         return placed
-    return replace(placed, layout_warnings=tuple(placed.layout_warnings) + tuple(lines),
-                   degraded=placed.degraded or blocking)
+    return replace(
+        placed,
+        layout_warnings=tuple(placed.layout_warnings) + tuple(lines),
+        degraded=placed.degraded or blocking,
+    )
 
 
 __all__ = ["BLOCKING_RULES", "postcheck", "with_postcheck"]

@@ -18,8 +18,8 @@ Usage::
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from rule_engine import fetch_assets as _fa  # noqa: E402
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Delegate to the package fetcher, defaulting --workspace to the repo root."""
     args = list(argv) if argv is not None else sys.argv[1:]
     if not any(a == "--workspace" for a in args):

@@ -32,12 +32,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from engine_example_common import ExampleSkin, run_cli  # noqa: E402
 from rule_engine.diagram_layout import image_icon  # noqa: E402
 from rule_engine.icon_resolver import resolve_container  # noqa: E402
 from rule_engine.layout.model import (  # noqa: E402
-    ContainerSpec, DiagramSpec, EdgeSpec, NodeSpec,
+    ContainerSpec,
+    DiagramSpec,
+    EdgeSpec,
+    NodeSpec,
 )
-from engine_example_common import ExampleSkin, run_cli  # noqa: E402
 
 OUT = REPO_ROOT / "examples" / "aws" / "01-aws-agent-platform.drawio"
 
@@ -54,9 +57,13 @@ _ICONS = {
     "s3": f"{_RES}/Res_Storage/Res_Amazon-Simple-Storage-Service_Bucket_48.svg",
 }
 LABELS = {
-    "eks": "agent-eks-cluster", "alb": "agent-alb", "rds": "agent-history-db",  # 1.13.0: "agent-conversation-db" ran 5px past the VPC border
-    "lambda": "agent-tool-invoker", "sqs": "agent-task-queue",
-    "bedrock": "agent-bedrock-llm", "secrets": "agent-api-secrets",
+    "eks": "agent-eks-cluster",
+    "alb": "agent-alb",
+    "rds": "agent-history-db",  # 1.13.0: "agent-conversation-db" ran 5px past the VPC border
+    "lambda": "agent-tool-invoker",
+    "sqs": "agent-task-queue",
+    "bedrock": "agent-bedrock-llm",
+    "secrets": "agent-api-secrets",
     "s3": "agent-artifact-store",
 }
 
@@ -77,7 +84,9 @@ _NODES = (
     # preserved.
     NodeSpec(id="lambda", role="fn", lane="workers", region="a", slot=1, container="region-a"),
     NodeSpec(id="sqs", role="queue", lane="async", region="a", slot=2, container="region-a"),
-    NodeSpec(id="bedrock", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"),
+    NodeSpec(
+        id="bedrock", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"
+    ),
     NodeSpec(id="secrets", role="sec", lane="platform", region="a", slot=1, container="region-a"),
     NodeSpec(id="s3", role="obj", lane="data", region="a", slot=1, container="region-a"),
 )
@@ -99,9 +108,14 @@ _CONTAINERS = (
 )
 
 SPEC = DiagramSpec(
-    diagram_id="aws-agent-platform", diagram_name="aws-agent-platform",
-    axis="north-south", nodes=_NODES, edges=_EDGES, containers=_CONTAINERS,
-    flow_lines=(), title="aws-agent-platform",
+    diagram_id="aws-agent-platform",
+    diagram_name="aws-agent-platform",
+    axis="north-south",
+    nodes=_NODES,
+    edges=_EDGES,
+    containers=_CONTAINERS,
+    flow_lines=(),
+    title="aws-agent-platform",
 )
 
 CONTAINER_LABELS = {

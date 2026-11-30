@@ -46,23 +46,23 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 from rule_engine.drawio_model import absolute_origin, parse_drawio
 from rule_engine.geometry import (
     build_geometry,
+    check_marker_collision,
+    check_parallel_trunks,
+    check_port_bunching,
     contact_faces,
-    leg_axis,
+    distribute_ports,
     grid_resolve_contact,
+    leg_axis,
+    offset_parallel_trunks,
     orthogonalise_route,
     required_leg_axis,
-    check_marker_collision,
     resolve_marker_collisions,
-    check_port_bunching,
-    distribute_ports,
-    check_parallel_trunks,
-    offset_parallel_trunks,
 )
 
 _EDGE_CELL_RE = re.compile(r'(<mxCell\b[^>]*\bedge="1"[^>]*?)(/>|>.*?</mxCell>)', re.S)
@@ -94,18 +94,16 @@ def _render_points(pts: Sequence[tuple], origin: tuple = (0.0, 0.0)) -> str:
 def _edge_origins(page) -> dict:
     """Edge id -> absolute origin of its parent cell (``(0, 0)`` on the root layer)."""
     return {
-        cid: absolute_origin(page, cell.parent)
-        for cid, cell in page.cells.items()
-        if cell.edge
+        cid: absolute_origin(page, cell.parent) for cid, cell in page.cells.items() if cell.edge
     }
 
 
-def orthogonalise_text(text: str) -> tuple[str, List[str]]:
+def orthogonalise_text(text: str) -> tuple[str, list[str]]:
     """Return ``(rewritten_xml, changed_edge_ids)``."""
     page = parse_drawio(text, path="<orthogonalise>.drawio")[0]
     geo = build_geometry(page)
     origins = _edge_origins(page)
-    changed: List[str] = []
+    changed: list[str] = []
     edges = {e.id: e for e in geo.edges}
 
     def rewrite(match: re.Match) -> str:
@@ -124,12 +122,14 @@ def orthogonalise_text(text: str) -> tuple[str, List[str]]:
         exit_abs, exit_frac = grid_resolve_contact(src, e.exit)
         entry_abs, entry_frac = grid_resolve_contact(tgt, e.entry)
         pts = orthogonalise_route(
-            exit_abs, e.points, entry_abs,
-            contact_faces(*exit_frac), contact_faces(*entry_frac),
+            exit_abs,
+            e.points,
+            entry_abs,
+            contact_faces(*exit_frac),
+            contact_faces(*entry_frac),
         )
         if (
-            [(round(x), round(y)) for x, y in pts]
-            == [(round(x), round(y)) for x, y in e.points]
+            [(round(x), round(y)) for x, y in pts] == [(round(x), round(y)) for x, y in e.points]
             and abs(exit_frac[0] - e.exit[0]) < 1e-6
             and abs(exit_frac[1] - e.exit[1]) < 1e-6
             and abs(entry_frac[0] - e.entry[0]) < 1e-6
@@ -141,22 +141,28 @@ def orthogonalise_text(text: str) -> tuple[str, List[str]]:
         if sm:
             style = sm.group(1)
             for name, value in (
-                ("exitX", exit_frac[0]), ("exitY", exit_frac[1]),
-                ("entryX", entry_frac[0]), ("entryY", entry_frac[1]),
+                ("exitX", exit_frac[0]),
+                ("exitY", exit_frac[1]),
+                ("entryX", entry_frac[0]),
+                ("entryY", entry_frac[1]),
             ):
                 style = _set_token(style, name, value)
-            head = head[: sm.start(1)] + style + head[sm.end(1):]
+            head = head[: sm.start(1)] + style + head[sm.end(1) :]
 
         array = _render_points(pts, origins.get(eid, (0.0, 0.0))) if pts else ""
         if _ARRAY_RE.search(body):
-            body = _ARRAY_RE.sub(lambda _m: array, body, count=1) if array else \
-                _ARRAY_RE.sub("", body, count=1)
+            body = (
+                _ARRAY_RE.sub(lambda _m: array, body, count=1)
+                if array
+                else _ARRAY_RE.sub("", body, count=1)
+            )
         elif array:
             # No <Array> yet: expand a self-closing <mxGeometry ... /> to hold one.
             if _GEOM_RE.search(body):
                 body = _GEOM_RE.sub(
                     lambda m: f"{m.group(1)}>\n            {array}\n          </mxGeometry>",
-                    body, count=1,
+                    body,
+                    count=1,
                 )
         changed.append(eid)
         return head + body
@@ -170,7 +176,7 @@ def orthogonalise_text(text: str) -> tuple[str, List[str]]:
 # this module applies the computed changes back to the source XML.
 # --------------------------------------------------------------------------- #
 
-_GEOM_OPEN_RE = re.compile(r'<mxGeometry\b([^>]*?)(/?)>')
+_GEOM_OPEN_RE = re.compile(r"<mxGeometry\b([^>]*?)(/?)>")
 
 
 def _set_geom_relative_x(body: str, value: float) -> str:
@@ -199,7 +205,7 @@ def _set_geom_relative_x(body: str, value: float) -> str:
     return _GEOM_OPEN_RE.sub(_edit, body, count=1)
 
 
-def edge_hygiene_text(text: str, skip_ids: "Optional[set[str]]" = None) -> tuple[str, List[str]]:
+def edge_hygiene_text(text: str, skip_ids: set[str] | None = None) -> tuple[str, list[str]]:
     """Return ``(rewritten_xml, changed_edge_ids)`` after the three A passes.
 
     Deterministic and idempotent: computes the marker de-collision, port
@@ -216,8 +222,8 @@ def edge_hygiene_text(text: str, skip_ids: "Optional[set[str]]" = None) -> tuple
     # foreign-edge slide must judge the FINAL lines, after ports and trunk
     # offsets moved them, so it runs on the rewritten text below (1.10.7 D37).
     new_labels = resolve_marker_collisions(geo, clearance=0.0)  # {eid: new_label_pos}
-    new_ports = distribute_ports(geo)                   # {eid: {side: (x, y)}}
-    new_points = offset_parallel_trunks(geo)            # {eid: [pts]}
+    new_ports = distribute_ports(geo)  # {eid: {side: (x, y)}}
+    new_points = offset_parallel_trunks(geo)  # {eid: [pts]}
     # Edges carrying a hand-verified geometry override (1.10.5) are already
     # crossing-clean and grid-aligned; the hygiene passes must not perturb their
     # pinned contacts / waypoints (the port-distribution pass nudged an
@@ -252,7 +258,7 @@ def edge_hygiene_text(text: str, skip_ids: "Optional[set[str]]" = None) -> tuple
                     nx, ny = sides["entry"]
                     style = _set_token(style, "entryX", nx)
                     style = _set_token(style, "entryY", ny)
-                head = head[: sm.start(1)] + style + head[sm.end(1):]
+                head = head[: sm.start(1)] + style + head[sm.end(1) :]
                 changed.add(eid)
 
         # Parallel-trunk offset: replace the waypoint <Array>.
@@ -312,9 +318,7 @@ def pin_long_marker_anchors_text(text: str) -> str:
     return _EDGE_CELL_RE.sub(rewrite, text)
 
 
-def marker_hygiene_text(
-    text: str, skip_ids: "Optional[set[str]]" = None
-) -> tuple[str, List[str]]:
+def marker_hygiene_text(text: str, skip_ids: set[str] | None = None) -> tuple[str, list[str]]:
     """Return ``(rewritten_xml, changed_edge_ids)`` after the marker pass alone.
 
     Applies only :func:`~rule_engine.geometry.resolve_marker_collisions` (marker
@@ -344,7 +348,7 @@ def marker_hygiene_text(
     return _EDGE_CELL_RE.sub(rewrite, text), sorted(new_labels)
 
 
-def report_edge_hygiene(path: Path) -> List[str]:
+def report_edge_hygiene(path: Path) -> list[str]:
     """Return a human-readable list of edge-hygiene defects in ``path``.
 
     Reports the three Feature-A defect classes the same way :func:`report` lists
@@ -352,7 +356,7 @@ def report_edge_hygiene(path: Path) -> List[str]:
     face) and parallel-trunk coincidences.
     """
     geo = build_geometry(parse_drawio(path.read_text(encoding="utf-8"), path=str(path))[0])
-    out: List[str] = []
+    out: list[str] = []
     for a, b in check_marker_collision(geo):
         out.append(f"marker-collision: {a} + {b} overprint")
     for nid, face in check_port_bunching(geo):
@@ -362,10 +366,10 @@ def report_edge_hygiene(path: Path) -> List[str]:
     return out
 
 
-def report(path: Path) -> List[str]:
+def report(path: Path) -> list[str]:
     """Return a human-readable list of alignment defects in ``path``."""
     geo = build_geometry(parse_drawio(path.read_text(encoding="utf-8"), path=str(path))[0])
-    out: List[str] = []
+    out: list[str] = []
     for e in geo.edges:
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
         if src is None or tgt is None or None in e.exit or None in e.entry:
@@ -375,7 +379,7 @@ def report(path: Path) -> List[str]:
             + [(x, y) for x, y in e.points]
             + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
         )
-        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:])]
+        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         want_first = required_leg_axis(contact_faces(*e.exit))
         want_last = required_leg_axis(contact_faces(*e.entry))
         why = []
@@ -390,11 +394,12 @@ def report(path: Path) -> List[str]:
     return out
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="orthogonalise_drawio")
     parser.add_argument("files", nargs="+")
     parser.add_argument(
-        "--check", action="store_true",
+        "--check",
+        action="store_true",
         help="report defects and exit 1 if any; write nothing",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)

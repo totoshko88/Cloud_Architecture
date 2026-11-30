@@ -44,8 +44,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 from rule_engine.diagram_layout import Boundary, Edge, Node, build_diagram
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
@@ -117,8 +117,8 @@ def _title_and_text_cells(page: Page, geo: DiagramGeometry):
     cells (``DiagramGeometry`` keeps only each text cell's heading). Any of the
     three may be absent."""
     title = ""
-    flow_lines: List[str] = []
-    legend_lines: List[str] = []
+    flow_lines: list[str] = []
+    legend_lines: list[str] = []
     for cid, heading in geo.text_headings.items():
         head = (heading or "").strip()
         cell = page.cells.get(cid)
@@ -175,7 +175,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
     # correct nesting z-order), id as the tiebreak. The parse/insertion order of
     # ``geo`` must NOT leak into the emission, or relayout(relayout(x)) would
     # reorder the cells each pass.
-    nodes: List[Node] = [
+    nodes: list[Node] = [
         Node(
             id=cid,
             label=geo.node_labels.get(cid, ""),
@@ -187,7 +187,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
         for cid in sorted(geo.nodes)
     ]
 
-    boundaries: List[Boundary] = [
+    boundaries: list[Boundary] = [
         Boundary(
             id=cid,
             label=geo.container_labels.get(cid, cid),
@@ -213,7 +213,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
     # marker-hygiene + page cover) — a no-op on already-finished output, which is
     # exactly what makes relayout(engine output) byte-identical.
     edge_styles = {cid: cell.style for cid, cell in page.cells.items() if cell.edge}
-    edges: List[Edge] = [
+    edges: list[Edge] = [
         Edge(
             id=e.id,
             source=e.source,
@@ -305,9 +305,7 @@ def relayout_text(text: str, path: str = "<relayout>") -> str:
     )
 
 
-def relayout_file(
-    source: str | Path, out: Optional[str | Path] = None, png: bool = False
-) -> Path:
+def relayout_file(source: str | Path, out: str | Path | None = None, png: bool = False) -> Path:
     """Re-flow ``source`` and write the result (default: overwrite ``source``).
 
     With ``png=True`` the raster is re-exported via the packaged exporter
@@ -328,20 +326,27 @@ def relayout_file(
     return out_path
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="rule-engine-relayout",
         description="Best-effort re-layout of an engine-emitted .drawio "
-                    "(re-flow edges + finishing). Fails honestly on a "
-                    "hand-authored / hand-pinned source.",
+        "(re-flow edges + finishing). Fails honestly on a "
+        "hand-authored / hand-pinned source.",
     )
     ap.add_argument("file", help="the .drawio to re-lay out")
-    ap.add_argument("--out", default=None,
-                    help="write the result here instead of overwriting the input")
-    ap.add_argument("--stdout", action="store_true",
-                    help="write the re-laid-out .drawio to stdout (no file written)")
-    ap.add_argument("--png", action="store_true",
-                    help="also re-export the raster (best-effort; needs the draw.io CLI)")
+    ap.add_argument(
+        "--out", default=None, help="write the result here instead of overwriting the input"
+    )
+    ap.add_argument(
+        "--stdout",
+        action="store_true",
+        help="write the re-laid-out .drawio to stdout (no file written)",
+    )
+    ap.add_argument(
+        "--png",
+        action="store_true",
+        help="also re-export the raster (best-effort; needs the draw.io CLI)",
+    )
     args = ap.parse_args(argv)
 
     src = Path(args.file)

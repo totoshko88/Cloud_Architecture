@@ -24,12 +24,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Set, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.corridors``
-    from ..diagram_layout import ICON_SIZE, GRID, STAIR_STEP
+    from ..diagram_layout import GRID, ICON_SIZE, STAIR_STEP
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import ICON_SIZE, GRID, STAIR_STEP  # type: ignore[no-redef]
+    from diagram_layout import GRID, ICON_SIZE, STAIR_STEP  # type: ignore[no-redef]
 
 
 class CorridorExhaustedError(RuntimeError):
@@ -75,11 +74,11 @@ class AllocatorState:
     """
 
     #: gap id -> (low, high) span (deep copy of ``_spans``).
-    spans: Dict[str, Tuple[float, float]]
+    spans: dict[str, tuple[float, float]]
     #: gap id -> ordered list of free grid lines (deep copy of ``_free``, order preserved).
-    free: Dict[str, List[int]]
+    free: dict[str, list[int]]
     #: gap id -> set of lines already handed out (deep copy of ``_taken``).
-    taken: Dict[str, Set[int]]
+    taken: dict[str, set[int]]
 
 
 class CorridorAllocator:
@@ -116,26 +115,26 @@ class CorridorAllocator:
         #: the gap between chosen lanes (diagram-standards: widen, never narrow).
         self._stride = stride
         #: gap id -> (low, high) span registered for that gap.
-        self._spans: Dict[str, Tuple[float, float]] = {}
+        self._spans: dict[str, tuple[float, float]] = {}
         #: gap id -> ordered list of the free grid lines still available.
-        self._free: Dict[str, list] = {}
+        self._free: dict[str, list] = {}
         #: gap id -> set of lines already handed out (for occupancy queries).
-        self._taken: Dict[str, set] = {}
+        self._taken: dict[str, set] = {}
         #: edge id -> nesting rank of its turn column among fan-outs converging
         #: on one target's left face (1.10.12 WS3; set by the pipeline from
         #: ``routers.decide_converging_turns``). Read-only during routing.
-        self.turn_rank: Dict[str, int] = {}
+        self.turn_rank: dict[str, int] = {}
         #: edge id -> ``{"above": (rank, count), "below": (rank, count),
         #: "bands": ...}`` nesting of return-bus replies leaving one source
         #: (1.10.12 WS5; set by the solver from
         #: ``routers.decide_return_bus_nesting``). Rank 0 is the outermost run.
         #: Read-only during routing.
-        self.bus_rank: Dict[str, Dict[str, Tuple]] = {}
+        self.bus_rank: dict[str, dict[str, tuple]] = {}
 
     # -- gap construction helpers ------------------------------------------
 
     @staticmethod
-    def column_gap(left_col_x: float, right_col_x: float) -> Tuple[float, float]:
+    def column_gap(left_col_x: float, right_col_x: float) -> tuple[float, float]:
         """Return the ``(low, high)`` span of the gap between two node columns.
 
         The gap is the clear plane between the **right edge** of the left column
@@ -148,7 +147,7 @@ class CorridorAllocator:
         return (left_col_x + ICON_SIZE + STAIR_STEP, right_col_x)
 
     @staticmethod
-    def row_gap(top_row_y: float, bottom_row_y: float) -> Tuple[float, float]:
+    def row_gap(top_row_y: float, bottom_row_y: float) -> tuple[float, float]:
         """Return the ``(low, high)`` span of the gap between two node rows.
 
         The plane between the **bottom edge** of the upper row icon and the
@@ -238,14 +237,10 @@ class CorridorAllocator:
             if int(line) not in taken:
                 taken.add(int(line))
                 if gap_id in self._free:
-                    self._free[gap_id] = [
-                        ln for ln in self._free[gap_id] if ln != int(line)
-                    ]
+                    self._free[gap_id] = [ln for ln in self._free[gap_id] if ln != int(line)]
                 return int(line)
             line += self._grid
-        raise CorridorExhaustedError(
-            gap_id, low, high, int(max(0, (high - low) // self._grid))
-        )
+        raise CorridorExhaustedError(gap_id, low, high, int(max(0, (high - low) // self._grid)))
 
     # -- snapshot / restore -------------------------------------------------
 
@@ -259,7 +254,7 @@ class CorridorAllocator:
         so a rejected variant consumes no lanes. ``O(state)``; the immutable grid
         / stride config is not captured because it never changes."""
         return AllocatorState(
-            spans={gid: span for gid, span in self._spans.items()},
+            spans=dict(self._spans.items()),
             free={gid: list(lines) for gid, lines in self._free.items()},
             taken={gid: set(lines) for gid, lines in self._taken.items()},
         )
@@ -277,6 +272,6 @@ class CorridorAllocator:
         adopting its objects) keeps the token reusable: the same token may be
         restored to any number of times, and later live mutation can never reach
         back through it."""
-        self._spans = {gid: span for gid, span in token.spans.items()}
+        self._spans = dict(token.spans.items())
         self._free = {gid: list(lines) for gid, lines in token.free.items()}
         self._taken = {gid: set(lines) for gid, lines in token.taken.items()}

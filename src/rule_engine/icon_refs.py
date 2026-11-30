@@ -48,24 +48,40 @@ import hashlib
 import json
 import posixpath
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 import yaml
 
 from rule_engine.azure2_shapes import (
-    load_aws4_manifest as _load_aws4_manifest,
-    load_drawio_stencils_manifest as _load_drawio_stencils_manifest,
-    load_manifest as _load_azure2_manifest,
     AWS4_MANIFEST,
+)
+from rule_engine.azure2_shapes import (
     DEFAULT_MANIFEST as _AZURE2_MANIFEST,
+)
+from rule_engine.azure2_shapes import (
     DRAWIO_STENCILS_MANIFEST as _DRAWIO_STENCILS_MANIFEST,
+)
+from rule_engine.azure2_shapes import (
+    load_aws4_manifest as _load_aws4_manifest,
+)
+from rule_engine.azure2_shapes import (
+    load_drawio_stencils_manifest as _load_drawio_stencils_manifest,
+)
+from rule_engine.azure2_shapes import (
+    load_manifest as _load_azure2_manifest,
 )
 from rule_engine.constants import (
     is_boundary_container_style as _is_boundary_style,
+)
+from rule_engine.constants import (
     is_node_decoration as _is_overlay_ring,
+)
+from rule_engine.constants import (
     is_text_cell_style as _is_text_style,
+)
+from rule_engine.constants import (
     resolve_bundled_dir,
 )
 from rule_engine.drawio_model import Cell, Page
@@ -119,14 +135,14 @@ class IconSources:
     never blocking on a missing optional source.
     """
 
-    aws4: Optional[FrozenSet[str]]  # mappings/aws4-icons.json ids
-    azure2: Optional[FrozenSet[str]]  # mappings/azure2-shapes.json paths
-    oci_digests: Optional[Mapping[str, str]]  # mappings/oci-stencil-digests.json
-    oci_stencils: Optional[FrozenSet[str]]  # assets/vendor/oci-stencils/stencils.json slugs
-    generic_shapes: FrozenSet[str] = field(default_factory=frozenset)
+    aws4: frozenset[str] | None  # mappings/aws4-icons.json ids
+    azure2: frozenset[str] | None  # mappings/azure2-shapes.json paths
+    oci_digests: Mapping[str, str] | None  # mappings/oci-stencil-digests.json
+    oci_stencils: frozenset[str] | None  # assets/vendor/oci-stencils/stencils.json slugs
+    generic_shapes: frozenset[str] = field(default_factory=frozenset)
     workspace_root: Path = field(default_factory=Path)
     # mappings/drawio-stencils.json — asar-extracted built-in mxgraph.* ids.
-    drawio_stencils: Optional[FrozenSet[str]] = None
+    drawio_stencils: frozenset[str] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -134,10 +150,8 @@ class IconSources:
 # --------------------------------------------------------------------------- #
 
 
-def _load_oci_stencils(workspace_root: Path) -> Optional[FrozenSet[str]]:
-    stencils = (
-        workspace_root / "assets" / "vendor" / "oci-stencils" / "stencils.json"
-    )
+def _load_oci_stencils(workspace_root: Path) -> frozenset[str] | None:
+    stencils = workspace_root / "assets" / "vendor" / "oci-stencils" / "stencils.json"
     if not stencils.is_file():
         return None
     try:
@@ -149,7 +163,7 @@ def _load_oci_stencils(workspace_root: Path) -> Optional[FrozenSet[str]]:
     return None
 
 
-def _load_oci_digests(workspace_root: Path) -> Optional[Mapping[str, str]]:
+def _load_oci_digests(workspace_root: Path) -> Mapping[str, str] | None:
     """Load ``mappings/oci-stencil-digests.json`` (``{slug: sha256}``).
 
     Task 5.3 creates this manifest; tolerate its absence (returns ``None``).
@@ -167,15 +181,13 @@ def _load_oci_digests(workspace_root: Path) -> Optional[Mapping[str, str]]:
         digests = data.get("digests") if isinstance(data, dict) else None
         if digests is None and isinstance(data, dict):
             # Allow a flat {slug: sha} mapping too.
-            digests = {
-                k: v for k, v in data.items() if isinstance(v, str)
-            }
+            digests = {k: v for k, v in data.items() if isinstance(v, str)}
         if isinstance(digests, dict) and digests:
             return dict(digests)
     return None
 
 
-def _load_generic_shapes(workspace_root: Path) -> FrozenSet[str]:
+def _load_generic_shapes(workspace_root: Path) -> frozenset[str]:
     """Return the base draw.io shape/style tokens declared in generic-icons.yaml.
 
     The generic profile uses no vendor icons; each resource type declares a
@@ -232,7 +244,7 @@ _NEUTRAL_STENCIL_FAMILIES = (
 )
 
 
-def _generic_shape_tokens(style: str) -> List[str]:
+def _generic_shape_tokens(style: str) -> list[str]:
     """The base draw.io base-shape tokens of a generic style string.
 
     ``shape=cylinder3;…`` yields ``cylinder3``; a style whose leading token is a
@@ -245,7 +257,7 @@ def _generic_shape_tokens(style: str) -> List[str]:
     such a shape and that has no verifiable reference is reported ``unverified``
     rather than falsely resolving to a generic shape.
     """
-    tokens: List[str] = []
+    tokens: list[str] = []
     m = re.search(r"(?:^|;)shape=([^;]+)", style)
     if m:
         shape = m.group(1).strip()
@@ -258,7 +270,7 @@ def _generic_shape_tokens(style: str) -> List[str]:
     return tokens
 
 
-def _builtin_stencil_id(style: str) -> Optional[str]:
+def _builtin_stencil_id(style: str) -> str | None:
     """The ``shape=mxgraph.<lib>.<id>`` value of a non-neutral built-in stencil.
 
     ``None`` for a non-``mxgraph`` shape, a neutral-family stencil (those stay
@@ -306,8 +318,9 @@ def load_sources(workspace_root: Path) -> IconSources:
 # --------------------------------------------------------------------------- #
 
 
-def _is_service_vertex(cell: Cell, vertex_ids: FrozenSet[str],
-                       boundary_ids: FrozenSet[str]) -> bool:
+def _is_service_vertex(
+    cell: Cell, vertex_ids: frozenset[str], boundary_ids: frozenset[str]
+) -> bool:
     """True for a **top-level** service node (neither a boundary nor a text cell).
 
     A service vertex is a vertex parented to a page **layer** (the root ``mxCell``,
@@ -336,15 +349,13 @@ def _is_service_vertex(cell: Cell, vertex_ids: FrozenSet[str],
         return False
     if _is_text_style(cell.style):
         return False
-    if cell.parent in vertex_ids and cell.parent not in boundary_ids:
-        # Nested inside a NON-boundary vertex (e.g. an OCI glyph sub-cell) -> not
-        # a service vertex. A node parented to a boundary container is still a
-        # service node (Wave C structural membership).
-        return False
-    return True
+    # Nested inside a NON-boundary vertex (e.g. an OCI glyph sub-cell) -> not
+    # a service vertex. A node parented to a boundary container is still a
+    # service node (Wave C structural membership).
+    return not (cell.parent in vertex_ids and cell.parent not in boundary_ids)
 
 
-def service_vertices(page: Page) -> List[Cell]:
+def service_vertices(page: Page) -> list[Cell]:
     """Return the page's service vertices in document order.
 
     A service vertex is a vertex that is neither a Boundary/Network-Boundary
@@ -355,23 +366,21 @@ def service_vertices(page: Page) -> List[Cell]:
     """
     vertex_ids = frozenset(c.id for c in page.cells.values() if c.vertex)
     boundary_ids = frozenset(
-        c.id for c in page.cells.values()
-        if c.vertex and _is_boundary_style(c.id, c.style)
+        c.id for c in page.cells.values() if c.vertex and _is_boundary_style(c.id, c.style)
     )
-    return [c for c in page.cells.values()
-            if _is_service_vertex(c, vertex_ids, boundary_ids)]
+    return [c for c in page.cells.values() if _is_service_vertex(c, vertex_ids, boundary_ids)]
 
 
 _STENCIL_RE = re.compile(r"shape=stencil\(([^)]*)\)")
 
 
-def _stencil_payloads(page: Page) -> List[str]:
+def _stencil_payloads(page: Page) -> list[str]:
     """Every ``shape=stencil(...)`` payload on the page, in document order.
 
     OCI nodes embed their glyph as ``shape=stencil(<base64>)``; the ordered list
     of payloads is what :func:`oci_glyph_digest` hashes.
     """
-    payloads: List[str] = []
+    payloads: list[str] = []
     for cell in page.cells.values():
         for m in _STENCIL_RE.finditer(cell.style or ""):
             payloads.append(m.group(1))
@@ -385,7 +394,7 @@ def _subtree_has_stencil(page: Page, root_id: str) -> bool:
     not in the group node's own style, so a per-node stencil test must look at
     the whole subtree, not just the node's own ``style``.
     """
-    children: Dict[str, List[str]] = {}
+    children: dict[str, list[str]] = {}
     for cell in page.cells.values():
         children.setdefault(cell.parent, []).append(cell.id)
     stack = [root_id]
@@ -402,7 +411,7 @@ def _subtree_has_stencil(page: Page, root_id: str) -> bool:
     return False
 
 
-def oci_glyph_digest(stencil_payloads: List[str]) -> str:
+def oci_glyph_digest(stencil_payloads: list[str]) -> str:
     """sha256 of the ``shape=stencil(...)`` payloads joined by newlines.
 
     Used by both the diagram builder and the verifier so an OCI glyph's digest
@@ -412,7 +421,7 @@ def oci_glyph_digest(stencil_payloads: List[str]) -> str:
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
-def _oci_slug_from_cell(cell: Cell) -> Optional[str]:
+def _oci_slug_from_cell(cell: Cell) -> str | None:
     """Return the ``ociSlug=<slug>`` marker of a cell, if any."""
     slug = cell.style_map.get("ociSlug")
     if slug:
@@ -420,7 +429,7 @@ def _oci_slug_from_cell(cell: Cell) -> Optional[str]:
     return None
 
 
-def extract_refs(page: Page) -> Dict[str, List[IconRef]]:
+def extract_refs(page: Page) -> dict[str, list[IconRef]]:
     """Extract every icon reference on ``page``, keyed by service-vertex cell id.
 
     A service vertex with no extractable reference is still present in the
@@ -439,14 +448,12 @@ def extract_refs(page: Page) -> Dict[str, List[IconRef]]:
     **no** ``ociSlug=`` marker, so a hand-authored OCI diagram with a bare
     embedded stencil is still verifiable by reverse lookup.
     """
-    refs: Dict[str, List[IconRef]] = {}
+    refs: dict[str, list[IconRef]] = {}
     stencil_payloads = _stencil_payloads(page)
-    glyph_digest = (
-        oci_glyph_digest(stencil_payloads) if stencil_payloads else None
-    )
+    glyph_digest = oci_glyph_digest(stencil_payloads) if stencil_payloads else None
 
     for cell in service_vertices(page):
-        cell_refs: List[IconRef] = []
+        cell_refs: list[IconRef] = []
         style_map = cell.style_map
 
         res_icon = style_map.get("resIcon")
@@ -516,7 +523,7 @@ def extract_refs(page: Page) -> Dict[str, List[IconRef]]:
 _AWS4_RE = re.compile(r"^mxgraph\.aws4\.([A-Za-z0-9_]+)$")
 
 
-def _resolve_aws4(ref: str, sources: IconSources) -> Tuple[str, str]:
+def _resolve_aws4(ref: str, sources: IconSources) -> tuple[str, str]:
     if sources.aws4 is None:
         return SKIPPED, "mappings/aws4-icons.json not present"
     m = _AWS4_RE.match(ref)
@@ -531,7 +538,7 @@ def _resolve_aws4(ref: str, sources: IconSources) -> Tuple[str, str]:
     )
 
 
-def _resolve_azure2(ref: str, sources: IconSources) -> Tuple[str, str]:
+def _resolve_azure2(ref: str, sources: IconSources) -> tuple[str, str]:
     if sources.azure2 is None:
         return SKIPPED, "mappings/azure2-shapes.json not present"
     if ref in sources.azure2:
@@ -542,7 +549,7 @@ def _resolve_azure2(ref: str, sources: IconSources) -> Tuple[str, str]:
     )
 
 
-def _resolve_image_path(ref: str) -> Tuple[str, str]:
+def _resolve_image_path(ref: str) -> tuple[str, str]:
     """Apply the file-path rule (R4.4) to an ``image=`` value.
 
     The reference is ``unresolved`` when it is absolute, still contains ``..``
@@ -566,7 +573,7 @@ def _resolve_image_path(ref: str) -> Tuple[str, str]:
     return RESOLVED, normalised
 
 
-def _resolve_builtin_stencil(ref: str, sources: IconSources) -> Tuple[str, str]:
+def _resolve_builtin_stencil(ref: str, sources: IconSources) -> tuple[str, str]:
     """Accept a built-in ``mxgraph.*`` stencil ONLY from an asar-extracted manifest.
 
     ``mxgraph.aws4.<id>`` is also accepted from ``aws4-icons.json``. Anything
@@ -584,12 +591,10 @@ def _resolve_builtin_stencil(ref: str, sources: IconSources) -> Tuple[str, str]:
         )
     if ref in sources.drawio_stencils:
         return RESOLVED, f"built-in stencil {ref} (drawio-stencils.json)"
-    return UNVERIFIED, (
-        f"built-in stencil {ref} not in the asar-extracted drawio-stencils.json"
-    )
+    return UNVERIFIED, (f"built-in stencil {ref} not in the asar-extracted drawio-stencils.json")
 
 
-def _resolve_oci_slug(ref: str, sources: IconSources) -> Tuple[str, str]:
+def _resolve_oci_slug(ref: str, sources: IconSources) -> tuple[str, str]:
     if sources.oci_stencils is not None:
         if ref in sources.oci_stencils:
             return RESOLVED, f"OCI stencil slug {ref}"
@@ -601,9 +606,7 @@ def _resolve_oci_slug(ref: str, sources: IconSources) -> Tuple[str, str]:
     return SKIPPED, "no OCI stencil source present (stencils.json / digests)"
 
 
-def _resolve_oci_glyph(
-    ref: str, sources: IconSources, slug: Optional[str]
-) -> Tuple[str, str]:
+def _resolve_oci_glyph(ref: str, sources: IconSources, slug: str | None) -> tuple[str, str]:
     """Resolve an ``oci-glyph`` digest.
 
     * With a slug present, the glyph digest must equal ``oci_digests[slug]`` —
@@ -619,8 +622,7 @@ def _resolve_oci_glyph(
         if expected == ref:
             return RESOLVED, f"glyph digest matches slug {slug}"
         return UNRESOLVED, (
-            f"glyph digest does not match slug {slug} "
-            f"(marker vouches for the wrong glyph)"
+            f"glyph digest does not match slug {slug} (marker vouches for the wrong glyph)"
         )
     # reverse lookup: does any slug carry this digest?
     for candidate, digest in sources.oci_digests.items():
@@ -629,7 +631,7 @@ def _resolve_oci_glyph(
     return UNRESOLVED, "glyph digest not found in oci-stencil-digests.json"
 
 
-def resolve(ref: IconRef, sources: IconSources) -> Tuple[str, str]:
+def resolve(ref: IconRef, sources: IconSources) -> tuple[str, str]:
     """Resolve one :class:`IconRef` against ``sources``.
 
     Returns ``(status, detail)`` where ``status`` is one of ``resolved``,
@@ -652,13 +654,11 @@ def resolve(ref: IconRef, sources: IconSources) -> Tuple[str, str]:
     if kind == "generic-shape":
         if ref.reference in sources.generic_shapes:
             return RESOLVED, f"generic base shape {ref.reference!r}"
-        return UNRESOLVED, (
-            f"generic shape {ref.reference!r} not declared in generic-icons.yaml"
-        )
+        return UNRESOLVED, (f"generic shape {ref.reference!r} not declared in generic-icons.yaml")
     return UNVERIFIED, f"no verification source for ref kind {kind!r}"
 
 
-def _glyph_sibling_slug(ref: IconRef, sources: IconSources) -> Optional[str]:
+def _glyph_sibling_slug(ref: IconRef, sources: IconSources) -> str | None:
     """A glyph ref does not carry its sibling slug; resolve without one.
 
     :func:`resolve` handles a single ref in isolation, so the glyph→slug binding

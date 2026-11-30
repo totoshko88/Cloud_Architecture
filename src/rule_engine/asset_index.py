@@ -40,9 +40,8 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass, asdict, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from rule_engine.constants import PROVIDERS, resolve_bundled_dir  # single source of truth
 from rule_engine.mapping_tree import load_roles
@@ -68,11 +67,21 @@ _PREFERRED_EXTS = (".svg", ".png")
 # services onto one slug and made one of them unreachable. "Private Link" and
 # "Private Link Service", or "Cloud SQL" and "SQL", must keep distinct slugs.
 _STRIP_TOKENS = (
-    "amazon", "aws", "arch", "res", "icon",
-    "azure", "microsoft",
-    "google", "gcp",
-    "oracle", "oci",
-    "color", "rgb", "dark", "light",
+    "amazon",
+    "aws",
+    "arch",
+    "res",
+    "icon",
+    "azure",
+    "microsoft",
+    "google",
+    "gcp",
+    "oracle",
+    "oci",
+    "color",
+    "rgb",
+    "dark",
+    "light",
 )
 
 _SIZE_SUFFIX_RE = re.compile(r"(?:^|[-_ ])(?:16|24|32|48|64|128|256|512)(?:px)?$", re.I)
@@ -117,9 +126,9 @@ class AssetIndex(dict):
     ``unresolved`` with candidates for an ambiguous exact slug (R6.7)."""
 
     #: slug -> tuple of distinct display names competing for that slug.
-    ambiguous: Dict[str, tuple]
+    ambiguous: dict[str, tuple]
 
-    def __init__(self, *args, ambiguous: Optional[Dict[str, tuple]] = None, **kwargs):
+    def __init__(self, *args, ambiguous: dict[str, tuple] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.ambiguous = dict(ambiguous or {})
 
@@ -129,11 +138,11 @@ class AssetEntry:
     """One indexed official asset for a provider."""
 
     provider: str
-    slug: str            # vendor-stripped canonical slug (primary key within provider)
-    display_name: str    # human-readable service name derived from the file
-    path: str            # path to the asset file, relative to the asset root
-    ext: str             # ".svg" or ".png"
-    category: str = ""   # source category folder, when known
+    slug: str  # vendor-stripped canonical slug (primary key within provider)
+    display_name: str  # human-readable service name derived from the file
+    path: str  # path to the asset file, relative to the asset root
+    ext: str  # ".svg" or ".png"
+    category: str = ""  # source category folder, when known
 
 
 @dataclass
@@ -142,10 +151,10 @@ class ResolvedAsset:
 
     provider: str
     query: str
-    source: str          # "builtin" | "official-asset" | "unresolved"
-    stencil: Optional[str] = None     # mxgraph stencil id, when source == builtin
-    asset_path: Optional[str] = None  # official file path, when source == official-asset
-    ext: Optional[str] = None
+    source: str  # "builtin" | "official-asset" | "unresolved"
+    stencil: str | None = None  # mxgraph stencil id, when source == builtin
+    asset_path: str | None = None  # official file path, when source == official-asset
+    ext: str | None = None
     note: str = ""
     # The distinct services that share an ambiguous exact slug (R6.7). Populated
     # (with source == "unresolved") when the exact slug is claimed by more than
@@ -158,7 +167,7 @@ class ResolvedAsset:
 # ---------------------------------------------------------------------------
 
 
-def _iter_files(root: Path) -> List[Path]:
+def _iter_files(root: Path) -> list[Path]:
     """Return every file under ``root`` in a **deterministic** order (v1.6.1).
 
     ``os.walk`` yields entries in the filesystem's readdir order, which differs
@@ -168,7 +177,7 @@ def _iter_files(root: Path) -> List[Path]:
     walk changed 15 of the 32 aws/azure role references. The walk is now sorted,
     and :func:`index_provider` no longer depends on order at all (it ranks every
     candidate explicitly); sorting keeps the collision warnings stable too."""
-    out: List[Path] = []
+    out: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
         # Skip mac cruft; sort in place so os.walk descends in a stable order.
         dirnames[:] = sorted(d for d in dirnames if d != "__MACOSX")
@@ -238,7 +247,7 @@ def _base_display(display: str) -> str:
     return normalize_slug(text)
 
 
-def _disambiguated_slug(slug: str, entry: "AssetEntry", taken: Dict[str, "AssetEntry"]) -> str:
+def _disambiguated_slug(slug: str, entry: AssetEntry, taken: dict[str, AssetEntry]) -> str:
     """A stable, collision-free key for the LOSER of a slug collision (R4.2).
 
     The winner of a collision keeps the bare ``slug``; every loser is recorded
@@ -268,7 +277,7 @@ def _disambiguated_slug(slug: str, entry: "AssetEntry", taken: Dict[str, "AssetE
     return candidate
 
 
-def _best_ext(path: Path) -> Optional[str]:
+def _best_ext(path: Path) -> str | None:
     ext = path.suffix.lower()
     return ext if ext in _PREFERRED_EXTS else None
 
@@ -291,7 +300,12 @@ def _azure_display(path: Path) -> str:
 def _gcp_display(path: Path) -> str:
     # Cloud_Storage-512-color.svg -> "Cloud Storage"
     stem = path.stem
-    stem = re.sub(r"[-_](?:16|24|32|48|64|128|256|512)(?:[-_](?:color|rgb|dark|light))*$", "", stem, flags=re.I)
+    stem = re.sub(
+        r"[-_](?:16|24|32|48|64|128|256|512)(?:[-_](?:color|rgb|dark|light))*$",
+        "",
+        stem,
+        flags=re.I,
+    )
     return stem.replace("_", " ").replace("-", " ").strip()
 
 
@@ -312,7 +326,7 @@ _DISPLAY_FN = {
 }
 
 
-def _find_oci_stencils_json(root: Path) -> Optional[Path]:
+def _find_oci_stencils_json(root: Path) -> Path | None:
     """Locate the decoded OCI ``stencils.json`` at/under ``root``.
 
     Accepts ``root`` pointing directly at the file, at the ``oci-stencils``
@@ -326,7 +340,7 @@ def _find_oci_stencils_json(root: Path) -> Optional[Path]:
     return matches[0] if matches else None
 
 
-def _index_oci_stencils(root: Path) -> Dict[str, AssetEntry]:
+def _index_oci_stencils(root: Path) -> dict[str, AssetEntry]:
     """Index OCI from the decoded ``stencils.json`` (slug -> stencil metadata).
 
     Each entry's ``path`` is a ``<manifest>#<slug>`` reference (the same form the
@@ -355,7 +369,7 @@ def _index_oci_stencils(root: Path) -> Dict[str, AssetEntry]:
     return index
 
 
-def index_provider(provider: str, pack_root: str) -> Dict[str, AssetEntry]:
+def index_provider(provider: str, pack_root: str) -> dict[str, AssetEntry]:
     """Index one provider's unpacked official asset pack rooted at ``pack_root``.
 
     Returns a mapping of vendor-stripped slug -> :class:`AssetEntry`. When several
@@ -396,7 +410,7 @@ def index_provider(provider: str, pack_root: str) -> Dict[str, AssetEntry]:
     # per real service; several distinct services under one slug is the collision
     # case (v1.9.0 Part D).
     #   svc_best[slug][service_key] = (rank, rel_path, entry)
-    svc_best: Dict[str, Dict[str, tuple]] = {}
+    svc_best: dict[str, dict[str, tuple]] = {}
 
     for path in _iter_files(root):
         ext = _best_ext(path)
@@ -431,8 +445,8 @@ def index_provider(provider: str, pack_root: str) -> Dict[str, AssetEntry]:
     # resolved, not merely reported. The ``ambiguous`` map is still populated so
     # an exact-slug lookup for a genuinely contested slug returns the candidate
     # list (R6.7) instead of guessing.
-    index: Dict[str, AssetEntry] = {}
-    ambiguous: Dict[str, tuple] = {}
+    index: dict[str, AssetEntry] = {}
+    ambiguous: dict[str, tuple] = {}
     for slug in sorted(svc_best):
         services = svc_best[slug]
         # Total order over the competing services: best candidate rank first,
@@ -452,9 +466,7 @@ def index_provider(provider: str, pack_root: str) -> Dict[str, AssetEntry]:
         for _key, (_lr, _lp, lose_entry) in ranked[1:]:
             index[_disambiguated_slug(slug, lose_entry, index)] = lose_entry
 
-    return AssetIndex(
-        {slug: index[slug] for slug in sorted(index)}, ambiguous=ambiguous
-    )
+    return AssetIndex({slug: index[slug] for slug in sorted(index)}, ambiguous=ambiguous)
 
 
 # ---------------------------------------------------------------------------
@@ -468,7 +480,7 @@ def index_provider(provider: str, pack_root: str) -> Dict[str, AssetEntry]:
 #
 # NOTE (1.10.2): AWS now uses official SVG file paths (like Azure/GCP), so no
 # AWS entries here — all AWS icons resolve to the official pack files.
-_BUILTIN_STENCILS: Dict[str, Dict[str, str]] = {
+_BUILTIN_STENCILS: dict[str, dict[str, str]] = {
     # AWS: empty — uses official SVG pack (1.10.2 migration)
     "aws": {},
     # Azure: uses azure2 image shapes (file paths), not mxgraph stencils
@@ -484,11 +496,11 @@ def _singularize(token: str) -> str:
     return token
 
 
-def _canon_tokens(tokens: List[str]) -> List[str]:
+def _canon_tokens(tokens: list[str]) -> list[str]:
     return [_singularize(t) for t in tokens]
 
 
-def _tokens_are_contiguous_run(needle: List[str], haystack: List[str]) -> bool:
+def _tokens_are_contiguous_run(needle: list[str], haystack: list[str]) -> bool:
     """True when ``needle`` appears as a contiguous run of whole tokens in ``haystack``.
 
     Comparison is singular-insensitive (``vaults`` matches ``vault``). As a
@@ -504,14 +516,10 @@ def _tokens_are_contiguous_run(needle: List[str], haystack: List[str]) -> bool:
             if h[i : i + len(n)] == n:
                 return True
     # Concatenated-form fallback (handles missing separators in file names).
-    if "".join(n) == "".join(h):
-        return True
-    return False
+    return "".join(n) == "".join(h)
 
 
-def _best_token_match(
-    q_tokens: List[str], index: Dict[str, AssetEntry]
-) -> Optional[AssetEntry]:
+def _best_token_match(q_tokens: list[str], index: dict[str, AssetEntry]) -> AssetEntry | None:
     """Return the best whole-token subsequence match, or None.
 
     A candidate qualifies when the query tokens form a contiguous whole-token run
@@ -525,7 +533,7 @@ def _best_token_match(
     q_canon = _canon_tokens(q_tokens)
     q_concat = "".join(q_canon)
     strong_single = len(q_tokens) == 1 and len(q_tokens[0]) >= 4
-    candidates: List[AssetEntry] = []
+    candidates: list[AssetEntry] = []
     for slug, entry in index.items():
         c_tokens = [t for t in slug.split("-") if t]
         c_concat = "".join(_canon_tokens(c_tokens))
@@ -557,7 +565,7 @@ def _best_token_match(
 def resolve_asset(
     provider: str,
     service_name: str,
-    index: Optional[Dict[str, AssetEntry]] = None,
+    index: dict[str, AssetEntry] | None = None,
 ) -> ResolvedAsset:
     """Resolve ``service_name`` for ``provider`` to the best available icon.
 
@@ -578,8 +586,11 @@ def resolve_asset(
     builtin = _BUILTIN_STENCILS.get(provider, {}).get(slug)
     if builtin:
         return ResolvedAsset(
-            provider=provider, query=service_name, source="builtin",
-            stencil=builtin, note="matched curated built-in stencil",
+            provider=provider,
+            query=service_name,
+            source="builtin",
+            stencil=builtin,
+            note="matched curated built-in stencil",
         )
 
     if index:
@@ -590,7 +601,9 @@ def resolve_asset(
         candidates = ambiguous.get(slug)
         if candidates:
             return ResolvedAsset(
-                provider=provider, query=service_name, source="unresolved",
+                provider=provider,
+                query=service_name,
+                source="unresolved",
                 candidates=tuple(candidates),
                 note=(
                     f"ambiguous slug {slug!r}: {len(candidates)} distinct services "
@@ -600,8 +613,11 @@ def resolve_asset(
         exact = index.get(slug)
         if exact is not None:
             return ResolvedAsset(
-                provider=provider, query=service_name, source="official-asset",
-                asset_path=exact.path, ext=exact.ext,
+                provider=provider,
+                query=service_name,
+                source="official-asset",
+                asset_path=exact.path,
+                ext=exact.ext,
                 note=f"official {exact.ext} for {exact.display_name!r}",
             )
         # Token-subsequence match: the query tokens must all appear, in order, as
@@ -611,21 +627,28 @@ def resolve_asset(
         best = _best_token_match(q_tokens, index)
         if best is not None:
             return ResolvedAsset(
-                provider=provider, query=service_name, source="official-asset",
-                asset_path=best.path, ext=best.ext,
+                provider=provider,
+                query=service_name,
+                source="official-asset",
+                asset_path=best.path,
+                ext=best.ext,
                 note=f"nearest official asset {best.display_name!r}",
             )
 
     if provider == "oci":
         return ResolvedAsset(
-            provider=provider, query=service_name, source="official-asset",
+            provider=provider,
+            query=service_name,
+            source="official-asset",
             asset_path="OCI Style Guide for Drawio/OCI Library.xml",
             ext=".xml",
             note="embed the OCI stencil (shape=stencil(...) glyph decoded from OCI Library.xml; no mxgraph.oci.* namespace)",
         )
 
     return ResolvedAsset(
-        provider=provider, query=service_name, source="unresolved",
+        provider=provider,
+        query=service_name,
+        source="unresolved",
         note="no built-in stencil and no official asset found; supply an icon",
     )
 
@@ -635,25 +658,22 @@ def resolve_asset(
 # ---------------------------------------------------------------------------
 
 
-def build_index(pack_roots: Dict[str, str]) -> Dict[str, Dict[str, AssetEntry]]:
+def build_index(pack_roots: dict[str, str]) -> dict[str, dict[str, AssetEntry]]:
     """Index several providers at once.
 
     ``pack_roots`` maps provider -> unpacked pack directory. Providers absent
     from the mapping are skipped. Returns provider -> {slug -> AssetEntry}.
     """
-    out: Dict[str, Dict[str, AssetEntry]] = {}
+    out: dict[str, dict[str, AssetEntry]] = {}
     for provider, root in pack_roots.items():
         out[provider] = index_provider(provider, root)
     return out
 
 
-def index_to_json(index: Dict[str, Dict[str, AssetEntry]]) -> str:
+def index_to_json(index: dict[str, dict[str, AssetEntry]]) -> str:
     """Serialize a built index to a stable, sorted JSON manifest string."""
     payload = {
-        provider: {
-            slug: asdict(entry)
-            for slug, entry in sorted(entries.items())
-        }
+        provider: {slug: asdict(entry) for slug, entry in sorted(entries.items())}
         for provider, entries in sorted(index.items())
     }
     return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True)
@@ -697,8 +717,8 @@ class ResolvedRoleIcon:
 
     role: str
     provider: str
-    source: str            # "product" | "category" | "stencil" | "builtin" | "bundled" | "unresolved"
-    ref: str = ""          # file path (image providers), "<manifest>#slug" (oci), or stencil id
+    source: str  # "product" | "category" | "stencil" | "builtin" | "bundled" | "unresolved"
+    ref: str = ""  # file path (image providers), "<manifest>#slug" (oci), or stencil id
     display_name: str = ""
     note: str = ""
 
@@ -714,8 +734,8 @@ def _prefixed(pack_key: str, entry: AssetEntry) -> str:
 def resolve_role_icon(
     role: str,
     provider: str,
-    spec: Dict[str, str],
-    pack_indexes: Dict[str, Dict[str, AssetEntry]],
+    spec: dict[str, str],
+    pack_indexes: dict[str, dict[str, AssetEntry]],
 ) -> ResolvedRoleIcon:
     """Resolve one role for one provider against the indexed packs.
 
@@ -729,17 +749,22 @@ def resolve_role_icon(
         # 1.10.12: a provider-neutral role (``education``) carries no vendor
         # query; it points at an engine-bundled asset (``rule_engine.
         # engine_assets``) that every provider draws the same way.
-        return ResolvedRoleIcon(role, provider, "bundled", str(spec["asset"]),
-                                str(spec.get("display_name") or ""),
-                                "engine-bundled neutral asset")
+        return ResolvedRoleIcon(
+            role,
+            provider,
+            "bundled",
+            str(spec["asset"]),
+            str(spec.get("display_name") or ""),
+            "engine-bundled neutral asset",
+        )
     return resolved
 
 
 def _resolve_role_in_packs(
     role: str,
     provider: str,
-    spec: Dict[str, str],
-    pack_indexes: Dict[str, Dict[str, AssetEntry]],
+    spec: dict[str, str],
+    pack_indexes: dict[str, dict[str, AssetEntry]],
 ) -> ResolvedRoleIcon:
     """Resolve one role for one provider against the vendor packs only."""
     if provider == "gcp":
@@ -748,14 +773,26 @@ def _resolve_role_in_packs(
         if prod_q:
             hit = _resolve_in(prod_q, pack_indexes.get("gcp-core", {}))
             if hit is not None:
-                return ResolvedRoleIcon(role, "gcp", "product", _prefixed("gcp-core", hit),
-                                        hit.display_name, "flagship product icon")
+                return ResolvedRoleIcon(
+                    role,
+                    "gcp",
+                    "product",
+                    _prefixed("gcp-core", hit),
+                    hit.display_name,
+                    "flagship product icon",
+                )
         cat = spec.get("gcp_category")
         if cat:
             hit = _resolve_in(cat, pack_indexes.get("gcp-category", {}))
             if hit is not None:
-                return ResolvedRoleIcon(role, "gcp", "category", _prefixed("gcp-category", hit),
-                                        hit.display_name, f"category icon ({cat}) — no product glyph")
+                return ResolvedRoleIcon(
+                    role,
+                    "gcp",
+                    "category",
+                    _prefixed("gcp-category", hit),
+                    hit.display_name,
+                    f"category icon ({cat}) — no product glyph",
+                )
         return ResolvedRoleIcon(role, "gcp", "unresolved", note="no gcp product or category match")
 
     query = spec.get(provider)
@@ -765,11 +802,12 @@ def _resolve_role_in_packs(
     if hit is None:
         return ResolvedRoleIcon(role, provider, "unresolved", note=f"no pack match for {query!r}")
     source = "stencil" if provider == "oci" else "product"
-    return ResolvedRoleIcon(role, provider, source, _prefixed(provider, hit),
-                            hit.display_name, f"resolved {query!r}")
+    return ResolvedRoleIcon(
+        role, provider, source, _prefixed(provider, hit), hit.display_name, f"resolved {query!r}"
+    )
 
 
-def _resolve_in(query: str, index: Dict[str, AssetEntry]) -> Optional[AssetEntry]:
+def _resolve_in(query: str, index: dict[str, AssetEntry]) -> AssetEntry | None:
     """Resolve a service query within one pack index.
 
     Order: (1) the query verbatim as a literal slug key (OCI queries in
@@ -795,11 +833,11 @@ def _resolve_in(query: str, index: Dict[str, AssetEntry]) -> Optional[AssetEntry
 
 
 def build_icon_index(
-    pack_roots: Dict[str, str],
-    roles_path: Optional[Path] = None,
+    pack_roots: dict[str, str],
+    roles_path: Path | None = None,
     full_packs: bool = False,
-    pack_pins: Optional[Dict[str, str]] = None,
-) -> Dict[str, object]:
+    pack_pins: dict[str, str] | None = None,
+) -> dict[str, object]:
     """Build the committed icon-index payload: ``packs`` + ``roles`` layers.
 
     ``pack_roots`` maps a pack key (``aws``/``azure``/``gcp-core``/``gcp-category``
@@ -814,11 +852,11 @@ def build_icon_index(
     pins = dict(pack_pins or {})
 
     # Index each pack. GCP is two packs; the others map key==provider.
-    pack_indexes: Dict[str, Dict[str, AssetEntry]] = {}
+    pack_indexes: dict[str, dict[str, AssetEntry]] = {}
     # Per-provider pack digest, taken from the verified pin (never recomputed).
     # GCP's two packs map to one provider; the first pack key with a non-empty
     # pin wins, so the summary carries a stable digest for the merged view.
-    provider_sha: Dict[str, str] = {}
+    provider_sha: dict[str, str] = {}
     for key, root in pack_roots.items():
         provider = "gcp" if key.startswith("gcp") else key
         pack_indexes[key] = index_provider(provider, root)
@@ -828,7 +866,7 @@ def build_icon_index(
         provider_sha.setdefault(provider, "")
 
     # A per-provider "packs" view (gcp merges core+category for reference).
-    packs_view: Dict[str, Dict[str, AssetEntry]] = {}
+    packs_view: dict[str, dict[str, AssetEntry]] = {}
     for key, idx in pack_indexes.items():
         provider = "gcp" if key.startswith("gcp") else key
         packs_view.setdefault(provider, {}).update(idx)
@@ -839,14 +877,16 @@ def build_icon_index(
     roles_cfg = load_roles(roles_path=Path(roles_path) if roles_path else None)
     roles = (roles_cfg or {}).get("roles", {}) or {}
 
-    resolved_roles: Dict[str, Dict[str, Dict[str, str]]] = {}
+    resolved_roles: dict[str, dict[str, dict[str, str]]] = {}
     for role, spec in roles.items():
-        per_provider: Dict[str, Dict[str, str]] = {}
+        per_provider: dict[str, dict[str, str]] = {}
         for provider in ("aws", "azure", "gcp", "oci"):
             r = resolve_role_icon(role, provider, spec or {}, pack_indexes)
             per_provider[provider] = {
-                "source": r.source, "ref": r.ref,
-                "display_name": r.display_name, "note": r.note,
+                "source": r.source,
+                "ref": r.ref,
+                "display_name": r.display_name,
+                "note": r.note,
             }
         resolved_roles[role] = per_provider
 
@@ -871,7 +911,7 @@ def build_icon_index(
     return payload
 
 
-def icon_index_to_json(payload: Dict[str, object]) -> str:
+def icon_index_to_json(payload: dict[str, object]) -> str:
     """Serialize the icon-index payload to stable, sorted JSON."""
     return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True)
 
@@ -892,14 +932,14 @@ def icon_index_to_json(payload: Dict[str, object]) -> str:
 #: Provider -> ordered pack keys to try for an exact-slug asset (GCP is
 #: product-first then category, mirroring resolve_role_icon). OCI is a shape
 #: library, not per-service files, so it has no file-bridge.
-_BRIDGE_PACKS: Dict[str, tuple] = {
+_BRIDGE_PACKS: dict[str, tuple] = {
     "aws": ("aws",),
     "azure": ("azure",),
     "gcp": ("gcp-core", "gcp-category"),
 }
 
 
-def _committed_packs() -> Dict[str, Dict[str, dict]]:
+def _committed_packs() -> dict[str, dict[str, dict]]:
     """Read the per-slug ``packs`` table from the committed icon-index.json, if
     it was built with ``full_packs=True`` (Req 10.1). Returns ``{}`` when the
     index is absent or carries no per-slug table (then the bridge falls back to
@@ -915,7 +955,7 @@ def _committed_packs() -> Dict[str, Dict[str, dict]]:
     return packs if isinstance(packs, dict) else {}
 
 
-def _exact_asset(pack_key: str, slug: str) -> Optional[AssetEntry]:
+def _exact_asset(pack_key: str, slug: str) -> AssetEntry | None:
     """Return the EXACT-slug :class:`AssetEntry` for ``slug`` in ``pack_key``,
     or ``None``. Tries the committed per-slug table first, then an on-disk pack
     index. Never a token/substring match — exact slug only (Req 9.6)."""
@@ -942,7 +982,7 @@ def _exact_asset(pack_key: str, slug: str) -> Optional[AssetEntry]:
     return entry if isinstance(entry, AssetEntry) else None
 
 
-def bridge_resolve_style(resource_type: str, provider: str) -> Optional[Dict[str, str]]:
+def bridge_resolve_style(resource_type: str, provider: str) -> dict[str, str] | None:
     """EXACT-name render->index bridge (Req 9.5/9.6), or ``None`` fail-honest.
 
     Called by :func:`icon_resolver.resolve_icon` when the curated mapping has no

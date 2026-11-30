@@ -30,7 +30,7 @@ from rule_engine.diagram_layout import builtin_icon  # noqa: E402
 from rule_engine.icon_resolver import resolve_icon  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ha_multiregion_common import mapping_container_styles, ProviderSkin, run_cli  # noqa: E402
+from ha_multiregion_common import ProviderSkin, mapping_container_styles, run_cli  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -61,8 +61,9 @@ RENDERERS = {role: _icon(yaml_key) for role, yaml_key in _ROLE_MAP.items()}
 # Container styles: still use mxgraph.aws4.group for proper draw.io group behavior
 # (only structural elements, not service icons)
 CONTAINER_STYLES = mapping_container_styles("aws")
-SKIN = ProviderSkin("aws", RENDERERS, CONTAINER_STYLES,
-                    "Account 111122223333", "us-east-1", "us-west-2")
+SKIN = ProviderSkin(
+    "aws", RENDERERS, CONTAINER_STYLES, "Account 111122223333", "us-east-1", "us-west-2"
+)
 STEM = "02-aws-ha-multiregion"
 OUT_DIR = REPO_ROOT / "examples" / "aws"
 

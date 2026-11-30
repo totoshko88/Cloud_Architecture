@@ -32,9 +32,10 @@ import ipaddress
 import json
 import os
 import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any
 
 # honest-gates 1.7.0 (task 10.3): the ``frontmatter`` and ``secret-safety`` rules
 # delegate to the shared single-source modules rather than to substring lists.
@@ -46,13 +47,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from rule_engine import kb_validator as _kb_validator
 from rule_engine import secret_safety as _secret_safety
 
-
 # ---------------------------------------------------------------------------
 # Severities and rule names
 # ---------------------------------------------------------------------------
 
 
-class Severity(str, Enum):
+class Severity(str, Enum):  # noqa: UP042
     """Lint finding severity scale (``diagram-lint.md`` — Severity Scale)."""
 
     CRITICAL = "CRITICAL"
@@ -108,7 +108,7 @@ class RuleSpec:
 
     name: str
     default: Severity
-    landscape: Optional[Severity] = None
+    landscape: Severity | None = None
     reason_escalations: Mapping[str, Severity] = field(default_factory=dict)
 
     def severity_for(self, diagram_class: str = DIAGRAM_CLASS_FLOW, reason: str = "") -> Severity:
@@ -152,13 +152,13 @@ class RuleHit:
         means "use the RuleSpec's ``severity_for``".
     """
 
-    offenders: Tuple[str, ...] = ()
+    offenders: tuple[str, ...] = ()
     reason: str = ""
-    severity: Optional[Severity] = None
+    severity: Severity | None = None
 
 
 # A predicate returns a hit or hits, a bare bool, or an explicit Severity.
-_PredicateResult = Union[RuleHit, List[RuleHit], bool, Severity]
+_PredicateResult = RuleHit | list[RuleHit] | bool | Severity
 
 
 # Stable rule names, aligned with the authoritative ruleset table.
@@ -446,6 +446,7 @@ def _is_c4_diagram(a: Artifact) -> bool:
     C4 set returns False and leaves every rule exactly as before."""
     return (a.diagram_type or "").strip().lower() in _C4_DIAGRAM_TYPES
 
+
 # Conservative IPv4 / IPv6 literal matcher used to pull candidate addresses out
 # of on-diagram text. A match that does not parse under ``ipaddress`` is ignored
 # (never a finding), so prose that merely looks address-like is not mis-flagged.
@@ -500,7 +501,7 @@ class Edge:
 
     source: str = ""
     target: str = ""
-    label: Optional[str] = None
+    label: str | None = None
     #: The draw.io cell id (1.13.0): the offender ``edge-label`` names.
     id: str = ""
 
@@ -571,7 +572,7 @@ class Artifact:
     """
 
     kind: str = "diagram"
-    path: Optional[str] = None
+    path: str | None = None
 
     # Diagram
     node_names: Sequence[str] = field(default_factory=list)
@@ -599,9 +600,9 @@ class Artifact:
     # (grid-alignment, container-padding, edge-routing, node-overlap) can run.
     # Left None for programmatic artifacts; those rules then no-op.
     geometry: Any = None
-    title_cell: Optional[str] = None
+    title_cell: str | None = None
     source_format: str = "plantuml"
-    diagram_type: Optional[str] = None
+    diagram_type: str | None = None
     is_drawio: bool = False
     has_companion_doc: bool = True
 
@@ -613,8 +614,8 @@ class Artifact:
     # Cross-link contract. A landscape declares ``summary_of`` (path/stem of its
     # flow summary); a flow may declare ``detailed_view`` (path/stem of its
     # landscape). Parsed from the companion .diagram.md frontmatter by the CLI.
-    summary_of: Optional[str] = None
-    detailed_view: Optional[str] = None
+    summary_of: str | None = None
+    detailed_view: str | None = None
     # Overlay vocabulary (findings/state). When the diagram carries double-encoded
     # overlay markers, ``overlay_markers`` lists them and ``legend_overlay_terms``
     # lists the terms the Legend documents; overlay-legend-coverage fires when a
@@ -625,46 +626,46 @@ class Artifact:
     # shaped overlay terms the Legend DEFINES (``<term> = …`` / ``… = <term>``);
     # ``unrendered_overlays``: node ids carrying a shaped overlay term with no
     # ``overlayring-<id>`` cell. None means "not parsed" (skip).
-    legend_declared_overlays: Optional[Sequence[str]] = None
-    unrendered_overlays: Optional[Sequence[str]] = None
+    legend_declared_overlays: Sequence[str] | None = None
+    unrendered_overlays: Sequence[str] | None = None
     # indistinguishable-role-glyphs (1.14.0, RE-FB-002): one entry per glyph
     # family where two or more different roles draw without a role badge.
-    indistinguishable_roles: Optional[Sequence[str]] = None
+    indistinguishable_roles: Sequence[str] | None = None
     # Text-box padding (v1.3.x). ``text_padding_offenders`` lists the styles of
     # any ``text;`` cell missing uniform inner padding (spacing* tokens); a
     # non-empty list trips ``text-padding``. None means "not parsed" (skip).
-    text_padding_offenders: Optional[Sequence[str]] = None
+    text_padding_offenders: Sequence[str] | None = None
     # Numbered Flow legend (v1.6.0). The rendered lines of the ``Flow`` text cell
     # (first line exactly ``Flow``), used by ``flow-legend`` to verify every
     # numeric edge marker has a matching ``N. <description>`` line. ``None``
     # means "not parsed" (e.g. a programmatic artifact) and the rule is skipped;
     # an empty list means the diagram has no Flow cell at all.
-    flow_legend_lines: Optional[Sequence[str]] = None
+    flow_legend_lines: Sequence[str] | None = None
     # Where ``flow_legend_lines`` came from (1.13.0): ``"canvas"`` (an on-canvas
     # Flow cell), ``"companion"`` (the companion ``## Flow`` section or a
     # sibling ``.flow.md``, read for ``flow_steps='document'``) or ``"missing"``
     # (no Flow cell and no companion steps). ``None``: not parsed.
-    flow_source: Optional[str] = None
+    flow_source: str | None = None
 
     # Marker numbers the companion prose cites (``(10)``, ``marker 7``, ...),
     # for ``companion-marker-ref`` (1.13.0 phase 3). ``None``: not parsed.
-    companion_cited_markers: Optional[Sequence[int]] = None
+    companion_cited_markers: Sequence[int] | None = None
 
     # Document
-    frontmatter: Optional[Mapping[str, Any]] = None
+    frontmatter: Mapping[str, Any] | None = None
     is_markdown: bool = False
 
     # Snapshot
     is_snapshot_file: bool = False
     contains_secret: bool = False
-    content: Optional[str] = None
+    content: str | None = None
 
     # honest-gates 1.7.0 (task 9.3): fields the parsed-model CLI populates. A
     # multi-page ``.drawio`` yields one Artifact per page; ``page`` names it and
     # ``label`` is ``<file>#<page>`` for a multi-page file (plain ``<file>`` for a
     # single page), which the Lint_CLI prints (R1.3, R1.13).
-    page: Optional[str] = None
-    label: Optional[str] = None
+    page: str | None = None
+    label: str | None = None
     # Parse failures (R1.8): a ``DrawioParseError`` or a geometry exception makes
     # the CLI hand back an Artifact carrying the machine-readable cause string(s)
     # here. The ``parse-error`` rule (task 10.2) fires on a non-empty list; every
@@ -676,7 +677,7 @@ class Artifact:
     # The rendered lines of the structurally-detected Legend cell (a text cell
     # whose first non-empty line, casefolded, is ``legend``). Used by the
     # structural legend/overlay checks (R1.11, R1.12). None means "not parsed".
-    legend_lines: Optional[Sequence[str]] = None
+    legend_lines: Sequence[str] | None = None
     # Per-edge endpoint status (R1.10): one string per edge naming a broken
     # endpoint (``missing-source``, ``missing-target``, ``dangling-source:<id>``,
     # ``dangling-target:<id>``). The ``edge-endpoint`` rule (task 10.2) reports
@@ -688,7 +689,7 @@ class Artifact:
     in_snapshot: bool = False
     # The raw UTF-8 text of a non-diagram snapshot/document artifact, scanned by
     # ``secret-safety`` (task 10.3). None for a diagram.
-    text: Optional[str] = None
+    text: str | None = None
     # True when a Markdown document is a generated KB document the structural
     # KB checks apply to (design §4 / R2.8). The CLI sets this from
     # ``cli._is_kb_document(path)``: a companion / versioned KB document is
@@ -703,7 +704,7 @@ class Artifact:
 # Helpers
 # ---------------------------------------------------------------------------
 
-_ARTIFACT_FIELDS = {f for f in Artifact.__dataclass_fields__}
+_ARTIFACT_FIELDS = set(Artifact.__dataclass_fields__)
 
 
 def _coerce_artifact(artifact: Any) -> Artifact:
@@ -715,15 +716,16 @@ def _coerce_artifact(artifact: Any) -> Artifact:
         edges = data.get("edges")
         if edges is not None:
             data["edges"] = [
-                e if isinstance(e, Edge) else Edge(**{k: v for k, v in e.items()})
+                e
+                if isinstance(e, Edge)
+                else Edge(**dict(e.items()))
                 if isinstance(e, Mapping)
                 else e
                 for e in edges
             ]
         return Artifact(**data)
     raise TypeError(
-        "artifact must be an Artifact instance or a mapping, got "
-        f"{type(artifact).__name__}"
+        f"artifact must be an Artifact instance or a mapping, got {type(artifact).__name__}"
     )
 
 
@@ -790,11 +792,9 @@ def _check_edge_label(a: Artifact):
     """
     if not _is_diagram(a):
         return False
-    offenders: List[str] = []
+    offenders: list[str] = []
     for edge in a.edges:
-        get = edge.get if isinstance(edge, Mapping) else (
-            lambda k, _e=edge: getattr(_e, k, None)
-        )
+        get = edge.get if isinstance(edge, Mapping) else (lambda k, _e=edge: getattr(_e, k, None))
         label = get("label")
         if label is None or str(label).strip() == "":
             ident = str(get("id") or "")
@@ -881,7 +881,7 @@ def _check_legend_boundary_coverage(a: Artifact):
     drawn_kinds = None
     if not _is_c4_diagram(a) and getattr(geo, "container_styles", None):
         providers = _container_style_providers(a)
-        mappings: Dict[str, Mapping[str, Any]] = {}
+        mappings: dict[str, Mapping[str, Any]] = {}
         for provider in providers:
             try:
                 mappings[provider] = icon_resolver.load_mapping(provider).get("containers") or {}
@@ -917,7 +917,7 @@ def _check_companion_doc(a: Artifact) -> bool:
 _EMPTY_LIST_ALLOWED_KEYS = frozenset({"related_docs"})
 
 
-def _violation_hit(violation: "_kb_validator.KbViolation") -> RuleHit:
+def _violation_hit(violation: _kb_validator.KbViolation) -> RuleHit:
     """Turn one :class:`kb_validator.KbViolation` into a CRITICAL ``RuleHit``.
 
     ``reason`` is the machine-readable constraint (``status-enum``,
@@ -970,7 +970,7 @@ def _check_frontmatter(a: Artifact):
     if getattr(a, "in_snapshot", False) and not a.is_kb:
         return False
 
-    violations: List["_kb_validator.KbViolation"] = []
+    violations: list[_kb_validator.KbViolation] = []
 
     if a.text is not None:
         # The real document: split off the frontmatter block and validate it,
@@ -979,9 +979,7 @@ def _check_frontmatter(a: Artifact):
         if block is None:
             # No frontmatter block at all: every required key is missing.
             violations.extend(
-                _kb_validator.KbViolation(
-                    "missing-key", key, f"required key {key!r} is absent"
-                )
+                _kb_validator.KbViolation("missing-key", key, f"required key {key!r} is absent")
                 for key in REQUIRED_FRONTMATTER_KEYS
             )
         else:
@@ -999,9 +997,7 @@ def _check_frontmatter(a: Artifact):
         fm = a.frontmatter
         if fm is None:
             violations.extend(
-                _kb_validator.KbViolation(
-                    "missing-key", key, f"required key {key!r} is absent"
-                )
+                _kb_validator.KbViolation("missing-key", key, f"required key {key!r} is absent")
                 for key in REQUIRED_FRONTMATTER_KEYS
             )
         else:
@@ -1038,7 +1034,7 @@ def _check_frontmatter(a: Artifact):
 _MANIFEST_REF_KINDS = frozenset({"resIcon", "grIcon", "azure2", "oci-slug"})
 
 
-def _workspace_root_for(path: Optional[str]):
+def _workspace_root_for(path: str | None):
     """Best-effort workspace root for an artifact path.
 
     Walk up from the artifact's directory to the nearest ancestor that contains
@@ -1066,10 +1062,10 @@ def _workspace_root_for(path: Optional[str]):
 # the loaded :class:`IconSources` per workspace root so linting a whole tree does
 # not re-read the manifests for every page. Keyed by the resolved root (or
 # ``None`` for the bundled fallback).
-_ICON_SOURCES_CACHE: Dict[Any, Any] = {}
+_ICON_SOURCES_CACHE: dict[Any, Any] = {}
 
 
-def _icon_sources_for(path: Optional[str]):
+def _icon_sources_for(path: str | None):
     """Return the cached :class:`icon_refs.IconSources` for ``path``'s workspace."""
     from pathlib import Path as _Path
 
@@ -1078,9 +1074,7 @@ def _icon_sources_for(path: Optional[str]):
     root = _workspace_root_for(path)
     key = str(root) if root is not None else None
     if key not in _ICON_SOURCES_CACHE:
-        _ICON_SOURCES_CACHE[key] = _icon_refs.load_sources(
-            root if root is not None else _Path(".")
-        )
+        _ICON_SOURCES_CACHE[key] = _icon_refs.load_sources(root if root is not None else _Path("."))
     return _ICON_SOURCES_CACHE[key]
 
 
@@ -1117,7 +1111,7 @@ def _check_icon_resolved(a: Artifact):
     if _is_c4_diagram(a):
         return False
 
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
 
     # (1) Placeholder markers — unchanged pre-1.7 behaviour.
     if any(_icon_is_unresolved(icon) for icon in a.icons):
@@ -1155,7 +1149,7 @@ def _secret_applies(a: Artifact) -> bool:
     return _is_snapshot(a) or bool(getattr(a, "in_snapshot", False))
 
 
-def _secret_hits(a: Artifact) -> List[RuleHit]:
+def _secret_hits(a: Artifact) -> list[RuleHit]:
     """Return the ``secret-safety`` hits for one artifact (offenders locate only).
 
     honest-gates 1.7.0 (task 10.3 / R3): a ``.json`` snapshot is parsed and walked
@@ -1171,7 +1165,7 @@ def _secret_hits(a: Artifact) -> List[RuleHit]:
     text = a.text if a.text is not None else a.content
     is_json = bool(a.path) and str(a.path).lower().endswith(".json")
 
-    hits: List["_secret_safety.SecretHit"] = []
+    hits: list[_secret_safety.SecretHit] = []
     if text is not None:
         if is_json:
             try:
@@ -1187,8 +1181,7 @@ def _secret_hits(a: Artifact) -> List[RuleHit]:
             hits = _secret_safety.scan_text(text)
 
     rule_hits = [
-        RuleHit(offenders=(hit.location,) if hit.location else (), reason=hit.kind)
-        for hit in hits
+        RuleHit(offenders=(hit.location,) if hit.location else (), reason=hit.kind) for hit in hits
     ]
     if a.contains_secret and not rule_hits:
         # A programmatic caller that asserts the file contains a secret without
@@ -1272,7 +1265,7 @@ def _geometry_of(a: Artifact):
     return getattr(a, "geometry", None) if _is_diagram(a) else None
 
 
-def _offender_ids(findings) -> Tuple[str, ...]:
+def _offender_ids(findings) -> tuple[str, ...]:
     """Flatten a geometry check's return value into a tuple of offender ids.
 
     The geometry checks return either ``List[str]`` (node/edge ids),
@@ -1285,7 +1278,7 @@ def _offender_ids(findings) -> Tuple[str, ...]:
     ``(idA, idB, gap)`` shapes it keeps both ids. Duplicates are removed while
     preserving order.
     """
-    ids: List[str] = []
+    ids: list[str] = []
 
     def _add(value: str) -> None:
         if value and value not in ids:
@@ -1327,6 +1320,7 @@ def _check_grid_alignment(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_grid_alignment(geo)
     if not findings:
         return False
@@ -1343,6 +1337,7 @@ def _check_container_padding(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     # 1.13.0 (review E5): a global/edge service or an external node is not a
     # spilled tier — it sits above/below the account by design.
     roles_by_cell = _node_roles_by_icon(a, _container_style_providers(a))
@@ -1350,6 +1345,7 @@ def _check_container_padding(a: Artifact):
 
     def spill_exempt(nid: str) -> bool:
         from rule_engine.layout.base import role_scope
+
         st = node_styles.get(nid, "")
         if _geo._style_token(st, "external") == "1":
             return True
@@ -1363,14 +1359,16 @@ def _check_container_padding(a: Artifact):
     # 1.13.0: a member's caption printed across its container's left/right
     # border is a padding defect too (ERROR on landscape via the RuleSpec).
     outside = _geo.check_caption_outside_container(geo)
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     if findings:
         hits.append(RuleHit(offenders=_offender_ids(findings), reason="padding"))
     if outside:
-        hits.append(RuleHit(
-            offenders=tuple(dict.fromkeys(x for nid, cid, _o in outside for x in (nid, cid))),
-            reason="caption-outside-container",
-        ))
+        hits.append(
+            RuleHit(
+                offenders=tuple(dict.fromkeys(x for nid, cid, _o in outside for x in (nid, cid))),
+                reason="caption-outside-container",
+            )
+        )
     if not hits:
         return False
     return hits[0] if len(hits) == 1 else hits
@@ -1390,6 +1388,7 @@ def _check_container_dead_space(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_container_dead_space(geo)
     if not findings:
         return False
@@ -1415,6 +1414,7 @@ def _check_canvas_quality(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_canvas_quality(geo)
     if not findings:
         return False
@@ -1433,15 +1433,20 @@ def _check_container_caption_overflow(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_container_caption_overflow(geo)
     if not findings:
         return False
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     for cid, over, nodes in findings:
         if nodes:
-            hits.append(RuleHit(offenders=(cid,) + tuple(nodes),
-                                reason=f"caption-overprints-node:+{over}",
-                                severity=Severity.ERROR))
+            hits.append(
+                RuleHit(
+                    offenders=(cid,) + tuple(nodes),
+                    reason=f"caption-overprints-node:+{over}",
+                    severity=Severity.ERROR,
+                )
+            )
         else:
             hits.append(RuleHit(offenders=(cid,), reason=f"caption-overflow:+{over}"))
     return hits
@@ -1454,13 +1459,14 @@ def _check_sibling_size_uniformity(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_sibling_size_uniformity(geo)
     if not findings:
         return False
     return [RuleHit(offenders=ids, reason=reason) for ids, reason in findings]
 
 
-def _container_style_providers(a: Artifact) -> List[str]:
+def _container_style_providers(a: Artifact) -> list[str]:
     """The provider profile(s) a diagram's containers are judged against.
 
     The first whitespace token of the title cell names the provider
@@ -1492,7 +1498,7 @@ def _check_container_style(a: Artifact):
     from rule_engine import icon_resolver
 
     providers = _container_style_providers(a)
-    mappings: Dict[str, Mapping[str, Any]] = {}
+    mappings: dict[str, Mapping[str, Any]] = {}
     for provider in providers:
         try:
             mappings[provider] = icon_resolver.load_mapping(provider).get("containers") or {}
@@ -1531,6 +1537,7 @@ def _check_edge_routing(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_routing(geo)
     if not findings:
         return False
@@ -1543,11 +1550,12 @@ def _check_node_overlap(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_node_overlap(geo)
     # 1.13.0: two names printed over each other (or over a neighbour's icon)
     # at the real caption width, while the icon-width footprints clear.
     captions = _geo.check_caption_overlap(geo)
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     if findings:
         hits.append(RuleHit(offenders=_offender_ids(findings), reason="overlap"))
     if captions:
@@ -1563,6 +1571,7 @@ def _check_arrow_style(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_arrow_style(geo)
     if not findings:
         return False
@@ -1582,6 +1591,7 @@ def _check_edge_bidirectional(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_bidirectional(geo)
     if not findings:
         return False
@@ -1604,7 +1614,7 @@ def _check_node_label_length(a: Artifact):
     long legend or callout is never flagged. Requirement 2 (Part B)."""
     if not _is_diagram(a):
         return False
-    offenders: List[str] = []
+    offenders: list[str] = []
     for name in a.node_names:
         if not name:
             continue
@@ -1620,7 +1630,7 @@ def _check_node_label_length(a: Artifact):
     return RuleHit(offenders=offenders, reason="label-too-long")
 
 
-def _is_documentation_ip(ip: "ipaddress._BaseAddress") -> bool:
+def _is_documentation_ip(ip: ipaddress._BaseAddress) -> bool:
     """True when ``ip`` falls inside a reserved Documentation_Range.
 
     The documentation ranges are the IPv4 TEST-NET blocks (RFC5737) and the
@@ -1629,7 +1639,7 @@ def _is_documentation_ip(ip: "ipaddress._BaseAddress") -> bool:
     return any(ip in net for net in DOCUMENTATION_RANGES)
 
 
-def _is_private_ip(ip: "ipaddress._BaseAddress") -> bool:
+def _is_private_ip(ip: ipaddress._BaseAddress) -> bool:
     """True when ``ip`` is private / non-routable and so not a public literal.
 
     Covers stdlib ``is_private`` (RFC1918 and friends, loopback, link-local,
@@ -1770,14 +1780,26 @@ def _dataflow_lint_profile(a: Artifact):
 #: diagram (Req 8 AC3). A node-label token matching one of these flags the node
 #: as carrying regulated data.
 _PII_MARKERS = (
-    "pii", "personal", "gdpr", "pci", "phi", "sensitive", "ccpa",
+    "pii",
+    "personal",
+    "gdpr",
+    "pci",
+    "phi",
+    "sensitive",
+    "ccpa",
 )
 #: Classification markers that SATISFY the rule — a data store whose label (or an
 #: adjacent overlay) carries one of these is explicitly classified, so it is not
 #: flagged. ``encrypted`` counts: an encrypted store declares its data posture.
 _CLASSIFICATION_MARKERS = (
-    "classified", "encrypted", "confidential", "restricted", "public-data",
-    "tokenized", "anonymized", "redacted",
+    "classified",
+    "encrypted",
+    "confidential",
+    "restricted",
+    "public-data",
+    "tokenized",
+    "anonymized",
+    "redacted",
 )
 
 
@@ -1796,8 +1818,8 @@ def _check_data_classification(a: Artifact):
         return False
     if _dataflow_lint_profile(a) is None:
         return False
-    offenders: List[str] = []
-    for name in (a.node_names or ()):
+    offenders: list[str] = []
+    for name in a.node_names or ():
         low = name.lower()
         if any(m in low for m in _PII_MARKERS) and not any(
             c in low for c in _CLASSIFICATION_MARKERS
@@ -1836,23 +1858,19 @@ def _check_access_aggregation(a: Artifact):
     )
 
 
-def _on_diagram_text(a: Artifact) -> List[str]:
+def _on_diagram_text(a: Artifact) -> list[str]:
     """Collect the artifact's on-diagram text: node labels, edge labels, the
     Legend, and the Flow list (which carries callout-style prose lines).
 
     These are the text surfaces ``ip-range`` scans for an address literal
     (design C3). Each source is optional; a programmatic Artifact that sets only
     some of them contributes just those."""
-    texts: List[str] = []
+    texts: list[str] = []
     for name in a.node_names:
         if name:
             texts.append(str(name))
     for edge in a.edges:
-        label = (
-            getattr(edge, "label", None)
-            if not isinstance(edge, Mapping)
-            else edge.get("label")
-        )
+        label = getattr(edge, "label", None) if not isinstance(edge, Mapping) else edge.get("label")
         if label:
             texts.append(str(label))
     for lines in (a.legend_lines, a.flow_legend_lines):
@@ -1882,7 +1900,7 @@ def _check_ip_range(a: Artifact):
     Requirement 3."""
     if not _is_network_diagram(a):
         return False
-    offenders: List[str] = []
+    offenders: list[str] = []
     for text in _on_diagram_text(a):
         for match in _IP_CANDIDATE_RE.findall(text):
             try:
@@ -1913,6 +1931,7 @@ def _check_container_overlap(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_container_overlap(geo)
     if not findings:
         return False
@@ -1931,6 +1950,7 @@ def _check_edge_direction(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_direction(geo)
     if not findings:
         return False
@@ -1960,6 +1980,7 @@ def _check_corridor_sharing(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_corridor_sharing(geo)
     if not findings:
         return False
@@ -1974,7 +1995,7 @@ def _thirds_hits(findings, identical_marker: str):
         return False
     same = [f for f in findings if identical_marker in f[1]]
     rest = [f for f in findings if identical_marker not in f[1]]
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     if same:
         hits.append(RuleHit(offenders=_offender_ids(same), reason=same[0][1]))
     if rest:
@@ -1988,6 +2009,7 @@ def _check_exit_thirds(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     return _thirds_hits(_geo.check_exit_thirds(geo), "-exits-identical")
 
 
@@ -1997,6 +2019,7 @@ def _check_edge_crosses_label(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     # 1.10.7: the linter measures each caption at its real text width (the
     # engine's scored objective keeps the icon-width band, so goldens hold).
     findings = _geo.check_edge_crosses_label(geo, caption_width=True)
@@ -2018,6 +2041,7 @@ def _check_edge_crosses_container_label(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_crosses_container_label(geo)
     if not findings:
         return False
@@ -2033,6 +2057,7 @@ def _check_edge_crosses_container(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_crosses_container(geo)
     if not findings:
         return False
@@ -2049,6 +2074,7 @@ def _check_edge_on_container_border(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_on_container_border(geo)
     if not findings:
         return False
@@ -2065,17 +2091,19 @@ def _check_geometric_containment(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_geometric_containment(geo)
     if not findings:
         return False
     offenders = _offender_ids(findings)
     if _is_network_diagram(a):
-        return RuleHit(offenders=offenders, reason="node-inside-nonmember-boundary",
-                       severity=Severity.ERROR)
+        return RuleHit(
+            offenders=offenders, reason="node-inside-nonmember-boundary", severity=Severity.ERROR
+        )
     return RuleHit(offenders=offenders, reason="node-inside-nonmember-boundary")
 
 
-def _node_roles_by_icon(a: Artifact, providers: Sequence[str]) -> Dict[str, "frozenset[str]"]:
+def _node_roles_by_icon(a: Artifact, providers: Sequence[str]) -> dict[str, frozenset[str]]:
     """Map each service vertex's cell id to the set of diagram roles its icon can
     stand for, reverse-mapped through the committed ``icon-index.json`` (1.11.0
     ITEM A).
@@ -2088,7 +2116,7 @@ def _node_roles_by_icon(a: Artifact, providers: Sequence[str]) -> Dict[str, "fro
     diagram's title provider(s). Pure and offline (no page re-parse)."""
     from rule_engine import reconcile
 
-    refs_by_cell: Dict[str, List[Any]] = {}
+    refs_by_cell: dict[str, list[Any]] = {}
     for ref in getattr(a, "icon_refs", None) or []:
         refs_by_cell.setdefault(getattr(ref, "cell_id", ""), []).append(ref)
 
@@ -2099,7 +2127,7 @@ def _node_roles_by_icon(a: Artifact, providers: Sequence[str]) -> Dict[str, "fro
         except Exception:
             continue
 
-    out: Dict[str, "frozenset[str]"] = {}
+    out: dict[str, frozenset[str]] = {}
     for cid, refs in refs_by_cell.items():
         roles: set = set()
         for ref in refs:
@@ -2139,10 +2167,11 @@ def _check_scope_placement(a: Artifact):
         return False
     from rule_engine import geometry as _geo
     from rule_engine import icon_resolver
-    from rule_engine.layout.base import is_vpc_edge as _is_vpc_edge_role, role_scope
+    from rule_engine.layout.base import is_vpc_edge as _is_vpc_edge_role
+    from rule_engine.layout.base import role_scope
 
     providers = _container_style_providers(a)
-    mappings: Dict[str, Mapping[str, Any]] = {}
+    mappings: dict[str, Mapping[str, Any]] = {}
     for provider in providers:
         try:
             mappings[provider] = icon_resolver.load_mapping(provider).get("containers") or {}
@@ -2152,14 +2181,14 @@ def _check_scope_placement(a: Artifact):
     node_styles = getattr(geo, "node_styles", {}) or {}
     roles_by_cell = _node_roles_by_icon(a, providers)
 
-    def _style_token(nid: str, name: str) -> Optional[str]:
+    def _style_token(nid: str, name: str) -> str | None:
         return _geo._style_token(node_styles.get(nid, ""), name)
 
-    def _explicit_scope(nid: str) -> Optional[str]:
+    def _explicit_scope(nid: str) -> str | None:
         tok = _style_token(nid, "scope")
         return tok if tok in ("network", "regional", "global") else None
 
-    def scope_of(nid: str) -> Optional[str]:
+    def scope_of(nid: str) -> str | None:
         # 1. explicit scope= override, faithfully round-tripped from NodeSpec.scope.
         tok = _explicit_scope(nid)
         if tok is not None:
@@ -2207,7 +2236,7 @@ def _check_scope_placement(a: Artifact):
     if title_token in providers and len(providers) == 1:
         from rule_engine.layout.base import provider_role_scope
 
-        def provider_scope(nid: str) -> Optional[str]:
+        def provider_scope(nid: str) -> str | None:
             # An icon can stand for several roles (the RDS icon is managed_sql
             # and managed_mysql; GCP's Security category icon is secrets_store
             # AND network_firewall). At least one role must be LISTED in the
@@ -2233,7 +2262,11 @@ def _check_scope_placement(a: Artifact):
             return only
 
     findings = _geo.check_scope_placement(
-        geo, scope_of, is_external, providers, mappings,
+        geo,
+        scope_of,
+        is_external,
+        providers,
+        mappings,
         scope_is_explicit=scope_is_explicit,
         is_vpc_edge=is_vpc_edge,
         provider_scope=provider_scope,
@@ -2256,6 +2289,7 @@ def _check_edge_crosses_title(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_crosses_title(geo)
     if not findings:
         return False
@@ -2273,6 +2307,7 @@ def _check_edge_escapes_container(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_escapes_container(geo)
     if not findings:
         return False
@@ -2288,6 +2323,7 @@ def _check_edge_crosses_legend(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_crosses_legend(geo)
     if not findings:
         return False
@@ -2305,6 +2341,7 @@ def _check_edge_jog(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_jog(geo)
     if not findings:
         return False
@@ -2326,6 +2363,7 @@ def _check_entry_thirds(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     return _thirds_hits(_geo.check_entry_thirds(geo), "-entries-identical")
 
 
@@ -2340,6 +2378,7 @@ def _check_edge_float(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_float(geo)
     if not findings:
         return False
@@ -2351,7 +2390,7 @@ def _check_edge_float(a: Artifact):
 _NUMERIC_MARKER_RE = re.compile(r"^\s*(\d+)\s*$")
 
 
-def _numeric_flow_markers(a: Artifact) -> List[int]:
+def _numeric_flow_markers(a: Artifact) -> list[int]:
     """Return the numeric flow markers used as edge labels, ascending."""
     markers = []
     for e in a.edges:
@@ -2386,9 +2425,7 @@ def _check_flow_legend(a: Artifact):
     if a.flow_source == "missing":
         # 1.13.0: the steps are written nowhere — no on-canvas Flow cell and no
         # companion ``## Flow`` section. ERROR (reason_escalations).
-        return RuleHit(
-            offenders=tuple(f"marker-{n}" for n in markers), reason="flow-steps-missing"
-        )
+        return RuleHit(offenders=tuple(f"marker-{n}" for n in markers), reason="flow-steps-missing")
     if a.flow_legend_lines is None:
         # Not parsed (programmatic artifact): skip rather than assume a failure.
         return False
@@ -2396,9 +2433,7 @@ def _check_flow_legend(a: Artifact):
     if not lines:
         # Numeric markers used, but there is no Flow cell at all (1.13.0: every
         # marker is an offender).
-        return RuleHit(
-            offenders=tuple(f"marker-{n}" for n in markers), reason="no-flow-cell"
-        )
+        return RuleHit(offenders=tuple(f"marker-{n}" for n in markers), reason="no-flow-cell")
     # Line 1 is the heading ``Flow``; the rest must cover every marker.
     covered = set()
     for line in lines[1:]:
@@ -2432,8 +2467,10 @@ def _check_companion_marker_ref(a: Artifact):
     unknown = sorted(set(a.companion_cited_markers) - known)
     if not unknown:
         return False
-    return RuleHit(offenders=tuple(f"marker-{n}" for n in unknown),
-                   reason="unknown-marker:" + ",".join(str(n) for n in unknown))
+    return RuleHit(
+        offenders=tuple(f"marker-{n}" for n in unknown),
+        reason="unknown-marker:" + ",".join(str(n) for n in unknown),
+    )
 
 
 #: A Flow step line ``N. <text>`` / ``N) <text>``.
@@ -2467,7 +2504,7 @@ def _check_flow_step_undrawn(a: Artifact):
     if not _is_diagram(a) or not a.flow_legend_lines:
         return False
     drawn = _drawn_markers(a)
-    missing: List[int] = []
+    missing: list[int] = []
     for line in list(a.flow_legend_lines)[1:]:
         text = str(line)
         m = _FLOW_STEP_RE.match(text)
@@ -2501,6 +2538,7 @@ def _check_graph_islands(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     comps = _geo.graph_components(geo)
     if len(comps) <= 1:
         return False
@@ -2520,6 +2558,7 @@ def _check_edge_approach(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_edge_approach(geo)
     if not findings:
         return False
@@ -2537,6 +2576,7 @@ def _check_node_connectivity(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_node_connectivity(geo)
     if not findings:
         return False
@@ -2553,11 +2593,10 @@ def _check_supporting_data_edges(a: Artifact):
     geo = _geometry_of(a)
     if geo is None:
         return False
-    supporting = sorted(n for n, term in (geo.overlay_nodes or {}).items()
-                        if term == "supporting")
+    supporting = sorted(n for n, term in (geo.overlay_nodes or {}).items() if term == "supporting")
     if not supporting:
         return False
-    offenders: List[str] = []
+    offenders: list[str] = []
     labelled_only = False
     for nid in supporting:
         numbered = []
@@ -2578,11 +2617,16 @@ def _check_supporting_data_edges(a: Artifact):
         return False
     # 1.13.0 phase 3: a word-labelled edge is also a data edge (09's fabricated
     # CloudWatch -> DynamoDB -> SSM chain); numeric keeps its original reason.
-    reason = ("supporting-carries-labelled-edge" if labelled_only
-              and not any(re.fullmatch(r"\d+(\s*,\s*\d+)*", (e.label or "").strip())
-                          for e in geo.edges
-                          if e.id in offenders)
-              else "supporting-carries-data-edges")
+    reason = (
+        "supporting-carries-labelled-edge"
+        if labelled_only
+        and not any(
+            re.fullmatch(r"\d+(\s*,\s*\d+)*", (e.label or "").strip())
+            for e in geo.edges
+            if e.id in offenders
+        )
+        else "supporting-carries-data-edges"
+    )
     return RuleHit(offenders=tuple(dict.fromkeys(offenders)), reason=reason)
 
 
@@ -2608,24 +2652,29 @@ def _check_legend_placement(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_legend_placement(geo)
     if not findings:
         return False
     node = [f for f in findings if f[1].startswith("overlaps-node-")]
     other = [f for f in findings if not f[1].startswith("overlaps-node-")]
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     if node:
-        offenders: List[str] = []
+        offenders: list[str] = []
         for box_id, reason in node:
-            for value in (box_id, reason[len("overlaps-node-"):]):
+            for value in (box_id, reason[len("overlaps-node-") :]):
                 if value not in offenders:
                     offenders.append(value)
         # Boxes first, then the hidden nodes, each once, in order of appearance.
         boxes = [o for o in offenders if o in {b for b, _ in node}]
         hidden = [o for o in offenders if o not in boxes]
-        hits.append(RuleHit(
-            offenders=tuple(boxes + hidden), reason=node[0][1], severity=Severity.ERROR,
-        ))
+        hits.append(
+            RuleHit(
+                offenders=tuple(boxes + hidden),
+                reason=node[0][1],
+                severity=Severity.ERROR,
+            )
+        )
     if other:
         hits.append(RuleHit(offenders=_offender_ids(other), reason=_first_reason(other)))
     return hits
@@ -2681,14 +2730,12 @@ def _check_overlay_legend_coverage(a: Artifact):
         return False
     covered = {str(t).strip().lower() for t in a.legend_overlay_terms}
     uncovered = [
-        str(marker)
-        for marker in a.overlay_markers
-        if str(marker).strip().lower() not in covered
+        str(marker) for marker in a.overlay_markers if str(marker).strip().lower() not in covered
     ]
     if not uncovered:
         return False
     # De-duplicate while preserving document order.
-    offenders: List[str] = []
+    offenders: list[str] = []
     for term in uncovered:
         if term not in offenders:
             offenders.append(term)
@@ -2727,7 +2774,7 @@ def _check_overlay_rendered(a: Artifact):
     ``overlay-legend-coverage``. offenders = the terms / ``<node>:<term>``."""
     if not _is_diagram(a):
         return False
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     declared = a.legend_declared_overlays
     if declared:
         drawn = {str(m).strip().casefold() for m in a.overlay_markers}
@@ -2823,19 +2870,18 @@ def _check_marker_collision(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
-    hits: List[RuleHit] = []
+
+    hits: list[RuleHit] = []
     findings = _geo.check_marker_collision(geo)
     if findings:
         hits.append(RuleHit(offenders=_offender_ids(findings), reason="markers-overprint"))
     on_edge = _geo.check_marker_on_edge(geo)
     if on_edge:
-        ordered: List[str] = []
+        ordered: list[str] = []
         for eid in [m for m, _ in on_edge] + [f for _, f in on_edge]:
             if eid not in ordered:
                 ordered.append(eid)
-        hits.append(
-            RuleHit(offenders=tuple(ordered), reason=f"marker-on-edge-{on_edge[0][1]}")
-        )
+        hits.append(RuleHit(offenders=tuple(ordered), reason=f"marker-on-edge-{on_edge[0][1]}"))
     if not hits:
         return False
     return hits[0] if len(hits) == 1 else hits
@@ -2848,8 +2894,9 @@ def _check_edge_crossing_excess(a: Artifact):
     geo = _geometry_of(a)
     if geo is None:
         return False
-    from rule_engine import geometry as _geo
     import math as _math
+
+    from rule_engine import geometry as _geo
 
     crossings, n_edges, pairs = _geo.edge_crossing_stats(geo)
     if n_edges == 0:
@@ -2878,9 +2925,8 @@ def _check_edge_crossing_excess(a: Artifact):
     if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE:
         hard_cap += _geo.cross_band_crossing_count(geo)
     if (
-        (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE
-        and crossings > hard_cap
-    ):
+        a.diagram_class or DIAGRAM_CLASS_FLOW
+    ).lower() == DIAGRAM_CLASS_LANDSCAPE and crossings > hard_cap:
         return RuleHit(
             offenders=_offender_ids(pairs),
             reason=f"crossings-over-hard-cap:{crossings}/{n_edges}",
@@ -2902,10 +2948,12 @@ def _check_edge_crossing_avoidable(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     crossings, _n_edges, _pairs = _geo.edge_crossing_stats(geo)
     if not crossings:
         return False
     from rule_engine.crossing_repair import avoidable_crossings
+
     removed, swaps = avoidable_crossings(geo)
     if not removed:
         return False
@@ -2927,6 +2975,7 @@ def _check_collinear_edges(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.collinear_edge_findings(geo)
     if not findings:
         return False
@@ -2935,32 +2984,39 @@ def _check_collinear_edges(a: Artifact):
     # is an ERROR on a landscape, carried on its own hit.
     merge = [f for f in findings if f[2] == "end-to-end-merge"]
     cross = [f for f in findings if f[2] == "cross-source-overlap"]
-    rest = [f for f in findings
-            if f[2] not in ("end-to-end-merge", "cross-source-overlap")]
-    hits: List[RuleHit] = []
+    rest = [f for f in findings if f[2] not in ("end-to-end-merge", "cross-source-overlap")]
+    hits: list[RuleHit] = []
     if cross:
         # 1.14.0 (RE-FB-003): two edges with a different source AND target that
         # share a stretch of one line make the feeding source ambiguous: ERROR.
-        hits.append(RuleHit(
-            offenders=tuple(eid for a_, b_, _k in cross for eid in (a_, b_)),
-            reason=f"cross-source-overlap:{len(cross)}",
-            severity=Severity.ERROR,
-        ))
+        hits.append(
+            RuleHit(
+                offenders=tuple(eid for a_, b_, _k in cross for eid in (a_, b_)),
+                reason=f"cross-source-overlap:{len(cross)}",
+                severity=Severity.ERROR,
+            )
+        )
     if merge:
-        hits.append(RuleHit(
-            offenders=tuple(eid for a_, b_, _k in merge for eid in (a_, b_)),
-            reason=f"end-to-end-merge:{len(merge)}",
-            severity=(Severity.ERROR
-                      if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE
-                      else None),
-        ))
+        hits.append(
+            RuleHit(
+                offenders=tuple(eid for a_, b_, _k in merge for eid in (a_, b_)),
+                reason=f"end-to-end-merge:{len(merge)}",
+                severity=(
+                    Severity.ERROR
+                    if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE
+                    else None
+                ),
+            )
+        )
     if rest:
         kinds = sorted({k for _a, _b, k in rest}, key=lambda k: (k != "collinear", k))
         counts = ",".join(f"{k}:{sum(1 for f in rest if f[2] == k)}" for k in kinds)
-        hits.append(RuleHit(
-            offenders=tuple(eid for a_, b_, _k in rest for eid in (a_, b_)),
-            reason=counts,
-        ))
+        hits.append(
+            RuleHit(
+                offenders=tuple(eid for a_, b_, _k in rest for eid in (a_, b_)),
+                reason=counts,
+            )
+        )
     return hits[0] if len(hits) == 1 else hits
 
 
@@ -2973,18 +3029,21 @@ def _check_marker_label_collision(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     # ITEM C: ERROR on a network / component / flow diagram (where a numbered
     # flow is read), WARNING on a landscape inventory / other classes.
     sev = Severity.ERROR if _is_network_component_or_flow(a) else None
-    hits: List[RuleHit] = []
+    hits: list[RuleHit] = []
     on_caption = _geo.check_marker_label_collision(geo)
     if on_caption:
-        hits.append(RuleHit(offenders=_offender_ids(on_caption), reason="marker-on-caption",
-                            severity=sev))
+        hits.append(
+            RuleHit(offenders=_offender_ids(on_caption), reason="marker-on-caption", severity=sev)
+        )
     on_icon = _geo.check_marker_icon_collision(geo)
     if on_icon:
-        hits.append(RuleHit(offenders=_offender_ids(on_icon), reason="marker-on-icon",
-                            severity=sev))
+        hits.append(
+            RuleHit(offenders=_offender_ids(on_icon), reason="marker-on-icon", severity=sev)
+        )
     if not hits:
         return False
     return hits[0] if len(hits) == 1 else hits
@@ -3001,18 +3060,19 @@ def _check_marker_on_container_border(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     # 1.13.0 phase 3 item 17 (F3): a NON-numeric text edge label on the border is
     # reported under the same rule as a numeric flow-marker (08's `peering` leg
     # label printed on the account border).
-    findings = (_geo.check_marker_on_container_border(geo)
-                + _geo.check_text_label_on_container_border(geo))
+    findings = _geo.check_marker_on_container_border(
+        geo
+    ) + _geo.check_text_label_on_container_border(geo)
     findings = sorted(set(findings))
     if not findings:
         return False
     # ITEM C: ERROR on a network / component / flow diagram, WARNING otherwise.
     sev = Severity.ERROR if _is_network_component_or_flow(a) else None
-    return RuleHit(offenders=_offender_ids(findings), reason="marker-on-border",
-                   severity=sev)
+    return RuleHit(offenders=_offender_ids(findings), reason="marker-on-border", severity=sev)
 
 
 def _check_marker_on_container_caption(a: Artifact):
@@ -3027,12 +3087,14 @@ def _check_marker_on_container_caption(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_marker_on_container_caption(geo)
     if not findings:
         return False
     sev = Severity.ERROR if _is_network_component_or_flow(a) else None
-    return RuleHit(offenders=_offender_ids(findings),
-                   reason="marker-on-container-caption", severity=sev)
+    return RuleHit(
+        offenders=_offender_ids(findings), reason="marker-on-container-caption", severity=sev
+    )
 
 
 def _check_marker_on_group_border(a: Artifact):
@@ -3044,6 +3106,7 @@ def _check_marker_on_group_border(a: Artifact):
     if geo is None or not getattr(geo, "group_boxes", None):
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_marker_on_group_border(geo)
     if not findings:
         return False
@@ -3058,6 +3121,7 @@ def _check_detour_hook(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_detour_hook(geo)
     if not findings:
         return False
@@ -3074,6 +3138,7 @@ def _check_structural_integrity(a: Artifact):
     if geo is None:
         return False
     from rule_engine import geometry as _geo
+
     findings = _geo.check_structural_integrity(geo)
     if not findings:
         return False
@@ -3091,7 +3156,7 @@ def _check_structural_integrity(a: Artifact):
 # ``RULE_SEVERITIES`` and ``CLASS_ESCALATIONS`` are derived from this registry
 # below, so a rule's severity is declared once, here, rather than in a parallel
 # dict plus an ``if landscape:`` branch inside the predicate.
-RULES: Tuple[Tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
+RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_NODE_COUNT, Severity.ERROR), _check_node_count),
     (RuleSpec(RULE_EDGE_LABEL, Severity.WARNING), _check_edge_label),
     (RuleSpec(RULE_NODE_QUOTE, Severity.ERROR), _check_node_quote),
@@ -3205,15 +3270,22 @@ RULES: Tuple[Tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     # exit-thirds: WARNING; two exits pinned to the SAME contact point
     # (``exits-identical``) are an ERROR on both classes (1.13.0).
     (
-        RuleSpec(RULE_EXIT_THIRDS, Severity.WARNING,
-                 reason_escalations={"exits-identical": Severity.ERROR}),
+        RuleSpec(
+            RULE_EXIT_THIRDS,
+            Severity.WARNING,
+            reason_escalations={"exits-identical": Severity.ERROR},
+        ),
         _check_exit_thirds,
     ),
     # entry-thirds: WARNING for flow, ERROR for landscape (arrivals on one face
     # must stay distinct on a dense diagram).
     (
-        RuleSpec(RULE_ENTRY_THIRDS, Severity.WARNING, landscape=Severity.ERROR,
-                 reason_escalations={"entries-identical": Severity.ERROR}),
+        RuleSpec(
+            RULE_ENTRY_THIRDS,
+            Severity.WARNING,
+            landscape=Severity.ERROR,
+            reason_escalations={"entries-identical": Severity.ERROR},
+        ),
         _check_entry_thirds,
     ),
     (RuleSpec(RULE_EDGE_CROSSES_LABEL, Severity.WARNING), _check_edge_crosses_label),
@@ -3258,14 +3330,20 @@ RULES: Tuple[Tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     # flow-legend: WARNING; numbered markers whose steps are written NOWHERE
     # (no Flow cell, no companion ``## Flow`` section, 1.13.0) are an ERROR.
     (
-        RuleSpec(RULE_FLOW_LEGEND, Severity.WARNING,
-                 reason_escalations={"flow-steps-missing": Severity.ERROR}),
+        RuleSpec(
+            RULE_FLOW_LEGEND,
+            Severity.WARNING,
+            reason_escalations={"flow-steps-missing": Severity.ERROR},
+        ),
         _check_flow_legend,
     ),
     (RuleSpec(RULE_COMPANION_MARKER_REF, Severity.WARNING), _check_companion_marker_ref),
     (RuleSpec(RULE_NODE_CONNECTIVITY, Severity.WARNING), _check_node_connectivity),
     # supporting-data-edges (1.13.0): a supporting node on a numbered flow edge.
-    (RuleSpec(RULE_SUPPORTING_DATA_EDGES, Severity.WARNING, landscape=Severity.ERROR), _check_supporting_data_edges),
+    (
+        RuleSpec(RULE_SUPPORTING_DATA_EDGES, Severity.WARNING, landscape=Severity.ERROR),
+        _check_supporting_data_edges,
+    ),
     # 1.10.12 WS5: dropped Flow steps (both classes) and landscape islands.
     (RuleSpec(RULE_FLOW_STEP_UNDRAWN, Severity.WARNING), _check_flow_step_undrawn),
     (RuleSpec(RULE_GRAPH_ISLANDS, Severity.WARNING), _check_graph_islands),
@@ -3278,8 +3356,10 @@ RULES: Tuple[Tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_overlay_legend_coverage,
     ),
     (RuleSpec(RULE_OVERLAY_RENDERED, Severity.ERROR), _check_overlay_rendered),
-    (RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
-     _check_indistinguishable_role_glyphs),
+    (
+        RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
+        _check_indistinguishable_role_glyphs,
+    ),
     # honest-gates 1.7.0 (task 10.2). ``source-format`` is an ERROR: draw.io is
     # the only publishable diagram source (D1). ``edge-endpoint`` is WARNING for
     # flow, ERROR for landscape (a dense as-built must resolve every endpoint).
@@ -3356,17 +3436,17 @@ PARSE_ERROR_SPEC = RuleSpec(RULE_PARSE_ERROR, Severity.ERROR)
 # RULES registry (authoritative table). ``RULE_SEVERITIES`` is a rule's default
 # (flow) severity; ``CLASS_ESCALATIONS`` maps a rule to its ``landscape``
 # severity when it differs (used by the diagram-lint.md sync test, R10.1).
-RULE_SEVERITIES: Dict[str, Severity] = {
+RULE_SEVERITIES: dict[str, Severity] = {
     PARSE_ERROR_SPEC.name: PARSE_ERROR_SPEC.default,
     **{spec.name: spec.default for spec, _ in RULES},
 }
-CLASS_ESCALATIONS: Dict[str, Severity] = {
+CLASS_ESCALATIONS: dict[str, Severity] = {
     spec.name: spec.landscape for spec, _ in RULES if spec.landscape is not None
 }
 
 # The RuleSpec for each rule, keyed by name, for callers that need the full
 # declaration (severity_for, reason_escalations).
-RULE_SPECS: Dict[str, RuleSpec] = {
+RULE_SPECS: dict[str, RuleSpec] = {
     PARSE_ERROR_SPEC.name: PARSE_ERROR_SPEC,
     **{spec.name: spec for spec, _ in RULES},
 }
@@ -3379,7 +3459,7 @@ RULE_SPECS: Dict[str, RuleSpec] = {
 _BLOCKING_SEVERITIES = frozenset({Severity.CRITICAL, Severity.ERROR})
 
 
-def _as_hits(result: _PredicateResult) -> List[RuleHit]:
+def _as_hits(result: _PredicateResult) -> list[RuleHit]:
     """Normalize a predicate return value into a list of :class:`RuleHit`.
 
     Accepts a ``RuleHit``, a list of ``RuleHit``, a bare ``True`` (one hit with
@@ -3392,7 +3472,7 @@ def _as_hits(result: _PredicateResult) -> List[RuleHit]:
     if isinstance(result, Severity):
         return [RuleHit(severity=result)]
     if isinstance(result, list):
-        hits: List[RuleHit] = []
+        hits: list[RuleHit] = []
         for item in result:
             if isinstance(item, RuleHit):
                 hits.append(item)
@@ -3425,7 +3505,7 @@ from rule_engine.ruleset import (  # noqa: E402  (re-export after module setup)
 )
 
 
-def _blocked_result(reason: str, resolved: Optional[str]) -> Dict[str, Any]:
+def _blocked_result(reason: str, resolved: str | None) -> dict[str, Any]:
     """Build a fail-closed lint result for the ruleset-unavailable case."""
     return {
         "findings": [],
@@ -3438,9 +3518,9 @@ def _blocked_result(reason: str, resolved: Optional[str]) -> Dict[str, Any]:
 
 def lint_with_ruleset(
     artifact: Any,
-    ruleset_path: Optional[str] = None,
-    workspace_root: Optional[str] = None,
-) -> Dict[str, Any]:
+    ruleset_path: str | None = None,
+    workspace_root: str | None = None,
+) -> dict[str, Any]:
     """Ruleset-guarded variant of :func:`lint` (Requirement 7 AC14).
 
     First confirms the authoritative ``diagram-lint.md`` ruleset is present and
@@ -3460,11 +3540,9 @@ def lint_with_ruleset(
     """
     resolved = find_ruleset(ruleset_path, workspace_root)
     if resolved is None:
-        return _blocked_result(
-            f"ruleset not found at {RULESET_RELATIVE_PATH}", None
-        )
+        return _blocked_result(f"ruleset not found at {RULESET_RELATIVE_PATH}", None)
     try:
-        with open(resolved, "r", encoding="utf-8") as fh:
+        with open(resolved, encoding="utf-8") as fh:
             if not fh.read().strip():
                 return _blocked_result("ruleset file is empty", resolved)
     except OSError as exc:
@@ -3473,7 +3551,7 @@ def lint_with_ruleset(
     return lint(artifact)
 
 
-def lint(artifact: Any) -> Dict[str, Any]:
+def lint(artifact: Any) -> dict[str, Any]:
     """Evaluate ``artifact`` against every applicable lint rule.
 
     Parameters
@@ -3489,9 +3567,9 @@ def lint(artifact: Any) -> Dict[str, Any]:
         there are zero CRITICAL and zero ERROR findings (Requirement 7 AC2–AC3).
     """
     art = _coerce_artifact(artifact)
-    diagram_class = (getattr(art, "diagram_class", None) or DIAGRAM_CLASS_FLOW)
+    diagram_class = getattr(art, "diagram_class", None) or DIAGRAM_CLASS_FLOW
 
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
 
     # parse-error handling (task 10.2 / R1.8, R1.9). An artifact the CLI could
     # not parse carries the cause(s) in ``parse_errors``. For a *diagram* there
@@ -3506,9 +3584,7 @@ def lint(artifact: Any) -> Dict[str, Any]:
             findings.append(
                 {
                     "rule": PARSE_ERROR_SPEC.name,
-                    "severity": PARSE_ERROR_SPEC.severity_for(
-                        diagram_class, hit.reason
-                    ).value,
+                    "severity": PARSE_ERROR_SPEC.severity_for(diagram_class, hit.reason).value,
                     "offenders": list(hit.offenders),
                     "reason": hit.reason,
                 }
@@ -3550,11 +3626,9 @@ def lint(artifact: Any) -> Dict[str, Any]:
                 }
             )
 
-    eligible = not any(
-        Severity(f["severity"]) in _BLOCKING_SEVERITIES for f in findings
-    )
+    eligible = not any(Severity(f["severity"]) in _BLOCKING_SEVERITIES for f in findings)
 
-    result_dict: Dict[str, Any] = {
+    result_dict: dict[str, Any] = {
         "findings": findings,
         "eligible_for_publication": eligible,
         # Each result carries the artifact's label (``<file>#<page>`` for a

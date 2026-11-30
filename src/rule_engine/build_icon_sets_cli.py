@@ -40,8 +40,8 @@ import importlib.util
 import json
 import re
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from rule_engine import mapping_tree
 from rule_engine.asset_index import build_icon_index, icon_index_to_json
@@ -73,6 +73,7 @@ _PACK_ROOTS = {
     "oci": "oci-stencils/stencils.json",
 }
 
+
 def _shown(path: Path) -> str:
     """Return a workspace-relative display path, or the absolute path.
 
@@ -90,7 +91,7 @@ EXIT_FAIL = 1
 EXIT_USAGE = 2
 
 
-def _pack_roots(asset_root: Path) -> Dict[str, str]:
+def _pack_roots(asset_root: Path) -> dict[str, str]:
     return {key: str(asset_root / rel) for key, rel in _PACK_ROOTS.items()}
 
 
@@ -106,7 +107,7 @@ _SOURCE_KEY_TO_PACK = {
 }
 
 
-def _load_pack_pins() -> Dict[str, str]:
+def _load_pack_pins() -> dict[str, str]:
     """Return ``{pack_key: sha256}`` from ``mappings/asset-sources.yaml``.
 
     The pin sha256 is what ``build_icon_index`` records in ``pack_summary``
@@ -116,10 +117,11 @@ def _load_pack_pins() -> Dict[str, str]:
     sources = _MAPPINGS_DIR / "asset-sources.yaml"
     try:
         import yaml  # PyYAML is a runtime dep
+
         data = yaml.safe_load(sources.read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001 - pins are optional; fail-honest to empty
         return {}
-    pins: Dict[str, str] = {}
+    pins: dict[str, str] = {}
     for src_key, spec in (data.get("providers") or {}).items():
         pack_key = _SOURCE_KEY_TO_PACK.get(src_key)
         if pack_key is None or not isinstance(spec, dict):
@@ -146,13 +148,13 @@ _PIN_LINE_RE = re.compile(
 )
 
 
-def _sources_document_keys(text: str) -> Dict[str, int]:
+def _sources_document_keys(text: str) -> dict[str, int]:
     """Map each provider source-key to the indent width of its header line.
 
     Used to know which lines belong to a provider block: a block runs from its
     header until the next line indented at or below the header's indent.
     """
-    depths: Dict[str, int] = {}
+    depths: dict[str, int] = {}
     for line in text.splitlines():
         m = _PROVIDER_HEADER_RE.match(line)
         if m:
@@ -169,12 +171,12 @@ def _rewrite_pin_lines(text: str, provider: str, sha256: str, size: int) -> str:
     a full dump would drop them — hence this targeted edit (R6.5).
     """
     lines = text.splitlines(keepends=True)
-    out: List[str] = []
+    out: list[str] = []
     in_block = False
     block_indent = -1
     for raw in lines:
         line = raw.rstrip("\n").rstrip("\r")
-        eol = raw[len(line):]
+        eol = raw[len(line) :]
         header = _PROVIDER_HEADER_RE.match(line)
         if header:
             key = header.group("key")
@@ -196,7 +198,7 @@ def _rewrite_pin_lines(text: str, provider: str, sha256: str, size: int) -> str:
                 if pin and pin.group("key") in ("sha256", "size"):
                     new_value = f'"{sha256}"' if pin.group("key") == "sha256" else str(size)
                     comment = pin.group("comment") or ""
-                    rebuilt = f'{pin.group("lead")}{pin.group("key")}:{pin.group("gap") or " "}{new_value}{comment}'
+                    rebuilt = f"{pin.group('lead')}{pin.group('key')}:{pin.group('gap') or ' '}{new_value}{comment}"
                     out.append(rebuilt + eol)
                     continue
         out.append(raw)
@@ -205,9 +207,9 @@ def _rewrite_pin_lines(text: str, provider: str, sha256: str, size: int) -> str:
 
 def _update_pins(
     *,
-    only: Optional[Sequence[str]] = None,
-    opener_factory: Optional[Callable[[], object]] = None,
-) -> Tuple[int, Dict[str, Tuple[str, str, int]]]:
+    only: Sequence[str] | None = None,
+    opener_factory: Callable[[], object] | None = None,
+) -> tuple[int, dict[str, tuple[str, str, int]]]:
     """Download each pack, compute sha256+size, and rewrite the pins in place.
 
     Returns ``(exit_code, changes)`` where ``changes`` maps each updated source
@@ -226,10 +228,13 @@ def _update_pins(
         return EXIT_USAGE, {}
     try:
         import yaml
+
         text = _ASSET_SOURCES.read_text(encoding="utf-8")
         data = yaml.safe_load(text) or {}
     except Exception as exc:  # noqa: BLE001
-        print(f"rule-engine-build-icon-sets: cannot read asset-sources.yaml: {exc}", file=sys.stderr)
+        print(
+            f"rule-engine-build-icon-sets: cannot read asset-sources.yaml: {exc}", file=sys.stderr
+        )
         return EXIT_USAGE, {}
 
     providers = data.get("providers") or {}
@@ -245,8 +250,8 @@ def _update_pins(
     import tempfile
 
     opener = (opener_factory or fetch_assets.default_opener)()
-    changes: Dict[str, Tuple[str, str, int]] = {}
-    failures: List[str] = []
+    changes: dict[str, tuple[str, str, int]] = {}
+    failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="rule-engine-pins-") as tmp:
         cache_dir = Path(tmp)
         for key in keys:
@@ -311,7 +316,7 @@ def _stencil_payloads_for_xml(stencil_xml: str) -> list:
     return _STENCIL_PAYLOAD_RE.findall(stencil_xml or "")
 
 
-def build_oci_digests(stencils_path: Path) -> Optional[Dict[str, str]]:
+def build_oci_digests(stencils_path: Path) -> dict[str, str] | None:
     """Return ``{slug: sha256}`` derived from a decoded ``stencils.json``.
 
     Returns ``None`` when the stencils pack is absent (fail-honest: the packs are
@@ -328,14 +333,14 @@ def build_oci_digests(stencils_path: Path) -> Optional[Dict[str, str]]:
         return None
     if not isinstance(data, dict) or not data:
         return None
-    digests: Dict[str, str] = {}
+    digests: dict[str, str] = {}
     for slug, entry in data.items():
         xml = entry.get("xml", "") if isinstance(entry, dict) else ""
         digests[str(slug)] = oci_glyph_digest(_stencil_payloads_for_xml(xml))
     return digests
 
 
-def oci_digests_to_json(digests: Dict[str, str]) -> str:
+def oci_digests_to_json(digests: dict[str, str]) -> str:
     """Serialise the digest manifest deterministically (sorted keys)."""
     payload = {
         "manifest": "oci-stencil-digests",
@@ -353,6 +358,7 @@ def _load_fetch_assets():
     to importing ``scripts/fetch_assets.py`` by path for older layouts."""
     try:
         from rule_engine import fetch_assets as _fa  # installed-package form
+
         return _fa
     except Exception:  # noqa: BLE001 - fall back to the scripts/ wrapper
         pass
@@ -367,38 +373,67 @@ def _load_fetch_assets():
     return mod
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rule-engine-build-icon-sets",
         description="Fetch official icon packs and build the committed mappings/icon-index.json.",
     )
-    parser.add_argument("--asset-root", default=str(_WORKSPACE_ROOT / "assets" / "vendor"),
-                        help="unpacked asset root (default: <workspace>/assets/vendor)")
-    parser.add_argument("--out", default=str(ICON_INDEX_OUT),
-                        help="committed icon index path (default: mappings/icon-index.json)")
-    parser.add_argument("--no-fetch", action="store_true",
-                        help="skip the pack download/unpack; index already-fetched packs")
-    parser.add_argument("--check", action="store_true",
-                        help="do not write; exit 1 if the committed index differs from a fresh build")
-    parser.add_argument("--full", action="store_true",
-                        help="embed the full per-slug pack tables (large); default writes a summary")
-    parser.add_argument("--allow-missing", action="store_true",
-                        help="with --check: when an unpacked pack is missing (e.g. the "
-                        "download failed), skip the check with a warning and exit 0 "
-                        "instead of failing. A STALE index still exits 1.")
-    parser.add_argument("--update-pins", action="store_true",
-                        help="download each pack over HTTPS, compute its sha256+size, "
-                        "and rewrite ONLY the sha256:/size: lines in each provider "
-                        "block of mappings/asset-sources.yaml (comments survive), "
-                        "then rebuild the index in one step.")
-    parser.add_argument("--only", nargs="+", default=None, metavar="PROVIDER",
-                        help="with --update-pins: update pins for these provider "
-                        "source keys only (e.g. aws azure gcp_core).")
-    parser.add_argument("--manifests-dir", default=None,
-                        help="directory the committed manifests (icon-index.json, "
-                        "oci-stencil-digests.json, aws4-icons.json, azure2-shapes.json, "
-                        "drawio-stencils.json) "
-                        "are written to (default: the directory of --out).")
+    parser.add_argument(
+        "--asset-root",
+        default=str(_WORKSPACE_ROOT / "assets" / "vendor"),
+        help="unpacked asset root (default: <workspace>/assets/vendor)",
+    )
+    parser.add_argument(
+        "--out",
+        default=str(ICON_INDEX_OUT),
+        help="committed icon index path (default: mappings/icon-index.json)",
+    )
+    parser.add_argument(
+        "--no-fetch",
+        action="store_true",
+        help="skip the pack download/unpack; index already-fetched packs",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="do not write; exit 1 if the committed index differs from a fresh build",
+    )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="embed the full per-slug pack tables (large); default writes a summary",
+    )
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="with --check: when an unpacked pack is missing (e.g. the "
+        "download failed), skip the check with a warning and exit 0 "
+        "instead of failing. A STALE index still exits 1.",
+    )
+    parser.add_argument(
+        "--update-pins",
+        action="store_true",
+        help="download each pack over HTTPS, compute its sha256+size, "
+        "and rewrite ONLY the sha256:/size: lines in each provider "
+        "block of mappings/asset-sources.yaml (comments survive), "
+        "then rebuild the index in one step.",
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        metavar="PROVIDER",
+        help="with --update-pins: update pins for these provider "
+        "source keys only (e.g. aws azure gcp_core).",
+    )
+    parser.add_argument(
+        "--manifests-dir",
+        default=None,
+        help="directory the committed manifests (icon-index.json, "
+        "oci-stencil-digests.json, aws4-icons.json, azure2-shapes.json, "
+        "drawio-stencils.json) "
+        "are written to (default: the directory of --out).",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     # Relative --asset-root / --out are resolved against the workspace root that
@@ -454,8 +489,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not args.no_fetch and not args.check:
         fetch_assets = _load_fetch_assets()
         if fetch_assets is None:
-            print("rule-engine-build-icon-sets: scripts/fetch_assets.py not found; "
-                  "use --no-fetch to index already-fetched packs.", file=sys.stderr)
+            print(
+                "rule-engine-build-icon-sets: scripts/fetch_assets.py not found; "
+                "use --no-fetch to index already-fetched packs.",
+                file=sys.stderr,
+            )
             return EXIT_USAGE
         print("Fetching official icon packs (per mappings/asset-sources.yaml)...")
         rc = fetch_assets.main(["--root", str(asset_root)])
@@ -496,9 +534,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_FAIL
 
     try:
-        payload = build_icon_index(
-            pack_roots, full_packs=args.full, pack_pins=_load_pack_pins()
-        )
+        payload = build_icon_index(pack_roots, full_packs=args.full, pack_pins=_load_pack_pins())
     except Exception as exc:  # noqa: BLE001 - surface any build error
         print(f"rule-engine-build-icon-sets: index build failed: {exc}", file=sys.stderr)
         return EXIT_FAIL
@@ -521,9 +557,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # (fail-honest — the manifest is then left untouched / not checked).
     oci_stencils_json = asset_root / _PACK_ROOTS["oci"]
     oci_digests = build_oci_digests(oci_stencils_json)
-    oci_digests_text = (
-        oci_digests_to_json(oci_digests) if oci_digests is not None else None
-    )
+    oci_digests_text = oci_digests_to_json(oci_digests) if oci_digests is not None else None
 
     if args.check:
         current = out_path.read_text(encoding="utf-8") if out_path.is_file() else ""
@@ -536,9 +570,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_FAIL
         if oci_digests_text is not None:
             current_oci = (
-                oci_digests_path.read_text(encoding="utf-8")
-                if oci_digests_path.is_file()
-                else ""
+                oci_digests_path.read_text(encoding="utf-8") if oci_digests_path.is_file() else ""
             )
             if current_oci != oci_digests_text:
                 print(
@@ -566,6 +598,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # checks img/lib/azure2 paths against — current with the installed draw.io.
     try:
         from rule_engine import azure2_shapes as _az2
+
         asar = _az2.find_asar()
         if asar is not None:
             # Honour --manifests-dir so the azure2/aws4 manifests land next to

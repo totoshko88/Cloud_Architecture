@@ -19,7 +19,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
 
 __all__ = ["Pin", "PINS", "read_pin", "rewrite_pin", "SEMVER_RE"]
 
@@ -39,11 +38,11 @@ class Pin:
     #: the table should know about, not something the bump silently skips).
     count: int = 1
 
-    def regex(self) -> "re.Pattern[str]":
+    def regex(self) -> re.Pattern[str]:
         return re.compile(self.pattern, re.MULTILINE)
 
 
-PINS: Tuple[Pin, ...] = (
+PINS: tuple[Pin, ...] = (
     Pin("pyproject.toml", r'^version = "(\d+\.\d+\.\d+)"$'),
     Pin("powers/rule-engine-artifacts/plugin.json", r'^  "version": "(\d+\.\d+\.\d+)",$'),
     Pin(
@@ -61,7 +60,7 @@ PINS: Tuple[Pin, ...] = (
 )
 
 
-def read_pin(root: Path, pin: Pin) -> Optional[List[str]]:
+def read_pin(root: Path, pin: Pin) -> list[str] | None:
     """Return the versions the pin currently holds, or ``None`` if the file is absent."""
     path = Path(root) / pin.path
     if not path.is_file():
@@ -69,7 +68,7 @@ def read_pin(root: Path, pin: Pin) -> Optional[List[str]]:
     return pin.regex().findall(path.read_text(encoding="utf-8"))
 
 
-def rewrite_pin(root: Path, pin: Pin, new_version: str) -> Tuple[str, str]:
+def rewrite_pin(root: Path, pin: Pin, new_version: str) -> tuple[str, str]:
     """Return ``(old_text, new_text)`` with the pin rewritten to ``new_version``.
 
     Only the capture group changes; the surrounding text is preserved byte for
@@ -85,7 +84,7 @@ def rewrite_pin(root: Path, pin: Pin, new_version: str) -> Tuple[str, str]:
     if found != pin.count:
         raise ValueError(f"{pin.path}: expected {pin.count} pin(s), found {found}")
 
-    def repl(m: "re.Match[str]") -> str:
+    def repl(m: re.Match[str]) -> str:
         s, e = m.span(1)
         whole = m.group(0)
         off = m.start(0)

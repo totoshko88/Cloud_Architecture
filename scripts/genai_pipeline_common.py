@@ -15,9 +15,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -36,11 +36,11 @@ _KIND = {"account": "boundary", "region": "region", "vpc": "network_boundary"}
 @dataclass(frozen=True)
 class GenaiSkin:
     provider: str
-    renderers: Dict[str, IconRenderer]   # spec node id -> renderer
-    labels: Dict[str, str]               # spec node id -> display label
+    renderers: dict[str, IconRenderer]  # spec node id -> renderer
+    labels: dict[str, str]  # spec node id -> display label
     account_label: str
     region: str
-    network_name: str                    # e.g. "prod" -> "vpc-prod" / "vcn-prod"
+    network_name: str  # e.g. "prod" -> "vpc-prod" / "vcn-prod"
     flow_lines: Sequence[str]
     title: str
     diagram_id: str
@@ -69,48 +69,74 @@ def build(skin: GenaiSkin) -> str:
         container_styles=tuple(sorted(styles.items())),
     )
     placed = layout(spec, strict=True)
-    boundaries: List[Boundary] = []
+    boundaries: list[Boundary] = []
     for c in spec.containers:
         b = placed.containers[c.id]
-        boundaries.append(Boundary(
-            id=f"boundary-{c.id}", label=labels[c.label_key],
-            x=int(b.x), y=int(b.y), w=int(b.w), h=int(b.h),
-            style=styles[c.id], kind=c.kind,
-        ))
+        boundaries.append(
+            Boundary(
+                id=f"boundary-{c.id}",
+                label=labels[c.label_key],
+                x=int(b.x),
+                y=int(b.y),
+                w=int(b.w),
+                h=int(b.h),
+                style=styles[c.id],
+                kind=c.kind,
+            )
+        )
     nodes = [
-        Node(id=n.id, label=skin.labels[n.id],
-             x=int(placed.nodes[n.id].x), y=int(placed.nodes[n.id].y),
-             render=skin.renderers[n.id])
+        Node(
+            id=n.id,
+            label=skin.labels[n.id],
+            x=int(placed.nodes[n.id].x),
+            y=int(placed.nodes[n.id].y),
+            render=skin.renderers[n.id],
+        )
         for n in spec.nodes
     ]
+
     def _edge(pe):
         # 1.10.6: engine-routed geometry only (no overrides — the scored solver
         # reaches the clean route itself; REVIEW.md D24).
         pts = tuple((int(x), int(y)) for x, y in pe.points)
-        return Edge(id=pe.spec.id, source=pe.spec.source, target=pe.spec.target,
-                    marker=pe.spec.marker, dashed=pe.spec.dashed,
-                    exit=pe.exit, entry=pe.entry, points=pts)
+        return Edge(
+            id=pe.spec.id,
+            source=pe.spec.source,
+            target=pe.spec.target,
+            marker=pe.spec.marker,
+            dashed=pe.spec.dashed,
+            exit=pe.exit,
+            entry=pe.entry,
+            points=pts,
+        )
 
     edges = [_edge(pe) for pe in placed.edges]
     right = max(int(b.right) for b in placed.containers.values())
     bottom = max(int(b.bottom) for b in placed.containers.values())
     return build_diagram(
-        diagram_id=skin.diagram_id, diagram_name=skin.diagram_id,
-        title=skin.title, boundaries=boundaries, nodes=nodes, edges=edges,
+        diagram_id=skin.diagram_id,
+        diagram_name=skin.diagram_id,
+        title=skin.title,
+        boundaries=boundaries,
+        nodes=nodes,
+        edges=edges,
         flow_lines=list(skin.flow_lines),
-        legend_x=placed.legend_x, legend_w=placed.legend_w,
+        legend_x=placed.legend_x,
+        legend_w=placed.legend_w,
         page_w=max(right, placed.legend_x + placed.legend_w) + _PAGE_MARGIN,
         page_h=bottom + _PAGE_MARGIN,
         pinned_ids=(),  # layout()-routed edges, none hand-pinned
     )
 
 
-def run_cli(skin_factory: Callable[[], GenaiSkin], out: Path, prog: str,
-            argv: Optional[Sequence[str]] = None) -> int:
+def run_cli(
+    skin_factory: Callable[[], GenaiSkin], out: Path, prog: str, argv: Sequence[str] | None = None
+) -> int:
     ap = argparse.ArgumentParser(prog=prog)
     ap.add_argument("--stdout", action="store_true")
-    ap.add_argument("--check", action="store_true",
-                    help="compare with the committed file; write nothing")
+    ap.add_argument(
+        "--check", action="store_true", help="compare with the committed file; write nothing"
+    )
     ap.add_argument("--out", default=str(out))
     args = ap.parse_args(argv)
     skin = skin_factory()

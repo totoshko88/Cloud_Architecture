@@ -32,12 +32,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from engine_example_common import ExampleSkin, run_cli  # noqa: E402
 from rule_engine.diagram_layout import image_icon  # noqa: E402
 from rule_engine.icon_resolver import resolve_container  # noqa: E402
 from rule_engine.layout.model import (  # noqa: E402
-    ContainerSpec, DiagramSpec, EdgeSpec, NodeSpec,
+    ContainerSpec,
+    DiagramSpec,
+    EdgeSpec,
+    NodeSpec,
 )
-from engine_example_common import ExampleSkin, run_cli  # noqa: E402
 
 OUT = REPO_ROOT / "examples" / "azure" / "01-azure-openai-rag.drawio"
 
@@ -54,9 +57,15 @@ _ICONS = {
     "sql": f"{_AZ}/databases/SQL_Database.svg",
 }
 LABELS = {
-    "user": "User", "appgw": "AppGateway", "api": "ApiFunction",
-    "bus": "ServiceBus", "ingest": "IngestFunction", "openai": "AzureOpenAI",
-    "vault": "KeyVault", "blob": "BlobStorage", "sql": "AzureSqlDB",
+    "user": "User",
+    "appgw": "AppGateway",
+    "api": "ApiFunction",
+    "bus": "ServiceBus",
+    "ingest": "IngestFunction",
+    "openai": "AzureOpenAI",
+    "vault": "KeyVault",
+    "blob": "BlobStorage",
+    "sql": "AzureSqlDB",
 }
 
 # Coordinate-free spec. AppGateway is VNet-scoped (declares the vnet container);
@@ -75,7 +84,9 @@ _NODES = (
     # route rule-clean, with no hand-pinned edge geometry.
     NodeSpec(id="bus", role="queue", lane="async", region="a", slot=2, container="region-a"),
     NodeSpec(id="ingest", role="fn", lane="workers", region="a", slot=2, container="region-a"),
-    NodeSpec(id="openai", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"),
+    NodeSpec(
+        id="openai", role="llm_platform", lane="platform", region="a", slot=0, container="region-a"
+    ),
     NodeSpec(id="vault", role="sec", lane="platform", region="a", slot=1, container="region-a"),
     NodeSpec(id="blob", role="obj", lane="data", region="a", slot=2, container="region-a"),
     NodeSpec(id="sql", role="sql", lane="data", region="a", slot=1, container="region-a"),
@@ -101,9 +112,15 @@ _CONTAINERS = (
 )
 
 SPEC = DiagramSpec(
-    diagram_id="azure-openai-rag", diagram_name="azure-openai-rag",
-    axis="left-right", nodes=_NODES, edges=_EDGES, containers=_CONTAINERS,
-    flow_lines=(), title="azure-openai-rag", compact=True,
+    diagram_id="azure-openai-rag",
+    diagram_name="azure-openai-rag",
+    axis="left-right",
+    nodes=_NODES,
+    edges=_EDGES,
+    containers=_CONTAINERS,
+    flow_lines=(),
+    title="azure-openai-rag",
+    compact=True,
 )
 
 CONTAINER_LABELS = {

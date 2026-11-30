@@ -42,8 +42,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -101,9 +101,7 @@ _S_SECRETS = (  # secrets_store — preparation (hexagon)
 # inside the Environment / Network). It uses the built-in ``actor`` stencil (a
 # standardized person glyph, confirmed to render), grayscale white/black. This is
 # a vendor-neutral base draw.io shape, not a provider icon.
-_S_ACTOR = (
-    "shape=actor;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000"
-)
+_S_ACTOR = "shape=actor;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000"
 
 # ---------------------------------------------------------------------------
 # Geometry — left -> right flow layout (flow class).
@@ -138,7 +136,7 @@ NODE_SPECS = [
 #   tool-invoker(819,539)
 #   inference(1079,219)  state-db(1079,439)    artifact-store(1079,659)
 #   app-secrets(1079,879)
-EDGES: List[Edge] = [
+EDGES: list[Edge] = [
     # 1: external end user submits the request to the managed Kubernetes cluster
     # (ingress crossing the Environment + Network boundaries — expected for an
     # external actor). Straight left->right.
@@ -146,34 +144,77 @@ EDGES: List[Edge] = [
     # 2: the cluster enqueues each task onto the message queue. Exit the
     # cluster's right (upper band, biased to the upward target), rise in the gap
     # corridor at x=490, enter the queue's left.
-    Edge("e2", "api-cluster", "task-queue", "2",
-         exit=(1.0, 0.25), entry=(0.0, 0.5), points=[(490, 500), (490, 379)]),
+    Edge(
+        "e2",
+        "api-cluster",
+        "task-queue",
+        "2",
+        exit=(1.0, 0.25),
+        entry=(0.0, 0.5),
+        points=[(490, 500), (490, 379)],
+    ),
     # 3: the queue delivers messages asynchronously (dashed) to the function.
     # Exit the queue's right, drop in the gap corridor at x=720 (past the queue's
     # own label band), enter the function's left.
-    Edge("e3", "task-queue", "tool-invoker", "3", dashed=True,
-         exit=(1.0, 0.5), entry=(0.0, 0.5), points=[(720, 379), (720, 539)]),
+    Edge(
+        "e3",
+        "task-queue",
+        "tool-invoker",
+        "3",
+        dashed=True,
+        exit=(1.0, 0.5),
+        entry=(0.0, 0.5),
+        points=[(720, 379), (720, 539)],
+    ),
     # 4: the function invokes the LLM platform for inference. Right face, upper
     # band; rise in the gap corridor at x=920 (1.10.5: moved left of e5's x=940
     # corridor so the two no longer cross — 2 crossings -> 0), enter the
     # platform's left.
-    Edge("e4", "tool-invoker", "inference", "4",
-         exit=(1.0, 0.25), entry=(0.0, 0.5), points=[(920, 520), (920, 220)]),
+    Edge(
+        "e4",
+        "tool-invoker",
+        "inference",
+        "4",
+        exit=(1.0, 0.25),
+        entry=(0.0, 0.5),
+        points=[(920, 520), (920, 220)],
+    ),
     # 5: the function persists state to the managed SQL database. Right face,
     # centred (straight run to the same row band).
-    Edge("e5", "tool-invoker", "state-db", "5",
-         exit=(1.0, 0.5), entry=(0.0, 0.5), points=[(940, 539), (940, 439)]),
+    Edge(
+        "e5",
+        "tool-invoker",
+        "state-db",
+        "5",
+        exit=(1.0, 0.5),
+        entry=(0.0, 0.5),
+        points=[(940, 539), (940, 439)],
+    ),
     # 6: the function writes generated output to the object store. Right face,
     # lower band; drop in the gap corridor at x=970, enter the store's left.
-    Edge("e6", "tool-invoker", "artifact-store", "6",
-         exit=(1.0, 0.75), entry=(0.0, 0.5), points=[(970, 600), (970, 659)]),
+    Edge(
+        "e6",
+        "tool-invoker",
+        "artifact-store",
+        "6",
+        exit=(1.0, 0.75),
+        entry=(0.0, 0.5),
+        points=[(970, 600), (970, 659)],
+    ),
     # 7: the function reads credentials from the secrets store. The fourth
     # fan-out branch spills onto the BOTTOM face (keeps the right face at <=3
     # exits, per exit-thirds): drop in the lane at y=780 (past the function's own
     # label band at 548, above the lower data row at 840), run right, enter the
     # secrets store's left.
-    Edge("e7", "tool-invoker", "app-secrets", "7",
-         exit=(0.5, 1.0), entry=(0.0, 0.5), points=[(819, 780), (1010, 780), (1010, 879)]),
+    Edge(
+        "e7",
+        "tool-invoker",
+        "app-secrets",
+        "7",
+        exit=(0.5, 1.0),
+        entry=(0.0, 0.5),
+        points=[(819, 780), (1010, 780), (1010, 879)],
+    ),
 ]
 
 FLOW_LINES = [
@@ -210,12 +251,20 @@ NETWORK_STYLE = resolve_container("network_boundary", "generic")["style_string"]
 
 def build() -> str:
     boundaries = [
-        Boundary("boundary-environment", "Environment env-prod",
-                 x=260, y=60, w=918, h=948, style=STACK_STYLE),
-        Boundary("boundary-network", "Network region-1",
-                 x=290, y=120, w=858, h=858, style=NETWORK_STYLE),
+        Boundary(
+            "boundary-environment",
+            "Environment env-prod",
+            x=260,
+            y=60,
+            w=918,
+            h=948,
+            style=STACK_STYLE,
+        ),
+        Boundary(
+            "boundary-network", "Network region-1", x=290, y=120, w=858, h=858, style=NETWORK_STYLE
+        ),
     ]
-    nodes: List[Node] = [
+    nodes: list[Node] = [
         Node(id=nid, label=label, x=x, y=y, render=builtin_icon(style))
         for (nid, label, style, x, y) in NODE_SPECS
     ]
@@ -248,7 +297,7 @@ def _first_diff_line(expected: str, actual: str) -> str:
     """Return a human-readable description of the first differing line."""
     exp_lines = expected.splitlines()
     act_lines = actual.splitlines()
-    for i, (e, a) in enumerate(zip(exp_lines, act_lines), start=1):
+    for i, (e, a) in enumerate(zip(exp_lines, act_lines, strict=False), start=1):
         if e != a:
             return f"line {i}: committed {e!r} != regenerated {a!r}"
     if len(exp_lines) != len(act_lines):
@@ -260,25 +309,26 @@ def _first_diff_line(expected: str, actual: str) -> str:
 
 def _check_one(path: Path, regenerated: str, prog: str) -> bool:
     if not path.exists():
-        print(f"{prog}: STALE: regenerate {path} — committed file is missing",
-              file=sys.stderr)
+        print(f"{prog}: STALE: regenerate {path} — committed file is missing", file=sys.stderr)
         return False
     committed = path.read_text(encoding="utf-8")
     if committed == regenerated:
         return True
-    print(f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
-          file=sys.stderr)
+    print(
+        f"{prog}: STALE: regenerate {path} — {_first_diff_line(committed, regenerated)}",
+        file=sys.stderr,
+    )
     return False
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="build_generic_example")
     parser.add_argument("--stdout", action="store_true")
     parser.add_argument(
         "--check",
         action="store_true",
         help="compare regenerated output byte-for-byte with the committed file "
-             "without writing; exit non-zero if it is stale or missing",
+        "without writing; exit non-zero if it is stale or missing",
     )
     parser.add_argument("--out", default=str(OUT))
     args = parser.parse_args(argv)

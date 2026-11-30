@@ -38,8 +38,12 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any
+
+from rule_engine import text_metrics as _tm
+from rule_engine.constants import NODE_DECORATION_PREFIXES as _OVERLAY_RING_PREFIX
 
 # Container / text classification and the root-layer id are shared with
 # cli._parse_drawio via rule_engine.constants so the C4 boundary-detection rule
@@ -47,7 +51,6 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, 
 from rule_engine.constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from rule_engine.constants import is_boundary_container_style as _is_boundary_style
 from rule_engine.constants import is_text_cell_style as _is_text_style
-from rule_engine.constants import NODE_DECORATION_PREFIXES as _OVERLAY_RING_PREFIX
 
 # The single `.drawio` parser (honest-gates R1). ``build_geometry`` now consumes
 # a parsed :class:`~rule_engine.drawio_model.Page` rather than re-reading the XML
@@ -55,7 +58,6 @@ from rule_engine.constants import NODE_DECORATION_PREFIXES as _OVERLAY_RING_PREF
 # :func:`~rule_engine.drawio_model.absolute_origin` — which raises
 # ``DrawioParseError`` on a parent cycle instead of silently returning ``(0, 0)``.
 from rule_engine.drawio_model import Page, absolute_origin
-from rule_engine import text_metrics as _tm
 
 # The model grid step (draw.io ``gridSize`` default). Spacings and node origins
 # are expected to be whole multiples of it (diagram-standards Layout Geometry).
@@ -66,7 +68,7 @@ GRID = 10
 # each child's footprint by this on all four sides to compute the container's
 # minimum legitimate area demand. ``diagram_layout`` imports ``geometry`` only
 # lazily (inside functions), so this top-level import is cycle-safe.
-from rule_engine.diagram_layout import COL_STEP, CONTAINER_PAD, STAIR_STEP
+from rule_engine.diagram_layout import COL_STEP, CONTAINER_PAD, STAIR_STEP  # noqa: E402
 
 # The label band drawn *below* a node's icon (``verticalLabelPosition=bottom``).
 # A node's on-canvas footprint is not just its 78x78 icon box — the service name
@@ -92,13 +94,14 @@ CAPTION_LINE_H = 16.0
 # node genuinely inside a sibling/parent tier further off is never mis-attributed.
 _SPILL_REACH = 160
 
-def _style_num(cell: str, name: str) -> Optional[float]:
+
+def _style_num(cell: str, name: str) -> float | None:
     """Read a numeric style token like ``exitX=0.25`` from a cell."""
     m = re.search(rf"\b{name}=([-0-9.]+)", cell)
     return float(m.group(1)) if m else None
 
 
-def _style_token(cell: str, name: str) -> Optional[str]:
+def _style_token(cell: str, name: str) -> str | None:
     """Read a string style token like ``endArrow=open`` from a cell."""
     m = re.search(rf"\b{name}=([A-Za-z0-9_]+)", cell)
     return m.group(1) if m else None
@@ -122,10 +125,10 @@ class Box:
     def bottom(self) -> float:
         return self.y + self.h
 
-    def center(self) -> Tuple[float, float]:
+    def center(self) -> tuple[float, float]:
         return (self.x + self.w / 2.0, self.y + self.h / 2.0)
 
-    def footprint(self, label_band: float = LABEL_BAND) -> "Box":
+    def footprint(self, label_band: float = LABEL_BAND) -> Box:
         """Return this box grown downward by ``label_band`` for the node label.
 
         A node's visual footprint is its icon box plus the caption band drawn
@@ -143,20 +146,20 @@ class EdgeGeom:
     source: str
     target: str
     orthogonal: bool
-    exit: Tuple[Optional[float], Optional[float]]
-    entry: Tuple[Optional[float], Optional[float]]
-    points: Sequence[Tuple[float, float]] = field(default_factory=list)
+    exit: tuple[float | None, float | None]
+    entry: tuple[float | None, float | None]
+    points: Sequence[tuple[float, float]] = field(default_factory=list)
     # Arrowhead form (draw.io ``endArrow`` token, e.g. "open"/"block"/"classic")
     # and stroke width in pt. Used by check_arrow_style (REVIEW.md D5).
-    end_arrow: Optional[str] = None
-    end_fill: Optional[int] = None
-    stroke_width: Optional[float] = None
+    end_arrow: str | None = None
+    end_fill: int | None = None
+    stroke_width: float | None = None
     # Start-arrowhead form (draw.io ``startArrow`` token). An unspecified
     # ``startArrow`` resolves to ``none`` (a single-head edge), so this is
     # ``None`` for the common case. Used by ``edge-bidirectional`` (1.10.0,
     # Requirement 1): an edge with a non-``none`` start AND a non-``none`` end
     # arrowhead is a double-headed (bidirectional) edge.
-    start_arrow: Optional[str] = None
+    start_arrow: str | None = None
     # The edge's rendered label (its ``value``). A numbered flow-marker edge
     # carries a bare integer here (``"4"``); an unlabelled edge carries ``""``.
     # Used by the marker de-collision pass and ``marker-collision`` (1.10.5).
@@ -167,33 +170,33 @@ class EdgeGeom:
     # end. ``None`` means the author pinned nothing, so the label renders at the
     # geometric midpoint (fraction 0) — the common case. Carried so the marker
     # de-collision pass can read and rewrite it deterministically (1.10.5).
-    label_pos: Optional[float] = None
+    label_pos: float | None = None
 
 
 @dataclass
 class DiagramGeometry:
     """The parsed geometry: top-level node boxes, container boxes, and edges."""
 
-    nodes: Dict[str, Box] = field(default_factory=dict)
-    containers: Dict[str, Box] = field(default_factory=dict)
-    edges: List[EdgeGeom] = field(default_factory=list)
+    nodes: dict[str, Box] = field(default_factory=dict)
+    containers: dict[str, Box] = field(default_factory=dict)
+    edges: list[EdgeGeom] = field(default_factory=list)
     #: Container id -> its caption text (the group's ``value``). Used to size the
     #: left-aligned caption band in ``check_edge_crosses_container_label`` per its
     #: real text length, so a corridor clearing a SHORT caption (e.g. "az-a1") is
     #: not flagged while one slicing a LONG caption ("vpc-passive …") is.
-    container_labels: Dict[str, str] = field(default_factory=dict)
+    container_labels: dict[str, str] = field(default_factory=dict)
     #: Container id -> its raw style. Lets ``check_edge_crosses_container_label``
     #: locate the caption TEXT where draw.io draws it (``align`` / ``spacingLeft``)
     #: and flag a vertical leg cutting through it. Absent for a programmatic
     #: geometry, in which case only the legacy horizontal-run check applies.
-    container_styles: Dict[str, str] = field(default_factory=dict)
+    container_styles: dict[str, str] = field(default_factory=dict)
     #: Text-cell id -> its box. Text cells are deliberately excluded from
     #: ``nodes`` (the linter must not count a Legend as a node), but their
     #: geometry is needed to check that the Flow/Legend furniture sits in the
     #: right margin (``legend-placement``, v1.6.0).
-    text_boxes: Dict[str, Box] = field(default_factory=dict)
+    text_boxes: dict[str, Box] = field(default_factory=dict)
     #: Text-cell id -> its first line (the box heading, e.g. ``Flow``/``Legend``).
-    text_headings: Dict[str, str] = field(default_factory=dict)
+    text_headings: dict[str, str] = field(default_factory=dict)
     #: Annotation-block id -> its box (1.13.0, feedback G). An annotation block is
     #: a ``text;``-styled labelled rectangle carrying the ``kiroAnnotation=1``
     #: style token — a NON-service labelled block (e.g. "Bedrock Guardrails",
@@ -206,7 +209,7 @@ class DiagramGeometry:
     #: ``nodes`` so routing-pierce / geometric-containment / node-connectivity
     #: never treat it as a service node. Plain Flow/Legend furniture (no marker)
     #: stays in ``text_boxes`` only and remains an illegal endpoint.
-    annotations: Dict[str, Box] = field(default_factory=dict)
+    annotations: dict[str, Box] = field(default_factory=dict)
     #: Decorative group-box id (``flowgroup-*`` / ``bandgroup-*``) -> its box,
     #: caption and style (1.13.0). A group is NOT a node and NOT a Boundary
     #: container (it never counts toward node-count, geometric-containment or
@@ -215,32 +218,32 @@ class DiagramGeometry:
     #: ``group:<id>``) or a marker on the frame (``marker-on-group-border``) is
     #: reported, and the finishing passes that reject a move adding a finding
     #: therefore keep routes off group captions.
-    group_boxes: Dict[str, Box] = field(default_factory=dict)
-    group_labels: Dict[str, str] = field(default_factory=dict)
-    group_styles: Dict[str, str] = field(default_factory=dict)
+    group_boxes: dict[str, Box] = field(default_factory=dict)
+    group_labels: dict[str, str] = field(default_factory=dict)
+    group_styles: dict[str, str] = field(default_factory=dict)
     #: Node id -> the overlay marker term it carries (``overlay=<term>`` in the
     #: cell, the vocabulary convention the CLI already reads). An overlay-marked
     #: node is exempt from ``node-connectivity``: a passive/standby peer may be
     #: drawn without edges precisely because the marker says so.
-    overlay_nodes: Dict[str, str] = field(default_factory=dict)
+    overlay_nodes: dict[str, str] = field(default_factory=dict)
     #: Node id -> its decoded caption text (the cell ``value``). Lets the linter
     #: size a node's caption band from its real text width
     #: (:func:`node_caption_box`, 1.10.7). Empty for a programmatic geometry, in
     #: which case the icon-width band applies.
-    node_labels: Dict[str, str] = field(default_factory=dict)
+    node_labels: dict[str, str] = field(default_factory=dict)
     #: Node id -> its draw.io ``parent`` cell id (Wave C). A node parented to a
     #: boundary id is a structural MEMBER of that boundary; one parented to the
     #: root layer is a flat node. ``check_geometric_containment`` (Theme 27) uses
     #: this to tell a member from an interloper — a flat node drawn inside a
     #: boundary it is not parented to.
-    node_parent_ids: Dict[str, str] = field(default_factory=dict)
+    node_parent_ids: dict[str, str] = field(default_factory=dict)
     #: Node id -> its raw draw.io ``style`` string (1.11.0 ITEM A). Lets the
     #: ``scope-placement`` rule read the ``scope=<network|regional|global>`` and
     #: ``external=1`` style tokens the shared builder emits, and recover a node's
     #: role from its ``image=``/``resIcon=`` icon reference — all from the parsed
     #: model, with no :class:`NodeSpec` in hand. Empty for a programmatic
     #: geometry, in which case a scope token / icon ref simply resolves to None.
-    node_styles: Dict[str, str] = field(default_factory=dict)
+    node_styles: dict[str, str] = field(default_factory=dict)
     #: The model grid step this geometry was built with (``page.grid_size`` in
     #: ``build_geometry``, else the module :data:`GRID` default). Carried so the
     #: grid-alignment check judges node origins against the *page's* declared
@@ -353,20 +356,14 @@ def build_geometry(page: Page) -> DiagramGeometry:
         # page coordinates (honest-gates R1.6). An edge on the root layer has a
         # parent origin of (0, 0), so its points are unchanged.
         pox, poy = absolute_origin(page, cell.parent)
-        points = (
-            [(px + pox, py + poy) for px, py in cell.geom.points]
-            if cell.geom
-            else []
-        )
+        points = [(px + pox, py + poy) for px, py in cell.geom.points] if cell.geom else []
         # The label's along-edge position is the ``x`` of a ``relative="1"`` edge
         # geometry (0 == route midpoint, -1 source end, +1 target end). Absent /
         # non-relative geometry pins nothing, so the label renders at the
         # midpoint — recorded as ``None`` so the de-collision pass can tell an
         # unpinned label (free to move) from one the author fixed.
         label_pos = (
-            cell.geom.x
-            if cell.geom is not None and cell.geom.relative and cell.geom.x
-            else None
+            cell.geom.x if cell.geom is not None and cell.geom.relative and cell.geom.x else None
         )
         geo.edges.append(
             EdgeGeom(
@@ -378,7 +375,11 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 entry=(_style_num(st, "entryX"), _style_num(st, "entryY")),
                 points=points,
                 end_arrow=_style_token(st, "endArrow"),
-                end_fill=(int(_style_num(st, "endFill")) if _style_num(st, "endFill") is not None else None),
+                end_fill=(
+                    int(_style_num(st, "endFill"))
+                    if _style_num(st, "endFill") is not None
+                    else None
+                ),
                 stroke_width=_style_num(st, "strokeWidth"),
                 start_arrow=_style_token(st, "startArrow"),
                 label=cell.label or "",
@@ -394,9 +395,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
 # --------------------------------------------------------------------------- #
 
 
-def check_grid_alignment(
-    geo: DiagramGeometry, grid: Optional[int] = None
-) -> List[str]:
+def check_grid_alignment(geo: DiagramGeometry, grid: int | None = None) -> list[str]:
     """Return ids of nodes whose absolute x or y is not a multiple of ``grid``.
 
     ``grid`` defaults to the geometry's own grid step (``geo.grid``, which
@@ -423,7 +422,7 @@ def check_grid_alignment(
 
 def check_node_overlap(
     geo: DiagramGeometry, label_band: float = LABEL_BAND
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return id pairs whose node **footprints** overlap.
 
     The footprint is the icon box grown downward by ``label_band`` (the caption
@@ -431,7 +430,7 @@ def check_node_overlap(
     still flagged — the defect a reader sees. Pass ``label_band=0`` for the
     legacy icon-only test."""
     boxes = [node_footprint(geo, nid, label_band) for nid in geo.nodes]
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i], boxes[j]
@@ -440,7 +439,7 @@ def check_node_overlap(
     return sorted(set(out))
 
 
-def check_caption_overlap(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_caption_overlap(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return id pairs whose REAL footprints overlap only through a caption (1.13.0).
 
     A node's real footprint is its icon box united with its caption at the real
@@ -451,19 +450,23 @@ def check_caption_overlap(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     and the pair is not already an icon-footprint overlap. Nodes without a label
     have no caption. Sorted."""
     ids = sorted(geo.nodes)
-    caps = {nid: node_caption_box(geo.nodes[nid], geo.node_labels.get(nid, ""))
-            for nid in ids if caption_lines(geo.node_labels.get(nid, ""))}
+    caps = {
+        nid: node_caption_box(geo.nodes[nid], geo.node_labels.get(nid, ""))
+        for nid in ids
+        if caption_lines(geo.node_labels.get(nid, ""))
+    }
     already = set(check_node_overlap(geo))
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for i, a in enumerate(ids):
-        for b in ids[i + 1:]:
+        for b in ids[i + 1 :]:
             pair = (a, b)
             if pair in already:
                 continue
             ca, cb = caps.get(a), caps.get(b)
             hit = False
-            if ca is not None and (_boxes_intersect(ca, geo.nodes[b])
-                                   or (cb is not None and _boxes_intersect(ca, cb))):
+            if ca is not None and (
+                _boxes_intersect(ca, geo.nodes[b]) or (cb is not None and _boxes_intersect(ca, cb))
+            ):
                 hit = True
             if cb is not None and _boxes_intersect(cb, geo.nodes[a]):
                 hit = True
@@ -472,13 +475,13 @@ def check_caption_overlap(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     return out
 
 
-def check_caption_outside_container(geo: DiagramGeometry) -> List[Tuple[str, str, float]]:
+def check_caption_outside_container(geo: DiagramGeometry) -> list[tuple[str, str, float]]:
     """Return ``(node_id, container_id, overhang_px)`` for a node whose caption
     (real text width, :func:`node_caption_box`) runs past the LEFT or RIGHT border
     of the tightest container holding its icon (1.13.0, ``container-padding``
     reason ``caption-outside-container``). The icon is a member of the box but
     its name prints across the frame. Sorted by node id."""
-    out: List[Tuple[str, str, float]] = []
+    out: list[tuple[str, str, float]] = []
     boxes = list(geo.containers.values())
     for nid in sorted(geo.nodes):
         label = geo.node_labels.get(nid, "")
@@ -497,9 +500,11 @@ def check_caption_outside_container(geo: DiagramGeometry) -> List[Tuple[str, str
 
 
 def check_container_padding(
-    geo: DiagramGeometry, pad: int = GRID, label_band: float = LABEL_BAND,
-    spill_exempt: Optional[Callable[[str], bool]] = None,
-) -> List[Tuple[str, str, float]]:
+    geo: DiagramGeometry,
+    pad: int = GRID,
+    label_band: float = LABEL_BAND,
+    spill_exempt: Callable[[str], bool] | None = None,
+) -> list[tuple[str, str, float]]:
     """Return ``(inner_id, container_id, min_pad)`` where a node **or a nested
     container** inside a container leaves less than ``pad`` on some side (or
     straddles the border).
@@ -527,19 +532,19 @@ def check_container_padding(
     vertical-spill test: a global/edge service or an ``external=1`` node sits
     above or below the account by design. Default: a node whose style carries
     ``external=1`` or ``scope=global``."""
-    out: List[Tuple[str, str, float]] = []
+    out: list[tuple[str, str, float]] = []
     if spill_exempt is None:
+
         def spill_exempt(nid: str) -> bool:
             st = geo.node_styles.get(nid, "")
-            return (_style_token(st, "external") == "1"
-                    or _style_token(st, "scope") == "global")
+            return _style_token(st, "external") == "1" or _style_token(st, "scope") == "global"
 
     # A node fully contained by SOME container is on its home turf; the spill
     # check below must not fire on it just because it also shares a band with a
     # neighbouring container a tier away. Precompute the set of "housed" nodes so
     # spill is reserved for genuinely orphaned nodes (in no container at all).
     housed: set = set()
-    for ncid, node in geo.nodes.items():
+    for ncid, _node in geo.nodes.items():
         n = node_footprint(geo, ncid, label_band)
         for c in geo.containers.values():
             if c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom:
@@ -547,7 +552,7 @@ def check_container_padding(
                 break
 
     # --- node-in-container -------------------------------------------------- #
-    for ncid, node in geo.nodes.items():
+    for ncid, _node in geo.nodes.items():
         n = node_footprint(geo, ncid, label_band)
         for ccid, c in geo.containers.items():
             inside = c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom
@@ -600,8 +605,7 @@ def check_container_padding(
                     # by contrast, is unambiguously a spilled tier — the
                     # canonical EC2-az-c / S3 "fell below the VPC" defect.
                     vert_spill = contained_x and (
-                        0 < n.y - c.bottom <= _SPILL_REACH
-                        or 0 < c.y - n.bottom <= _SPILL_REACH
+                        0 < n.y - c.bottom <= _SPILL_REACH or 0 < c.y - n.bottom <= _SPILL_REACH
                     )
                     if vert_spill:
                         out.append((ncid, ccid, 0.0))  # spill past top/bottom
@@ -635,7 +639,7 @@ def check_container_padding(
     return out
 
 
-def _tightest_enclosing(child: "Box", boxes: List["Box"]) -> Optional["Box"]:
+def _tightest_enclosing(child: Box, boxes: list[Box]) -> Box | None:
     """Return the smallest container that strictly encloses ``child``.
 
     "Encloses" allows a shared edge (``<=``), because a child sharing a border
@@ -643,7 +647,7 @@ def _tightest_enclosing(child: "Box", boxes: List["Box"]) -> Optional["Box"]:
     finding) — not a disjoint sibling. Among all enclosing candidates the one
     with the smallest area is the *immediate* parent, so a grandparent never
     masks the tighter parent for the padding measurement."""
-    best: Optional["Box"] = None
+    best: Box | None = None
     best_area = float("inf")
     for cand in boxes:
         if cand.id == child.id:
@@ -664,7 +668,7 @@ def _tightest_enclosing(child: "Box", boxes: List["Box"]) -> Optional["Box"]:
     return best
 
 
-def check_container_overlap(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_container_overlap(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return id pairs of **sibling** containers whose boxes overlap.
 
     Two containers are siblings when neither fully contains the other; a proper
@@ -683,7 +687,7 @@ def check_container_overlap(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         )
 
     boxes = list(geo.containers.values())
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i], boxes[j]
@@ -706,7 +710,7 @@ _LEGAL_EXIT_FACES = frozenset({"right", "bottom"})
 _LEGAL_ENTRY_FACES = frozenset({"left", "top"})
 
 
-def contact_faces(x: Optional[float], y: Optional[float]) -> frozenset[str]:
+def contact_faces(x: float | None, y: float | None) -> frozenset[str]:
     """Return the unit-square faces a contact point lies on.
 
     A draw.io contact point is a fraction of the node box: ``x`` grows right,
@@ -733,7 +737,7 @@ def contact_faces(x: Optional[float], y: Optional[float]) -> frozenset[str]:
     return frozenset(faces)
 
 
-def check_edge_direction(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_direction(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for edges that break the directional contract.
 
     The contract (diagram-standards Edge Routing → "The directional contract"):
@@ -782,7 +786,7 @@ def check_edge_direction(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     defect. Byte-identical to pre-1.13.0 for every edge whose target is not
     external.
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         ex, ey = e.exit
         nx, ny = e.entry
@@ -796,9 +800,7 @@ def check_edge_direction(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         # recognise it here from the target's ``external=1`` style token, so a
         # top/left exit is exempt ONLY when the target is external; a top/left
         # exit to an IN-CLOUD target is still a defect.
-        target_is_external = (
-            _style_token(geo.node_styles.get(e.target, ""), "external") == "1"
-        )
+        target_is_external = _style_token(geo.node_styles.get(e.target, ""), "external") == "1"
         # An edge is judged only if it pins at least one contact axis; a fully
         # floating edge is left to the perimeter router.
         if ex is not None or ey is not None:
@@ -823,7 +825,7 @@ def check_edge_direction(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     return out
 
 
-def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple[str, str]]:
+def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[str, str]]:
     """Return ``(node_id, reason)`` for a node's over-crowded same-side fan-out
     (diagram-standards → Label-safe exits / *Distinct same-side exits*).
 
@@ -844,18 +846,18 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple[
     already violates the directional contract, which ``check_edge_direction``
     owns. Edges that float their exit (no explicit point) are ignored."""
     # Group each declared exit by (source, side); record the band coordinate.
-    sides: Dict[Tuple[str, str], List[float]] = {}
-    raw: Dict[Tuple[str, str], List[Tuple[Optional[float], Optional[float]]]] = {}
+    sides: dict[tuple[str, str], list[float]] = {}
+    raw: dict[tuple[str, str], list[tuple[float | None, float | None]]] = {}
     for e in geo.edges:
         ex, ey = e.exit
         if ex is None and ey is None:
             continue
         # Classify the exit face, then the coordinate that varies along it.
-        if ey is not None and ey >= 1.0:            # bottom face
+        if ey is not None and ey >= 1.0:  # bottom face
             side, coord = "bottom", (ex if ex is not None else 0.5)
-        elif ey is not None and ey <= 0.0:          # top face
+        elif ey is not None and ey <= 0.0:  # top face
             side, coord = "top", (ex if ex is not None else 0.5)
-        elif ex is not None and ex >= 0.5:          # right face (incl. >1 stubs)
+        elif ex is not None and ex >= 0.5:  # right face (incl. >1 stubs)
             side, coord = "right", (ey if ey is not None else 0.5)
         else:
             # A left-side exit already violates the directional contract
@@ -864,10 +866,11 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple[
             continue
         sides.setdefault((e.source, side), []).append(coord)
         raw.setdefault((e.source, side), []).append(
-            (round(ex, 3) if ex is not None else None, round(ey, 3) if ey is not None else None))
+            (round(ex, 3) if ex is not None else None, round(ey, 3) if ey is not None else None)
+        )
 
-    out: List[Tuple[str, str]] = []
-    identical: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
+    identical: list[tuple[str, str]] = []
     for (node, side), coords in sorted(sides.items()):
         if len(coords) <= 1:
             continue  # a single exit is always fine wherever it sits
@@ -885,13 +888,13 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple[
             out.append((node, f"{side}-over-connected-{len(coords)}-exits"))
             continue
         got = sorted(round(c, 3) for c in coords)
-        if any(b - a < min_sep for a, b in zip(got, got[1:])):
+        if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
             pts = ",".join(f"{g:.2f}" for g in got)
             out.append((node, f"{side}-exits-merge(<{min_sep}: {pts})"))
     return identical + out
 
 
-def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple[str, str]]:
+def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[str, str]]:
     """Return ``(node_id, reason)`` for a TARGET's over-crowded same-face arrivals.
 
     The entry-side mirror of :func:`check_exit_thirds` (v1.5.1). ``check_exit_thirds``
@@ -913,15 +916,15 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple
     band. A right-edge entry (``entryX > 0.5``) already violates the directional
     contract, which :func:`check_edge_direction` owns, so it is not judged here.
     Edges that float their entry (no explicit point) are ignored."""
-    faces: Dict[Tuple[str, str], List[float]] = {}
-    raw: Dict[Tuple[str, str], List[Tuple[Optional[float], Optional[float]]]] = {}
+    faces: dict[tuple[str, str], list[float]] = {}
+    raw: dict[tuple[str, str], list[tuple[float | None, float | None]]] = {}
     for e in geo.edges:
         nx, ny = e.entry
         if nx is None and ny is None:
             continue
-        if ny is not None and ny <= 0.0:            # top face
+        if ny is not None and ny <= 0.0:  # top face
             face, coord = "top", (nx if nx is not None else 0.5)
-        elif nx is not None and nx <= 0.5:          # left face (incl. <0 stubs)
+        elif nx is not None and nx <= 0.5:  # left face (incl. <0 stubs)
             face, coord = "left", (ny if ny is not None else 0.5)
         else:
             # A right-edge entry already breaks the directional contract
@@ -930,10 +933,11 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple
             continue
         faces.setdefault((e.target, face), []).append(coord)
         raw.setdefault((e.target, face), []).append(
-            (round(nx, 3) if nx is not None else None, round(ny, 3) if ny is not None else None))
+            (round(nx, 3) if nx is not None else None, round(ny, 3) if ny is not None else None)
+        )
 
-    out: List[Tuple[str, str]] = []
-    identical: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
+    identical: list[tuple[str, str]] = []
     for (node, face), coords in sorted(faces.items()):
         if len(coords) <= 1:
             continue
@@ -949,7 +953,7 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> List[Tuple
             out.append((node, f"{face}-over-connected-{len(coords)}-entries"))
             continue
         got = sorted(round(c, 3) for c in coords)
-        if any(b - a < min_sep for a, b in zip(got, got[1:])):
+        if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
             pts = ",".join(f"{g:.2f}" for g in got)
             out.append((node, f"{face}-entries-merge(<{min_sep}: {pts})"))
     return identical + out
@@ -966,7 +970,7 @@ _SEGMENT_SAMPLE_STEP = 8.0
 
 
 def segment_crosses_box(
-    p: Tuple[float, float], q: Tuple[float, float], b: Box, inset: float = 2.0
+    p: tuple[float, float], q: tuple[float, float], b: Box, inset: float = 2.0
 ) -> bool:
     """Return True when the straight segment ``p``→``q`` passes through box ``b``.
 
@@ -986,7 +990,7 @@ def segment_crosses_box(
     lo_x, hi_x = b.x + inset, b.right - inset
     lo_y, hi_y = b.y + inset, b.bottom - inset
     if lo_x > hi_x or lo_y > hi_y:
-        return False                     # the inset swallows the box: nothing inside
+        return False  # the inset swallows the box: nothing inside
     # 1.10.6: answer the SAME question the fixed-step sampling asks, but in O(1).
     # Quick reject on bounding boxes first (the overwhelmingly common case: the
     # segment is nowhere near the box), then compute the parameter interval
@@ -995,8 +999,12 @@ def segment_crosses_box(
     # farther than one step from the interval is outside by a full step, so the
     # verdict is byte-identical to sampling every ``i / steps`` — and the
     # geometry rules become cheap enough to score inside the layout solver.
-    if (max(p[0], q[0]) < lo_x or min(p[0], q[0]) > hi_x
-            or max(p[1], q[1]) < lo_y or min(p[1], q[1]) > hi_y):
+    if (
+        max(p[0], q[0]) < lo_x
+        or min(p[0], q[0]) > hi_x
+        or max(p[1], q[1]) < lo_y
+        or min(p[1], q[1]) > hi_y
+    ):
         return False
     length = (dx * dx + dy * dy) ** 0.5
     # At least 61 samples (the historical floor for short runs), and more for a
@@ -1014,7 +1022,7 @@ def segment_crosses_box(
         t0, t1 = max(t0, a), min(t1, c)
     n0, n1 = t0 * steps, t1 * steps
     if n1 - n0 > 3:
-        return True                      # a sample sits a full step inside
+        return True  # a sample sits a full step inside
     first = max(0, int(math.floor(n0)) - 1)
     last = min(steps, int(math.ceil(n1)) + 1)
     for i in range(first, last + 1):
@@ -1038,8 +1046,8 @@ BORDER_RIDE_OUTSIDE = 1.0
 
 
 def segment_rides_box_border(
-    p: Tuple[float, float],
-    q: Tuple[float, float],
+    p: tuple[float, float],
+    q: tuple[float, float],
     b: Box,
     inside: float = BORDER_RIDE_INSIDE,
     outside: float = BORDER_RIDE_OUTSIDE,
@@ -1075,14 +1083,12 @@ def segment_rides_box_border(
     return min(a1, hi) - max(a0, lo) >= min_overlap
 
 
-def _leg_hits_box(
-    p: Tuple[float, float], q: Tuple[float, float], b: Box
-) -> bool:
+def _leg_hits_box(p: tuple[float, float], q: tuple[float, float], b: Box) -> bool:
     """A leg cuts ``b`` (inset-2 crossing) or rides one of its borders (WS7)."""
     return segment_crosses_box(p, q, b) or segment_rides_box_border(p, q, b)
 
 
-def check_edge_routing(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_routing(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for edges that break routing rules.
 
     Conservative to avoid false positives on validly routed diagrams:
@@ -1120,7 +1126,7 @@ def check_edge_routing(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     routes horizontal-at-exit-y, into ``rds``). All twelve golden examples stay
     clean under the knee model; only a genuine icon crossing trips it.
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     nodes = geo.nodes
     for e in geo.edges:
         if not e.orthogonal:
@@ -1145,7 +1151,7 @@ def check_edge_routing(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         #     target's own glyph to reach the top contact (the "enters through the
         #     icon instead of from the top" defect). This is target-specific, so
         #     it is checked here rather than in the unrelated-node loop below.
-        approach = (e.points[-1] if e.points else p)
+        approach = e.points[-1] if e.points else p
         pierce = _approach_pierces_target(approach, q, e.entry, t)
         if pierce:
             out.append((e.id, f"pierces-target-{e.target}"))
@@ -1184,24 +1190,22 @@ def check_edge_routing(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         # Waypointed: build the full polyline (real contacts + waypoints) and
         # expand every diagonal leg into the horizontal-first knee draw.io draws.
         polyline = [p] + list(e.points) + [q]
-        knee_pts: List[Tuple[float, float]] = [polyline[0]]
-        for a, b in zip(polyline, polyline[1:]):
+        knee_pts: list[tuple[float, float]] = [polyline[0]]
+        for a, b in zip(polyline, polyline[1:], strict=False):
             knee_pts.extend(_orthogonal_knee(a, b)[1:])
         for other, box in nodes.items():
             if other in (e.source, e.target):
                 continue
             if any(
                 _leg_hits_box(seg_a, seg_b, box)
-                for seg_a, seg_b in zip(knee_pts, knee_pts[1:])
+                for seg_a, seg_b in zip(knee_pts, knee_pts[1:], strict=False)
             ):
                 out.append((e.id, f"knee-through-{other}"))
                 break
     return out
 
 
-def _orthogonal_knee(
-    a: Tuple[float, float], b: Tuple[float, float]
-) -> List[Tuple[float, float]]:
+def _orthogonal_knee(a: tuple[float, float], b: tuple[float, float]) -> list[tuple[float, float]]:
     """Return the axis-aligned vertices draw.io draws for the leg ``a``→``b``.
 
     An ``orthogonalEdgeStyle`` edge never draws a diagonal: a leg between two
@@ -1219,9 +1223,9 @@ def _orthogonal_knee(
 
 
 def _departure_pierces_source(
-    exit_pt: Tuple[float, float],
-    first: Tuple[float, float],
-    exit_frac: Tuple[Optional[float], Optional[float]],
+    exit_pt: tuple[float, float],
+    first: tuple[float, float],
+    exit_frac: tuple[float | None, float | None],
     source: Box,
 ) -> bool:
     """Return True when the first leg leaves ``exit_pt`` INTO the source glyph.
@@ -1249,9 +1253,9 @@ def _departure_pierces_source(
 
 
 def _approach_pierces_target(
-    approach: Tuple[float, float],
-    entry_pt: Tuple[float, float],
-    entry_frac: Tuple[Optional[float], Optional[float]],
+    approach: tuple[float, float],
+    entry_pt: tuple[float, float],
+    entry_frac: tuple[float | None, float | None],
     target: Box,
 ) -> bool:
     """Return True when the final leg reaches ``entry_pt`` from the wrong side.
@@ -1294,7 +1298,7 @@ def _approach_pierces_target(
     return False
 
 
-def caption_lines(label: str) -> List[str]:
+def caption_lines(label: str) -> list[str]:
     """Return the non-empty rendered lines of a node caption.
 
     ``<br>`` / ``<br/>`` become line breaks, every other tag is removed and HTML
@@ -1331,13 +1335,13 @@ def caption_band(label: str, label_band: float = LABEL_BAND) -> float:
     return label_band + CAPTION_LINE_H * max(0, len(caption_lines(label)) - 1)
 
 
-def node_footprint(geo: "DiagramGeometry", nid: str, label_band: float = LABEL_BAND) -> Box:
+def node_footprint(geo: DiagramGeometry, nid: str, label_band: float = LABEL_BAND) -> Box:
     """``nid``'s icon box grown downward by its real caption band
     (:func:`caption_band` of its parsed label)."""
     return geo.nodes[nid].footprint(caption_band(geo.node_labels.get(nid, ""), label_band))
 
 
-def wrap_caption(label: str) -> Optional[str]:
+def wrap_caption(label: str) -> str | None:
     """The one-line caption ``label`` wrapped onto two lines, or None.
 
     1.10.12 WS2: an overloaded source (three right exits plus an unavoidable
@@ -1354,9 +1358,9 @@ def wrap_caption(label: str) -> Optional[str]:
     best = None
     for i, ch in enumerate(text):
         if ch == " ":
-            a, b = text[:i].rstrip(), text[i + 1:].lstrip()
+            a, b = text[:i].rstrip(), text[i + 1 :].lstrip()
         elif ch == "-" and 0 < i < len(text) - 1:
-            a, b = text[:i + 1], text[i + 1:]
+            a, b = text[: i + 1], text[i + 1 :]
         else:
             continue
         if not a or not b or a.endswith(" ") or b.startswith("-"):
@@ -1371,7 +1375,7 @@ def check_edge_crosses_label(
     geo: DiagramGeometry,
     label_band: float = LABEL_BAND,
     caption_width: bool = False,
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, node_id)`` for edges whose routed polyline crosses an
     unrelated node's **label band** — the caption strip drawn beneath the icon
     (``verticalLabelPosition=bottom``), from the icon bottom down by
@@ -1391,7 +1395,7 @@ def check_edge_crosses_label(
     edge's own source/target stay exempt. The default ``False`` is the icon-width
     band the layout engine's scored objective (:func:`rule_violations`) uses —
     kept unchanged so engine output does not move."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     nodes = geo.nodes
     labels = geo.node_labels if caption_width else {}
     for e in geo.edges:
@@ -1413,11 +1417,16 @@ def check_edge_crosses_label(
                 band = node_caption_box(b, labels[other], label_band)
             else:
                 # Icon-wide, but as tall as the real (possibly wrapped) caption.
-                band = Box(other, b.x, b.bottom, b.w,
-                           caption_band(geo.node_labels.get(other, ""), label_band))
+                band = Box(
+                    other,
+                    b.x,
+                    b.bottom,
+                    b.w,
+                    caption_band(geo.node_labels.get(other, ""), label_band),
+                )
             crossed = any(
                 segment_crosses_box(p, q, band)
-                for p, q in zip(polyline, polyline[1:])
+                for p, q in zip(polyline, polyline[1:], strict=False)
             )
             if crossed:
                 out.append((e.id, other))
@@ -1439,12 +1448,12 @@ def caption_text_box(box: Box, label: str, label_band: float = LABEL_BAND) -> Bo
     return Box(box.id, box.x + box.w / 2.0 - w / 2.0, box.bottom, w, h)
 
 
-def check_edge_strikes_own_text(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_strikes_own_text(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, node_id)`` for edges whose polyline crosses the real
     text extent of their own source/target caption (:func:`caption_text_box`):
     the VISIBLE strikes. A subset of :func:`check_edge_crosses_own_label`, which
     also counts a line through the empty corner of a caption band."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         poly = edge_polyline(geo, e)
         if len(poly) < 2:
@@ -1454,7 +1463,10 @@ def check_edge_strikes_own_text(geo: DiagramGeometry) -> List[Tuple[str, str]]:
             if nid not in geo.nodes or not caption_lines(label):
                 continue
             txt = caption_text_box(geo.nodes[nid], label)
-            if any(segment_crosses_box(p, q, txt, inset=0.0) for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, txt, inset=0.0)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, nid))
     return sorted(set(out))
 
@@ -1503,8 +1515,9 @@ def _same_face_trunk(ea, eb, shared) -> bool:
 
 
 def collinear_edge_findings(
-    geo: DiagramGeometry, polys: Optional[Dict[str, List[Point]]] = None,
-) -> List[Tuple[str, str, str]]:
+    geo: DiagramGeometry,
+    polys: dict[str, list[Point]] | None = None,
+) -> list[tuple[str, str, str]]:
     """Return ``(edge_a, edge_b, kind)`` (ids sorted) for edges whose parallel
     legs (each at least ``COLLINEAR_MIN_LEN``) are under ``COLLINEAR_OFFSET``
     apart with overlapping extents or a gap of at most ``COLLINEAR_GAP`` along
@@ -1526,9 +1539,9 @@ def collinear_edge_findings(
         polys = {e.id: p for e in geo.edges if len(p := edge_polyline(geo, e)) >= 2}
     by_id = {e.id: e for e in geo.edges}
     ends = {e.id: {e.source, e.target} for e in geo.edges}
-    legs: List[Tuple[str, str, float, float, float, Point, Point]] = []
+    legs: list[tuple[str, str, float, float, float, Point, Point]] = []
     for eid, poly in polys.items():
-        for p, q in zip(poly, poly[1:]):
+        for p, q in zip(poly, poly[1:], strict=False):
             ax = leg_axis(p, q)
             if ax == "H" and abs(q[0] - p[0]) >= COLLINEAR_MIN_LEN:
                 lo, hi = sorted((p[0], q[0]))
@@ -1536,9 +1549,9 @@ def collinear_edge_findings(
             elif ax == "V" and abs(q[1] - p[1]) >= COLLINEAR_MIN_LEN:
                 lo, hi = sorted((p[1], q[1]))
                 legs.append((eid, "V", p[0], lo, hi, p, q))
-    found: Dict[Tuple[str, str], str] = {}
+    found: dict[tuple[str, str], str] = {}
     for i, a in enumerate(legs):
-        for b in legs[i + 1:]:
+        for b in legs[i + 1 :]:
             if a[0] == b[0] or a[1] != b[1]:
                 continue
             if abs(a[2] - b[2]) >= COLLINEAR_OFFSET:
@@ -1552,14 +1565,20 @@ def collinear_edge_findings(
                 ea, eb = by_id.get(a[0]), by_id.get(b[0])
                 # A fan-out (both LEAVE the shared node) or fan-in (both ENTER
                 # it) trunk of one node.
-                trunk = ea is not None and eb is not None and any(
-                    (ea.source == n and eb.source == n)
-                    or (ea.target == n and eb.target == n)
-                    for n in sorted(shared)
+                trunk = (
+                    ea is not None
+                    and eb is not None
+                    and any(
+                        (ea.source == n and eb.source == n) or (ea.target == n and eb.target == n)
+                        for n in sorted(shared)
+                    )
                 )
                 pts_a, pts_b = {a[5], a[6]}, {b[5], b[6]}
-                meet = any(abs(pa[0] - pb[0]) < AXIS_EPS and abs(pa[1] - pb[1]) < AXIS_EPS
-                           for pa in pts_a for pb in pts_b)
+                meet = any(
+                    abs(pa[0] - pb[0]) < AXIS_EPS and abs(pa[1] - pb[1]) < AXIS_EPS
+                    for pa in pts_a
+                    for pb in pts_b
+                )
                 if trunk and (meet or _same_face_trunk(ea, eb, shared)):
                     # 1.13.0 phase 3 (item 11, F16): a fan-out / fan-in trunk is
                     # exempt EVEN when its two legs never meet at a single point
@@ -1595,15 +1614,16 @@ def collinear_edge_findings(
 
 
 def collinear_edge_pairs(
-    geo: DiagramGeometry, polys: Optional[Dict[str, List[Point]]] = None,
-) -> Set[Tuple[str, str]]:
+    geo: DiagramGeometry,
+    polys: dict[str, list[Point]] | None = None,
+) -> set[tuple[str, str]]:
     """Return the ``(edge_a, edge_b)`` pairs (ids sorted) that read as one line
     (``scripts/canvas_metrics.py`` ``col``) — the set view of
     :func:`collinear_edge_findings`, whatever the kind."""
     return {(a, b) for a, b, _kind in collinear_edge_findings(geo, polys)}
 
 
-def check_edge_crosses_own_label(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_crosses_own_label(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, node_id)`` for edges whose polyline crosses the caption
     of their OWN source or target (1.10.12 WS2, defect C1).
 
@@ -1615,7 +1635,7 @@ def check_edge_crosses_own_label(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     labels yields nothing. Same :func:`segment_crosses_box` predicate as every
     other routing check. Advisory (WARNING), reported by the linter as
     ``edge-crosses-label`` reason ``edge-crosses-own-label``."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     nodes = geo.nodes
     for e in geo.edges:
         poly = edge_polyline(geo, e)
@@ -1626,7 +1646,7 @@ def check_edge_crosses_own_label(geo: DiagramGeometry) -> List[Tuple[str, str]]:
             if nid not in nodes or not caption_lines(label):
                 continue
             cap = node_caption_box(nodes[nid], label)
-            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:])):
+            if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
                 out.append((e.id, nid))
     return sorted(set(out))
 
@@ -1643,7 +1663,7 @@ CONTAINER_LABEL_BAND = 30
 _CONTAINER_LABEL_INSET = _tm.UNKNOWN_STYLE_CAPTION_INSET
 
 
-def _container_caption_width(label: str, style: Optional[str]) -> float:
+def _container_caption_width(label: str, style: str | None) -> float:
     """The caption's horizontal extent from the box's left edge, NOT capped.
 
     1.13.0 (review §2.2): one estimator for every container-caption check
@@ -1664,12 +1684,12 @@ _DRAWIO_LABEL_SPACING = _tm.DRAWIO_LABEL_SPACING
 _CAPTION_CLEARANCE = 4.0
 
 
-def _style_value(style: str, key: str) -> Optional[str]:
+def _style_value(style: str, key: str) -> str | None:
     m = re.search(rf"(?:^|;){re.escape(key)}=([^;]*)", style or "")
     return m.group(1) if m else None
 
 
-def caption_text_extent(label: str, style: str, box: "Box") -> Tuple[float, float]:
+def caption_text_extent(label: str, style: str, box: Box) -> tuple[float, float]:
     """Return the ``(x0, x1)`` model-x extent of a container caption's TEXT.
 
     Reads the caption's real ``align`` (draw.io default ``center``),
@@ -1700,16 +1720,16 @@ def caption_text_extent(label: str, style: str, box: "Box") -> Tuple[float, floa
 
 
 def vertical_caption_cuts(
-    polylines: Sequence[Sequence[Tuple[float, float]]],
-    box: "Box",
+    polylines: Sequence[Sequence[tuple[float, float]]],
+    box: Box,
     band: float = CONTAINER_LABEL_BAND,
-) -> List[float]:
+) -> list[float]:
     """Return the x of every VERTICAL leg that passes through ``box``'s caption
     strip ``[box.y, box.y + band]`` — the candidates that can cut its text."""
-    xs: List[float] = []
+    xs: list[float] = []
     y0, y1 = box.y, box.y + band
     for pl in polylines:
-        for p, q in zip(pl, pl[1:]):
+        for p, q in zip(pl, pl[1:], strict=False):
             if abs(q[0] - p[0]) > 0.5:
                 continue  # not a vertical leg
             lo, hi = min(p[1], q[1]), max(p[1], q[1])
@@ -1720,9 +1740,7 @@ def vertical_caption_cuts(
     return xs
 
 
-def free_caption_x0(
-    label: str, style: str, box: "Box", cut_xs: Sequence[float]
-) -> Optional[float]:
+def free_caption_x0(label: str, style: str, box: Box, cut_xs: Sequence[float]) -> float | None:
     """Return a caption text start ``x0`` that no ``cut_xs`` leg passes through.
 
     ``None`` when the caption's current position is already clear. Otherwise the
@@ -1735,8 +1753,7 @@ def free_caption_x0(
 
     def clear(a: float) -> bool:
         return all(
-            not (a - _CAPTION_CLEARANCE < cx < a + text_w + _CAPTION_CLEARANCE)
-            for cx in cut_xs
+            not (a - _CAPTION_CLEARANCE < cx < a + text_w + _CAPTION_CLEARANCE) for cx in cut_xs
         )
 
     if clear(x0):
@@ -1746,16 +1763,19 @@ def free_caption_x0(
     align = (_style_value(style, "align") or "center").lower()
     steps = range(1, int(box.w // GRID) + 1)
     for k in steps:
-        for cand in ((x0 + k * GRID,) if align == "left" else (x0 + k * GRID, x0 - k * GRID)):
+        for cand in (x0 + k * GRID,) if align == "left" else (x0 + k * GRID, x0 - k * GRID):
             if lo <= cand <= hi and clear(cand):
                 return cand
     return None
 
 
 def container_caption_geom(
-    label: str, style: Optional[str], c: Box, band: float = CONTAINER_LABEL_BAND,
+    label: str,
+    style: str | None,
+    c: Box,
+    band: float = CONTAINER_LABEL_BAND,
     solver: bool = False,
-) -> Tuple[Box, Optional[Tuple[float, float]]]:
+) -> tuple[Box, tuple[float, float] | None]:
     """The caption geometry :func:`check_edge_crosses_container_label` judges:
     the caption band box (left-aligned, as wide as the caption text) and, when
     the real style is known, the text's x extent. Precomputable per container."""
@@ -1765,8 +1785,11 @@ def container_caption_geom(
     # 1.13.0: ``solver=True`` (the scored objective, :func:`rule_violations`)
     # keeps the frozen pre-1.13.0 band model; lint and the finishing passes use
     # the unified, uncapped :func:`_container_caption_width`.
-    label_w = (_tm.solver_container_caption_extent(label, c.w) if solver
-               else _container_caption_width(label, style))
+    label_w = (
+        _tm.solver_container_caption_extent(label, c.w)
+        if solver
+        else _container_caption_width(label, style)
+    )
     # A wrapped caption (``<br>``, 1.13.0 L5) occupies one further line-height
     # per extra line, so a horizontal run along line 2 is still judged.
     n_lines = max(1, len(caption_lines(label)))
@@ -1777,8 +1800,10 @@ def container_caption_geom(
 
 
 def polyline_cuts_container_caption(
-    polyline: Sequence[Point], c: Box,
-    caption: Tuple[Box, Optional[Tuple[float, float]]], band: float = CONTAINER_LABEL_BAND,
+    polyline: Sequence[Point],
+    c: Box,
+    caption: tuple[Box, tuple[float, float] | None],
+    band: float = CONTAINER_LABEL_BAND,
 ) -> bool:
     """Whether ``polyline`` cuts container ``c``'s caption (see
     :func:`check_edge_crosses_container_label` for the two conditions)."""
@@ -1797,7 +1822,7 @@ def polyline_cuts_container_caption(
     # exceeds it.
     lab_x0, lab_x1 = label.x, label.right
     lab_y0, lab_y1 = label.y, label.bottom
-    for p, q in zip(polyline, polyline[1:]):
+    for p, q in zip(polyline, polyline[1:], strict=False):
         if abs(q[0] - p[0]) <= abs(q[1] - p[1]):
             continue  # not a horizontal segment
         seg_y = (p[1] + q[1]) / 2.0
@@ -1821,8 +1846,10 @@ def polyline_cuts_container_caption(
 
 
 def check_edge_crosses_container_label(
-    geo: DiagramGeometry, band: float = CONTAINER_LABEL_BAND, solver: bool = False,
-) -> List[Tuple[str, str]]:
+    geo: DiagramGeometry,
+    band: float = CONTAINER_LABEL_BAND,
+    solver: bool = False,
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, container_id)`` for edges whose polyline cuts a
     **container's top label band** — the caption strip a Boundary / Network
     Boundary group draws inside its top edge (``verticalAlign=top``).
@@ -1838,7 +1865,7 @@ def check_edge_crosses_container_label(
     container is skipped for an edge whose source **or** target sits inside that
     container's box — only an *unrelated* container's caption is a defect.
     Advisory (WARNING), like ``edge-crosses-label``."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     nodes = geo.nodes
     for e in geo.edges:
         if e.source not in nodes or e.target not in nodes:
@@ -1853,7 +1880,10 @@ def check_edge_crosses_container_label(
         polyline += [(t.x + nx * t.w, t.y + ny * t.h)]
         for cid, c in geo.containers.items():
             caption = container_caption_geom(
-                geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c, band,
+                geo.container_labels.get(cid, ""),
+                geo.container_styles.get(cid),
+                c,
+                band,
                 solver=solver,
             )
             crossed = polyline_cuts_container_caption(polyline, c, caption, band)
@@ -1905,15 +1935,19 @@ def group_caption_band(group_id: str) -> float:
 
 
 def _box_inside(inner: Box, outer: Box) -> bool:
-    return (outer.x <= inner.x and inner.right <= outer.right
-            and outer.y <= inner.y and inner.bottom <= outer.bottom)
+    return (
+        outer.x <= inner.x
+        and inner.right <= outer.right
+        and outer.y <= inner.y
+        and inner.bottom <= outer.bottom
+    )
 
 
 _TEXT_CELL_RE = re.compile(r'<mxCell\b[^>]*\bstyle="([^"]*text;[^"]*)"[^>]*>', re.I)
 _SPACING_TOKENS = ("spacingleft", "spacingright", "spacingtop", "spacingbottom")
 
 
-def check_text_padding(text: str) -> List[str]:
+def check_text_padding(text: str) -> list[str]:
     """Return the styles of text cells missing uniform inner padding.
 
     Every ``text;`` cell (Flow / Legend / note box) must set all four
@@ -1922,7 +1956,7 @@ def check_text_padding(text: str) -> List[str]:
     is returned (as its style string) so the linter can flag ``text-padding``.
     The diagram *title* cell (``fillColor=none``, no border) is exempt — it has
     no visible box to pad against."""
-    out: List[str] = []
+    out: list[str] = []
     for style in _TEXT_CELL_RE.findall(text or ""):
         low = style.lower()
         # A text cell has a visible box only when it sets BOTH a concrete fill and
@@ -2029,15 +2063,15 @@ class RouteCost:
     rail_penalty: float = 0.0
     turns: int = 0
     ink: float = 0.0
-    crossing_pairs: Tuple[Tuple[str, str], ...] = ()
-    rail_pairs: Tuple[Tuple[str, str, int, float], ...] = ()
+    crossing_pairs: tuple[tuple[str, str], ...] = ()
+    rail_pairs: tuple[tuple[str, str, int, float], ...] = ()
     #: 1.10.6: declared routing rules the diagram breaks (:func:`rule_violations`)
     #: — the linter's ERROR-class findings and its advisory routing WARNINGs.
     rule_errors: int = 0
     rule_warnings: int = 0
-    violations: Tuple[Tuple[str, str], ...] = ()
+    violations: tuple[tuple[str, str], ...] = ()
 
-    def as_tuple(self) -> Tuple[int, int, int, float, int, float]:
+    def as_tuple(self) -> tuple[int, int, int, float, int, float]:
         """Comparison key: rule errors ≫ rule warnings ≫ crossings ≫ rail_penalty
         ≫ turns ≫ ink.
 
@@ -2051,8 +2085,14 @@ class RouteCost:
         within :data:`RAIL_CLEARANCE`. The binary ``rails`` field is retained for
         ratchet readability but is not part of the ordering key.
         """
-        return (self.rule_errors, self.rule_warnings, self.crossings,
-                round(self.rail_penalty, 3), self.turns, round(self.ink))
+        return (
+            self.rule_errors,
+            self.rule_warnings,
+            self.crossings,
+            round(self.rail_penalty, 3),
+            self.turns,
+            round(self.ink),
+        )
 
     def summary(self) -> str:
         return (
@@ -2063,7 +2103,7 @@ class RouteCost:
         )
 
 
-def edge_polyline(geo: DiagramGeometry, edge: EdgeGeom) -> List[Point]:
+def edge_polyline(geo: DiagramGeometry, edge: EdgeGeom) -> list[Point]:
     """Return an edge's full polyline: exit contact, waypoints, entry contact.
 
     An endpoint may be a **container** id (a boundary-to-boundary peering edge,
@@ -2092,7 +2132,7 @@ def is_node_edge(geo: DiagramGeometry, edge: EdgeGeom) -> bool:
     return edge.source in geo.nodes and edge.target in geo.nodes
 
 
-def content_bbox(geo: DiagramGeometry) -> Optional[Box]:
+def content_bbox(geo: DiagramGeometry) -> Box | None:
     """Return the model bounding box of everything the page draws, or None.
 
     Every container, every text cell (title / Flow / Legend), every node icon
@@ -2100,13 +2140,13 @@ def content_bbox(geo: DiagramGeometry) -> Optional[Box]:
     waypoint — the same definition ``scripts/canvas_metrics.py`` uses for its
     ``bbox`` / ``page_ok`` columns. The shared builder sizes ``pageWidth`` /
     ``pageHeight`` to cover it (1.10.12 WS1, defect C14)."""
-    boxes: List[Box] = list(geo.containers.values()) + list(geo.text_boxes.values())
+    boxes: list[Box] = list(geo.containers.values()) + list(geo.text_boxes.values())
     for nid, box in geo.nodes.items():
         boxes.append(box)
         label = geo.node_labels.get(nid, "")
         if caption_lines(label):
             boxes.append(node_caption_box(box, label))
-    pts: List[Point] = [p for e in geo.edges for p in edge_polyline(geo, e)]
+    pts: list[Point] = [p for e in geo.edges for p in edge_polyline(geo, e)]
     if not boxes and not pts:
         return None
     x0 = min([b.x for b in boxes] + [p[0] for p in pts])
@@ -2116,7 +2156,7 @@ def content_bbox(geo: DiagramGeometry) -> Optional[Box]:
     return Box("bbox", x0, y0, x1 - x0, y1 - y0)
 
 
-def segments_cross(s1: Tuple[Point, Point], s2: Tuple[Point, Point]) -> bool:
+def segments_cross(s1: tuple[Point, Point], s2: tuple[Point, Point]) -> bool:
     """True when an H segment and a V segment intersect strictly inside both.
 
     Touching at an endpoint is not a crossing — two edges may legitimately meet at
@@ -2156,8 +2196,8 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
     * **turns** — interior vertices, summed over every edge.
     * **ink** — total Manhattan length of every route.
     """
-    polys: Dict[str, List[Point]] = {}
-    edges: Dict[str, EdgeGeom] = {}
+    polys: dict[str, list[Point]] = {}
+    edges: dict[str, EdgeGeom] = {}
     turns = 0
     ink = 0.0
     for e in geo.edges:
@@ -2168,19 +2208,19 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
         edges[e.id] = e
         turns += max(0, len(poly) - 2)
         ink += sum(
-            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:])
+            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:], strict=False)
         )
 
     crossings = 0
-    crossing_pairs: List[Tuple[str, str]] = []
+    crossing_pairs: list[tuple[str, str]] = []
     ids = sorted(polys)
     for a_i in range(len(ids)):
         for b_i in range(a_i + 1, len(ids)):
             i, j = ids[a_i], ids[b_i]
             n = sum(
                 1
-                for s1 in zip(polys[i], polys[i][1:])
-                for s2 in zip(polys[j], polys[j][1:])
+                for s1 in zip(polys[i], polys[i][1:], strict=False)
+                for s2 in zip(polys[j], polys[j][1:], strict=False)
                 if segments_cross(s1, s2)
             )
             if n:
@@ -2195,12 +2235,12 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
     # counted as a binary rail (``clearance <= RAIL_CLEARANCE``) is the same run
     # whose graded :func:`rail_penalty` is added to ``rail_penalty_total`` — the
     # summed field, not the module-level function it calls.
-    rail_pairs: List[Tuple[str, str, int, float]] = []
+    rail_pairs: list[tuple[str, str, int, float]] = []
     rail_penalty_total = 0.0
     seen = set()
     for eid, poly in polys.items():
         e = edges[eid]
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             if leg_axis(a, b) != "V" or abs(b[1] - a[1]) < RAIL_MIN_SPAN:
                 continue
             lo, hi = sorted((a[1], b[1]))
@@ -2211,9 +2251,7 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
                 if clearance <= RAIL_CLEARANCE:
                     if (eid, nid) not in seen:
                         seen.add((eid, nid))
-                        rail_pairs.append(
-                            (eid, nid, int(abs(b[1] - a[1])), float(clearance))
-                        )
+                        rail_pairs.append((eid, nid, int(abs(b[1] - a[1])), float(clearance)))
                         rail_penalty_total += rail_penalty(float(clearance))
 
     errors, warnings = rule_violations(geo)
@@ -2231,7 +2269,7 @@ def route_cost(geo: DiagramGeometry) -> RouteCost:
     )
 
 
-def check_edge_approach(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_approach(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for routes whose legs are not axis-aligned.
 
     Three conditions, all of them about the source **fully determining** the drawn
@@ -2256,7 +2294,7 @@ def check_edge_approach(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     constrained. An edge with no waypoints is a single straight run and is skipped,
     as is an edge that floats a contact (``edge-float`` owns that).
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
         if src is None or tgt is None or not e.points:
@@ -2268,7 +2306,7 @@ def check_edge_approach(geo: DiagramGeometry) -> List[Tuple[str, str]]:
             + [(x, y) for x, y in e.points]
             + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
         )
-        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:])]
+        legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         if "D" in legs:
             out.append((e.id, "diagonal-leg"))
         want_exit = required_leg_axis(contact_faces(*e.exit))
@@ -2280,7 +2318,7 @@ def check_edge_approach(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     return out
 
 
-def check_edge_crosses_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_crosses_container(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, container_id)`` for edges whose route passes THROUGH a
     Boundary container that neither endpoint belongs to.
 
@@ -2296,12 +2334,13 @@ def check_edge_crosses_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     one whose ``source`` or ``target`` node sits inside that container's box.
     Every OTHER container the polyline's interior segments cut is a finding.
     Advisory (WARNING)."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     nodes = geo.nodes
 
     def _inside(box: Box, c: Box) -> bool:
-        return c.x <= box.x and box.x + box.w <= c.right and \
-            c.y <= box.y and box.y + box.h <= c.bottom
+        return (
+            c.x <= box.x and box.x + box.w <= c.right and c.y <= box.y and box.y + box.h <= c.bottom
+        )
 
     for e in geo.edges:
         if e.source not in nodes or e.target not in nodes:
@@ -2321,13 +2360,20 @@ def check_edge_crosses_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
                 continue
             # Also skip a container that CONTAINS another container holding an
             # endpoint (an edge leaving an AZ legitimately crosses its VPC).
-            if any(cid != oid and (_inside(s, o) or _inside(t, o))
-                   and c.x <= o.x and o.right <= c.right
-                   and c.y <= o.y and o.bottom <= c.bottom
-                   for oid, o in geo.containers.items()):
+            if any(
+                cid != oid
+                and (_inside(s, o) or _inside(t, o))
+                and c.x <= o.x
+                and o.right <= c.right
+                and c.y <= o.y
+                and o.bottom <= c.bottom
+                for oid, o in geo.containers.items()
+            ):
                 continue
-            if any(segment_crosses_box(p, q, c, inset=GRID)
-                   for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, c, inset=GRID)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, cid))
     return sorted(set(out))
 
@@ -2345,7 +2391,7 @@ _BORDER_RIDE_TOL = GRID - 0.5
 _BORDER_RIDE_MIN_LEN = 3 * GRID
 
 
-def check_geometric_containment(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_geometric_containment(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(node_id, container_id)`` for a node drawn geometrically INSIDE a
     Boundary it is not a structural MEMBER of (Theme 27).
 
@@ -2364,13 +2410,14 @@ def check_geometric_containment(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
     Escalated to ERROR on landscape / network classes by the linter (a hidden
     non-membership is a correctness failure); advisory elsewhere."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     if not geo.node_parent_ids:
         return out
 
     def _inside(box: Box, c: Box) -> bool:
-        return c.x <= box.x and box.x + box.w <= c.right and \
-            c.y <= box.y and box.y + box.h <= c.bottom
+        return (
+            c.x <= box.x and box.x + box.w <= c.right and c.y <= box.y and box.y + box.h <= c.bottom
+        )
 
     for nid, box in geo.nodes.items():
         parent = geo.node_parent_ids.get(nid, _ROOT_LAYER_ID)
@@ -2390,8 +2437,9 @@ SOLVER_BORDER_RIDE_TOL = 4.0
 
 
 def check_edge_on_container_border(
-    geo: DiagramGeometry, tol: Optional[float] = None,
-) -> List[Tuple[str, str]]:
+    geo: DiagramGeometry,
+    tol: float | None = None,
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, "<container>.<side>")`` for edges with a **long,
     axis-aligned leg that coincides with a container border** it does not belong
     to.
@@ -2424,7 +2472,7 @@ def check_edge_on_container_border(
     if tol is None:
         tol = _BORDER_RIDE_TOL
     nodes = geo.nodes
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
 
     for e in geo.edges:
         if e.source not in nodes or e.target not in nodes:
@@ -2437,7 +2485,7 @@ def check_edge_on_container_border(
             + [(x, y) for x, y in e.points]
             + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
         )
-        for (x0, y0), (x1, y1) in zip(poly, poly[1:]):
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
             vertical = abs(x0 - x1) < 1 and abs(y1 - y0) >= _BORDER_RIDE_MIN_LEN
             horizontal = abs(y0 - y1) < 1 and abs(x1 - x0) >= _BORDER_RIDE_MIN_LEN
             if not (vertical or horizontal):
@@ -2462,7 +2510,7 @@ def check_edge_on_container_border(
     return sorted(set(out))
 
 
-def check_node_connectivity(geo: DiagramGeometry) -> List[str]:
+def check_node_connectivity(geo: DiagramGeometry) -> list[str]:
     """Return ids of role-bearing nodes drawn with **no incident edge**.
 
     A diagram is an architecture, not an inventory listing, when its nodes are
@@ -2493,14 +2541,10 @@ def check_node_connectivity(geo: DiagramGeometry) -> List[str]:
             endpoints.add(e.source)
         if e.target:
             endpoints.add(e.target)
-    return sorted(
-        nid
-        for nid in geo.nodes
-        if nid not in endpoints and nid not in geo.overlay_nodes
-    )
+    return sorted(nid for nid in geo.nodes if nid not in endpoints and nid not in geo.overlay_nodes)
 
 
-def graph_components(geo: DiagramGeometry) -> List[List[str]]:
+def graph_components(geo: DiagramGeometry) -> list[list[str]]:
     """Connected components of the drawn node graph, largest first (1.10.12 WS5).
 
     Only nodes with at least one incident edge take part: an edge-less node is
@@ -2509,6 +2553,7 @@ def graph_components(geo: DiagramGeometry) -> List[List[str]]:
     not part of the flow. Each component is a sorted id list; components are
     ordered by size (descending), then by their first id, so the result is
     deterministic."""
+
     # 1.13.0 (item 5d, F18): a labelled container-endpoint leg (a peering drawn
     # from a VPC / peer-account box face) joins the box to the node on the other
     # end. ``graph-islands`` must treat it as connecting the container's MEMBERS,
@@ -2516,18 +2561,15 @@ def graph_components(geo: DiagramGeometry) -> List[List[str]]:
     # island. An endpoint is resolved to node ids: the node itself when it is a
     # node, else every node whose icon box falls geometrically inside the
     # container (the same geometric membership ``container-padding`` uses).
-    def _endpoint_nodes(eid: str) -> List[str]:
+    def _endpoint_nodes(eid: str) -> list[str]:
         if eid in geo.nodes:
             return [eid]
         box = geo.containers.get(eid)
         if box is None:
             return []
-        return sorted(
-            nid for nid, nb in geo.nodes.items()
-            if _box_inside(nb, box)
-        )
+        return sorted(nid for nid, nb in geo.nodes.items() if _box_inside(nb, box))
 
-    resolved_edges: List[Tuple[List[str], List[str]]] = []
+    resolved_edges: list[tuple[list[str], list[str]]] = []
     for e in geo.edges:
         src = _endpoint_nodes(e.source)
         tgt = _endpoint_nodes(e.target)
@@ -2535,7 +2577,9 @@ def graph_components(geo: DiagramGeometry) -> List[List[str]]:
             resolved_edges.append((src, tgt))
 
     members = {
-        n for src, tgt in resolved_edges for n in (*src, *tgt)
+        n
+        for src, tgt in resolved_edges
+        for n in (*src, *tgt)
         if n in geo.nodes and n not in geo.overlay_nodes
     }
     parent = {n: n for n in members}
@@ -2552,7 +2596,7 @@ def graph_components(geo: DiagramGeometry) -> List[List[str]]:
         heads = [n for n in (*src, *tgt) if n in parent]
         for n in heads[1:]:
             parent[find(heads[0])] = find(n)
-    groups: Dict[str, List[str]] = {}
+    groups: dict[str, list[str]] = {}
     for n in members:
         groups.setdefault(find(n), []).append(n)
     comps = [sorted(g) for g in groups.values()]
@@ -2612,7 +2656,7 @@ EMPTY_RECT_CELL = GRID
 
 def largest_empty_rect(
     area: Box, obstacles: Sequence[Box], cell: int = EMPTY_RECT_CELL
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Return ``(w, h)`` of the largest obstacle-free rectangle inside ``area``.
 
     ``area`` is rasterised into ``cell``-sized squares; a square is blocked when
@@ -2639,7 +2683,7 @@ def largest_empty_rect(
         row = blocked[r]
         for c in range(cols):
             heights[c] = 0 if row[c] else heights[c] + 1
-        stack: List[int] = []
+        stack: list[int] = []
         for c in range(cols + 1):
             h = heights[c] if c < cols else 0
             while stack and heights[stack[-1]] >= h:
@@ -2653,7 +2697,7 @@ def largest_empty_rect(
     return (best[1] * cell, best[2] * cell)
 
 
-def canvas_empty_rect(geo: DiagramGeometry) -> Optional[Tuple[int, int, float]]:
+def canvas_empty_rect(geo: DiagramGeometry) -> tuple[int, int, float] | None:
     """``(w, h, share)`` of the largest empty rectangle on the canvas (WS6).
 
     The canvas is :func:`content_bbox`; the obstacles are every text cell, every
@@ -2665,7 +2709,7 @@ def canvas_empty_rect(geo: DiagramGeometry) -> Optional[Tuple[int, int, float]]:
     if bb is None or bb.w <= 0 or bb.h <= 0:
         return None
     conts = sorted(geo.containers.values(), key=lambda b: b.id)
-    obst: List[Box] = list(geo.text_boxes.values())
+    obst: list[Box] = list(geo.text_boxes.values())
     obst += [c for c in conts if _tightest_enclosing(c, conts) is None]
     for nid, box in geo.nodes.items():
         obst.append(box)
@@ -2680,7 +2724,7 @@ def check_canvas_quality(
     geo: DiagramGeometry,
     aspect_max: float = CANVAS_ASPECT_MAX,
     max_empty: float = CANVAS_MAX_EMPTY_RECT,
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(subject, reason)`` for canvas-quality defects (Theme 25).
 
     Separate from relationship lint: it asks "is the canvas used, is the aspect
@@ -2704,12 +2748,8 @@ def check_canvas_quality(
     here: it needs to know WHICH boundary is the titled subject, and a
     multi-region / multi-cloud diagram legitimately has several peer outer
     boundaries. Advisory (WARNING) on both classes."""
-    out: List[Tuple[str, str]] = []
-    allb = (
-        list(geo.nodes.values())
-        + list(geo.containers.values())
-        + list(geo.text_boxes.values())
-    )
+    out: list[tuple[str, str]] = []
+    allb = list(geo.nodes.values()) + list(geo.containers.values()) + list(geo.text_boxes.values())
     if not allb:
         return out
     minx = min(b.x for b in allb)
@@ -2734,7 +2774,7 @@ def check_canvas_quality(
 # --- Container captions (1.10.12 WS6, defect C4) --------------------------- #
 
 
-def container_caption_need(label: str, style: Optional[str]) -> float:
+def container_caption_need(label: str, style: str | None) -> float:
     """Width a container needs to hold its caption on its widest line.
 
     Longest rendered line x :data:`_CAPTION_TEXT_CHAR_W` plus the style's
@@ -2750,7 +2790,7 @@ def container_caption_need(label: str, style: Optional[str]) -> float:
     return max(len(ln) for ln in lines) * _CAPTION_TEXT_CHAR_W + sl + sr + 2 * spacing
 
 
-def container_caption_rect(label: str, style: Optional[str], box: Box) -> Optional[Box]:
+def container_caption_rect(label: str, style: str | None, box: Box) -> Box | None:
     """The rectangle a container caption's TEXT occupies, NOT capped at the box.
 
     Placed where draw.io draws it (``align`` default ``center``, the style's
@@ -2777,7 +2817,7 @@ def container_caption_rect(label: str, style: Optional[str], box: Box) -> Option
 
 def check_container_caption_overflow(
     geo: DiagramGeometry,
-) -> List[Tuple[str, int, Tuple[str, ...]]]:
+) -> list[tuple[str, int, tuple[str, ...]]]:
     """Return ``(container_id, overflow_px, overprinted_node_ids)`` (WS6, C4).
 
     A container whose caption (:func:`container_caption_need`) is wider than the
@@ -2786,7 +2826,7 @@ def check_container_caption_overflow(
     and printed over "API Gateway (5 APIs)"). ``overprinted_node_ids`` lists the
     nodes whose icon or caption the OUTSIDE part of the caption text overlaps;
     the linter reports those as an ERROR. Sorted by container id."""
-    out: List[Tuple[str, int, Tuple[str, ...]]] = []
+    out: list[tuple[str, int, tuple[str, ...]]] = []
     for cid in sorted(geo.containers):
         box = geo.containers[cid]
         label = geo.container_labels.get(cid, "")
@@ -2795,12 +2835,12 @@ def check_container_caption_overflow(
         if need <= box.w + 0.5:
             continue
         rect = container_caption_rect(label, style, box)
-        strips: List[Box] = []
+        strips: list[Box] = []
         if rect is not None and rect.right > box.right:
             strips.append(Box("r", box.right, rect.y, rect.right - box.right, rect.h))
         if rect is not None and rect.x < box.x:
             strips.append(Box("l", rect.x, rect.y, box.x - rect.x, rect.h))
-        hit: List[str] = []
+        hit: list[str] = []
         for nid in sorted(geo.nodes):
             icon = geo.nodes[nid]
             targets = [icon, node_caption_box(icon, geo.node_labels.get(nid, ""))]
@@ -2829,7 +2869,7 @@ def _distinct(values: Sequence[float], tol: float) -> int:
 
 def check_sibling_size_uniformity(
     geo: DiagramGeometry, grid: int = GRID
-) -> List[Tuple[Tuple[str, ...], str]]:
+) -> list[tuple[tuple[str, ...], str]]:
     """Return ``(container_ids, reason)`` for sibling boxes of unequal size (WS6).
 
     diagram-standards (*Container Nesting*): sibling containers in one column
@@ -2850,17 +2890,17 @@ def check_sibling_size_uniformity(
     ``<col|row>@<x|y>:width|height-spread:<px>``. WARNING, both classes."""
     conts = sorted(geo.containers.values(), key=lambda b: b.id)
     parent = {c.id: _tightest_enclosing(c, conts) for c in conts}
-    xs: Dict[str, List[float]] = {c.id: [] for c in conts}
-    ys: Dict[str, List[float]] = {c.id: [] for c in conts}
+    xs: dict[str, list[float]] = {c.id: [] for c in conts}
+    ys: dict[str, list[float]] = {c.id: [] for c in conts}
     for b in geo.nodes.values():
         p = _tightest_enclosing(b, conts)
         if p is not None:
             xs[p.id].append(b.x)
             ys[p.id].append(b.y)
-    groups: Dict[str, List[Box]] = {}
+    groups: dict[str, list[Box]] = {}
     for c in conts:
         groups.setdefault(parent[c.id].id if parent[c.id] else "", []).append(c)
-    out: List[Tuple[Tuple[str, ...], str]] = []
+    out: list[tuple[tuple[str, ...], str]] = []
     for sibs in groups.values():
         if len(sibs) < 2:
             continue
@@ -2871,7 +2911,7 @@ def check_sibling_size_uniformity(
             ("row", lambda b: b.y, "height", ys),
         ):
             pool = sorted(sibs, key=lambda b: (key(b), b.id))
-            clusters: List[List[Box]] = []
+            clusters: list[list[Box]] = []
             for b in pool:
                 if clusters and abs(key(b) - key(clusters[-1][0])) <= grid:
                     clusters[-1].append(b)
@@ -2880,7 +2920,7 @@ def check_sibling_size_uniformity(
             for cl in clusters:
                 if len(cl) < 2:
                     continue
-                by_slots: Dict[int, List[Box]] = {}
+                by_slots: dict[int, list[Box]] = {}
                 for b in cl:
                     if slots[b.id]:
                         by_slots.setdefault(_distinct(slots[b.id], grid), []).append(b)
@@ -2890,10 +2930,12 @@ def check_sibling_size_uniformity(
                     sizes = [b.w if dim == "width" else b.h for b in same]
                     spread = max(sizes) - min(sizes)
                     if spread > grid:
-                        out.append((
-                            tuple(sorted(b.id for b in same)),
-                            f"{axis}@{int(key(cl[0]))}:{dim}-spread:{int(spread)}",
-                        ))
+                        out.append(
+                            (
+                                tuple(sorted(b.id for b in same)),
+                                f"{axis}@{int(key(cl[0]))}:{dim}-spread:{int(spread)}",
+                            )
+                        )
     return out
 
 
@@ -2902,8 +2944,8 @@ def check_container_dead_space(
     pad: int = CONTAINER_PAD,
     threshold: float = DEAD_SPACE_RATIO,
     label_band: float = LABEL_BAND,
-    outer_threshold: Optional[float] = OUTER_DEAD_SPACE_RATIO,
-) -> List[Tuple[str, float]]:
+    outer_threshold: float | None = OUTER_DEAD_SPACE_RATIO,
+) -> list[tuple[str, float]]:
     """Return ``(container_id, ratio)`` for containers with excessive dead space.
 
     The mirror of :func:`check_container_padding`: where padding checks the
@@ -2936,7 +2978,7 @@ def check_container_dead_space(
     ``threshold`` to every container (the pre-1.10.7 behaviour).
     """
     boxes = list(geo.containers.values())
-    out: List[Tuple[str, float]] = []
+    out: list[tuple[str, float]] = []
     for cbox in boxes:
         limit = threshold
         if outer_threshold is not None and _tightest_enclosing(cbox, boxes) is None:
@@ -2999,9 +3041,9 @@ _CONTAINER_COLOUR_TOKENS = ("strokeColor", "fontColor")
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{3,8}$")
 
 
-def _style_tokens(style: str) -> Dict[str, str]:
+def _style_tokens(style: str) -> dict[str, str]:
     """Parse a draw.io style into ``{key: value}`` (bare flags map to ``""``)."""
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for part in (style or "").split(";"):
         part = part.strip()
         if not part:
@@ -3011,7 +3053,7 @@ def _style_tokens(style: str) -> Dict[str, str]:
     return out
 
 
-def _norm_token(value: Optional[str]) -> Optional[str]:
+def _norm_token(value: str | None) -> str | None:
     """Normalise a token value for comparison (hex colours case-insensitively)."""
     if value is None:
         return None
@@ -3022,7 +3064,7 @@ def check_container_style(
     geo: DiagramGeometry,
     providers: Sequence[str],
     mappings: Mapping[str, Mapping[str, Any]],
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(container_id, reason)`` for containers drawn off their declared colour.
 
     ``mappings`` is ``{provider: <containers table of mappings/<provider>-icons.yaml>}``;
@@ -3047,8 +3089,8 @@ def check_container_style(
     (fewest differing colour tokens, first on a tie) as
     ``'<provider>.<kind>:strokeColor expected <exp> got <act>[; fontColor …]'``.
     Pure; lint-only (not part of :func:`rule_violations`)."""
-    out: List[Tuple[str, str]] = []
-    declared: List[Tuple[str, str, Dict[str, str]]] = []
+    out: list[tuple[str, str]] = []
+    declared: list[tuple[str, str, dict[str, str]]] = []
     for provider in sorted(mappings):
         for kind, entry in sorted((mappings.get(provider) or {}).items()):
             style = entry.get("style") if isinstance(entry, Mapping) else None
@@ -3081,7 +3123,7 @@ def check_container_style(
             ]
         if not cands:
             continue
-        failures: List[str] = []
+        failures: list[str] = []
         for provider, kind, tokens in cands:
             diffs = [
                 f"{t} expected {tokens[t]} got {drawn.get(t, '<none>')}"
@@ -3123,7 +3165,7 @@ def check_container_style(
 #: / namespace / availability-domain leaves — a service inside one sits in the
 #: network). A kind not listed has no scope category (it never narrows a node's
 #: scope).
-_CONTAINER_SCOPE_CATEGORY: Dict[str, str] = {
+_CONTAINER_SCOPE_CATEGORY: dict[str, str] = {
     "boundary": "account",
     "region": "region",
     "network_boundary": "network",
@@ -3138,7 +3180,7 @@ _CONTAINER_SCOPE_CATEGORY: Dict[str, str] = {
 }
 
 
-def _container_scope_category(kinds: Set[str]) -> Optional[str]:
+def _container_scope_category(kinds: set[str]) -> str | None:
     """Return the single scope category a container's matched ``kinds`` resolve to.
 
     The style-signature classifier (:func:`classify_container_kinds`) is the only
@@ -3152,11 +3194,7 @@ def _container_scope_category(kinds: Set[str]) -> Optional[str]:
     judge nodes against it (never invent a scope). Only an UNAMBIGUOUS box (every
     matched kind in one category, e.g. an AWS ``grIcon`` group or an OCI box with
     a distinct signature) drives a finding."""
-    cats = {
-        _CONTAINER_SCOPE_CATEGORY[k]
-        for k in kinds
-        if k in _CONTAINER_SCOPE_CATEGORY
-    }
+    cats = {_CONTAINER_SCOPE_CATEGORY[k] for k in kinds if k in _CONTAINER_SCOPE_CATEGORY}
     return next(iter(cats)) if len(cats) == 1 else None
 
 
@@ -3164,7 +3202,7 @@ def classify_container_kinds(
     style: str,
     providers: Sequence[str],
     mappings: Mapping[str, Mapping[str, Any]],
-) -> Set[str]:
+) -> set[str]:
     """Return the declared container KIND name(s) a drawn container style matches.
 
     The same style-signature recognition :func:`check_container_style` uses
@@ -3195,15 +3233,11 @@ def classify_container_kinds(
         return set()
     hint = drawn.get("kind")
     if hint:
-        known = {
-            kind
-            for provider in providers
-            for kind in (mappings.get(provider) or {})
-        }
+        known = {kind for provider in providers for kind in (mappings.get(provider) or {})}
         if hint in known:
             return {hint}
     gr = drawn.get("grIcon")
-    kinds: Set[str] = set()
+    kinds: set[str] = set()
     for provider in providers:
         for kind, entry in (mappings.get(provider) or {}).items():
             decl = entry.get("style") if isinstance(entry, Mapping) else None
@@ -3234,14 +3268,14 @@ def classify_container_kinds(
 
 def check_scope_placement(
     geo: DiagramGeometry,
-    scope_of: "Callable[[str], Optional[str]]",
-    is_external: "Callable[[str], bool]",
+    scope_of: Callable[[str], str | None],
+    is_external: Callable[[str], bool],
     providers: Sequence[str],
     mappings: Mapping[str, Mapping[str, Any]],
-    scope_is_explicit: "Optional[Callable[[str], bool]]" = None,
-    is_vpc_edge: "Optional[Callable[[str], bool]]" = None,
-    provider_scope: "Optional[Callable[[str], Optional[str]]]" = None,
-) -> List[Tuple[str, str]]:
+    scope_is_explicit: Callable[[str], bool] | None = None,
+    is_vpc_edge: Callable[[str], bool] | None = None,
+    provider_scope: Callable[[str], str | None] | None = None,
+) -> list[tuple[str, str]]:
     """Return ``(node_id, reason)`` for a node drawn geometrically inside a
     boundary STRICTER than its effective role scope allows (1.11.0 ITEM A).
 
@@ -3315,14 +3349,15 @@ def check_scope_placement(
         provider_scope = lambda _nid: None  # noqa: E731
 
     def _inside(box: Box, c: Box) -> bool:
-        return c.x <= box.x and box.x + box.w <= c.right and \
-            c.y <= box.y and box.y + box.h <= c.bottom
+        return (
+            c.x <= box.x and box.x + box.w <= c.right and c.y <= box.y and box.y + box.h <= c.bottom
+        )
 
     # Classify every container once (by id) into a single, UNAMBIGUOUS scope
     # category; an ambiguous box (plain-rectangle region/vpc/account sharing one
     # signature) resolves to None and never narrows a node's scope.
-    category_of: Dict[str, Optional[str]] = {}
-    kinds_of: Dict[str, Set[str]] = {}
+    category_of: dict[str, str | None] = {}
+    kinds_of: dict[str, set[str]] = {}
     for cid, style in geo.container_styles.items():
         kinds = classify_container_kinds(style, providers, mappings)
         kinds_of[cid] = kinds
@@ -3333,7 +3368,7 @@ def check_scope_placement(
     # boxes is a deliberate simplification, not a misplacement.
     has_network_boundary = any(c == "network" for c in category_of.values())
 
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for nid, box in sorted(geo.nodes.items()):
         external = bool(is_external(nid))
         scope = scope_of(nid)
@@ -3342,7 +3377,7 @@ def check_scope_placement(
             # Neither a resolvable scope nor an external marker -> not judged.
             continue
 
-        categories: Set[str] = set()
+        categories: set[str] = set()
         in_private_subnet = False
         in_public_subnet = False
         in_external_box = False  # 1.13.0 item 15b: inside a peer_account / external_cloud
@@ -3395,8 +3430,12 @@ def check_scope_placement(
             # scope (an explicit scope= token still wins).
             if pscope == "outside_vpc" and "network" in categories:
                 out.append((nid, f"regional-in-vpc:{nid}"))
-            elif (pscope == "network" and has_network_boundary
-                  and "network" not in categories and not in_external_box):
+            elif (
+                pscope == "network"
+                and has_network_boundary
+                and "network" not in categories
+                and not in_external_box
+            ):
                 # 1.13.0 item 15b (F11/D): a VPC-scoped role drawn inside a
                 # peer_account / external_cloud box is NOT "outside its VPC" —
                 # the peer account is external and its VPC is not drawn, so the
@@ -3434,7 +3473,7 @@ def check_scope_placement(
     return out
 
 
-def _container_nesting(geo: DiagramGeometry) -> Tuple[bool, bool]:
+def _container_nesting(geo: DiagramGeometry) -> tuple[bool, bool]:
     """Return ``(has_outer, has_inner)`` for the drawn Boundary containers.
 
     Structural, provider-neutral (WS11, C10): the parsed ``.drawio`` carries no
@@ -3460,9 +3499,13 @@ def _container_nesting(geo: DiagramGeometry) -> Tuple[bool, bool]:
         for oid, outer in boxes:
             if cid == oid:
                 continue
-            if (outer.x <= inner.x and inner.right <= outer.right
-                    and outer.y <= inner.y and inner.bottom <= outer.bottom
-                    and (outer.w * outer.h) > (inner.w * inner.h)):
+            if (
+                outer.x <= inner.x
+                and inner.right <= outer.right
+                and outer.y <= inner.y
+                and inner.bottom <= outer.bottom
+                and (outer.w * outer.h) > (inner.w * inner.h)
+            ):
                 has_inner = True
                 break
         if has_inner:
@@ -3471,9 +3514,10 @@ def _container_nesting(geo: DiagramGeometry) -> Tuple[bool, bool]:
 
 
 def check_legend_boundary_coverage(
-    geo: DiagramGeometry, legend_lines: Sequence[str],
-    drawn_kinds: Optional[Set[str]] = None,
-) -> List[str]:
+    geo: DiagramGeometry,
+    legend_lines: Sequence[str],
+    drawn_kinds: set[str] | None = None,
+) -> list[str]:
     """Return the Legend boundary lines that name a boundary NOT drawn (WS11, C10).
 
     The Mandatory Legend Block names the outer/inner boundary only when that
@@ -3502,7 +3546,7 @@ def check_legend_boundary_coverage(
     if not legend_lines:
         return []
     has_outer, has_inner = _container_nesting(geo)
-    out: List[str] = []
+    out: list[str] = []
     # Named-kind phrases → the container kind(s) that satisfy them. A line
     # mentioning the word anywhere (not only before ``=``) is enough: a reader
     # scanning the Legend expects to find that level drawn.
@@ -3529,8 +3573,8 @@ def check_legend_boundary_coverage(
                 out.append(line)
                 break
     # Preserve first-seen order, de-duplicated.
-    seen: Set[str] = set()
-    ordered: List[str] = []
+    seen: set[str] = set()
+    ordered: list[str] = []
     for line in out:
         if line not in seen:
             seen.add(line)
@@ -3560,7 +3604,7 @@ def check_legend_boundary_coverage(
 # renders hand-authored waypoint literals).
 # --------------------------------------------------------------------------- #
 
-Point = Tuple[float, float]
+Point = tuple[float, float]
 
 #: Tolerance for calling a leg axis-aligned. Contacts are grid-resolved, so a real
 #: misalignment is >= one grid step; anything under half a pixel is float noise.
@@ -3595,7 +3639,7 @@ def leg_axis(p: Point, q: Point) -> str:
     return "D"
 
 
-def required_leg_axis(faces: frozenset[str]) -> Optional[str]:
+def required_leg_axis(faces: frozenset[str]) -> str | None:
     """Return the leg axis that meets a contact face head-on.
 
     A right/left face is met by a **horizontal** leg, a top/bottom face by a
@@ -3611,15 +3655,15 @@ def required_leg_axis(faces: frozenset[str]) -> Optional[str]:
     return None
 
 
-def _face_normal(faces: frozenset[str], want: str) -> Tuple[int, int]:
+def _face_normal(faces: frozenset[str], want: str) -> tuple[int, int]:
     """Return the outward normal of the face that ``want`` must be met through."""
-    for name in (("top", "bottom") if want == "V" else ("left", "right")):
+    for name in ("top", "bottom") if want == "V" else ("left", "right"):
         if name in faces:
             return _FACE_NORMAL[name]
     return (0, -1) if want == "V" else (-1, 0)
 
 
-def collapse_collinear(pts: Sequence[Point]) -> List[Point]:
+def collapse_collinear(pts: Sequence[Point]) -> list[Point]:
     """Drop midpoints that share an axis with both neighbours.
 
     Three consecutive points on one x (or one y) describe a single straight run, so
@@ -3628,7 +3672,7 @@ def collapse_collinear(pts: Sequence[Point]) -> List[Point]:
     ``(1290, 270) → (1290, 410) → (1290, 380)`` overshoot into the one clean run
     ``(1290, 270) → (1290, 380)``.
     """
-    out: List[Point] = []
+    out: list[Point] = []
     for p in pts:
         if len(out) >= 2:
             a, b = out[-2], out[-1]
@@ -3643,9 +3687,7 @@ def collapse_collinear(pts: Sequence[Point]) -> List[Point]:
     return out
 
 
-def insert_orthogonal_corners(
-    pts: Sequence[Point], first_axis: Optional[str]
-) -> List[Point]:
+def insert_orthogonal_corners(pts: Sequence[Point], first_axis: str | None) -> list[Point]:
     """Insert a corner wherever two consecutive points are diagonal.
 
     The corner continues along the **current** axis and then turns, so the route
@@ -3657,7 +3699,7 @@ def insert_orthogonal_corners(
     pts = list(pts)
     if len(pts) < 2:
         return pts
-    out: List[Point] = [pts[0]]
+    out: list[Point] = [pts[0]]
     axis = first_axis or leg_axis(pts[0], pts[1])
     if axis not in ("H", "V"):
         axis = "H"
@@ -3678,12 +3720,12 @@ def insert_orthogonal_corners(
 
 def force_contact_axis(
     pts: Sequence[Point],
-    want: Optional[str],
+    want: str | None,
     *,
     at_end: bool,
     faces: frozenset[str] = frozenset(),
     grid: int = GRID,
-) -> List[Point]:
+) -> list[Point]:
     """Make the leg touching a contact perpendicular to its face.
 
     When that leg runs *along* the face instead of into it, the arrow slides across
@@ -3718,13 +3760,13 @@ def force_contact_axis(
 
 def stretch_contact_approach(
     pts: Sequence[Point],
-    want: Optional[str],
+    want: str | None,
     *,
     at_end: bool,
     faces: frozenset[str] = frozenset(),
     step: int = STAIR_STEP,
     grid: int = GRID,
-) -> List[Point]:
+) -> list[Point]:
     """Ensure the head-on leg touching a contact is at least ``step`` long.
 
     ``force_contact_axis`` guarantees the final/first leg is perpendicular to the
@@ -3781,8 +3823,8 @@ def stretch_contact_approach(
 
 
 def grid_resolve_contact(
-    box: "Box", frac: Tuple[float, float], grid: int = GRID
-) -> Tuple[Point, Tuple[float, float]]:
+    box: Box, frac: tuple[float, float], grid: int = GRID
+) -> tuple[Point, tuple[float, float]]:
     """Return ``(absolute point, adjusted fraction)`` with the contact on the grid.
 
     A hand-written fraction such as ``0.25`` on a 78px icon resolves to
@@ -3821,7 +3863,7 @@ def orthogonalise_route(
     entry_faces: frozenset[str],
     grid: int = GRID,
     stretch: bool = True,
-) -> List[Point]:
+) -> list[Point]:
     """Return ``points`` rewritten so every leg of the route is axis-aligned.
 
     ``stretch=False`` (1.13.0 phase 3, a legal hand pin) skips
@@ -3839,7 +3881,7 @@ def orthogonalise_route(
     rewrite, and a route that is already orthogonal with perpendicular contact legs
     comes back unchanged.
     """
-    pts: List[Point] = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
+    pts: list[Point] = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
     pts = insert_orthogonal_corners(pts, required_leg_axis(exit_faces))
     pts = collapse_collinear(pts)
     pts = force_contact_axis(
@@ -3868,10 +3910,10 @@ def pin_is_legal(
     exit_abs: Point,
     points: Sequence[Point],
     entry_abs: Point,
-    exit_frac: Tuple[float, float],
-    entry_frac: Tuple[float, float],
-    src: "Box",
-    tgt: "Box",
+    exit_frac: tuple[float, float],
+    entry_frac: tuple[float, float],
+    src: Box,
+    tgt: Box,
     tol: float = 1.0,
 ) -> bool:
     """True when a hand-pinned route needs no rewrite (1.13.0 phase 3).
@@ -3890,8 +3932,8 @@ def pin_is_legal(
     if not (ef & {"right", "bottom"}) or not (nf & {"left", "top"}):
         return False
     poly = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
-    axes: List[str] = []
-    for (x0, y0), (x1, y1) in zip(poly, poly[1:]):
+    axes: list[str] = []
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
         if abs(x1 - x0) <= tol and abs(y1 - y0) <= tol:
             axes.append("")  # zero-length leg
         elif abs(y1 - y0) <= tol:
@@ -3907,9 +3949,7 @@ def pin_is_legal(
         return False
     if _departure_pierces_source(poly[0], poly[1], exit_frac, src):
         return False
-    if _approach_pierces_target(poly[-2], poly[-1], entry_frac, tgt):
-        return False
-    return True
+    return not _approach_pierces_target(poly[-2], poly[-1], entry_frac, tgt)
 
 
 #: The headings that mark a text cell as the diagram's Flow/Legend furniture.
@@ -3918,9 +3958,7 @@ def pin_is_legal(
 LEGEND_HEADINGS = frozenset({"flow", "legend"})
 
 
-def check_legend_placement(
-    geo: DiagramGeometry, grid: int = GRID
-) -> List[Tuple[str, str]]:
+def check_legend_placement(geo: DiagramGeometry, grid: int = GRID) -> list[tuple[str, str]]:
     """Return ``(cell_id, reason)`` for Flow/Legend boxes outside the right margin.
 
     diagram-standards (*Reserve the right margin for Flow/Legend, clear of the
@@ -3965,9 +4003,7 @@ def check_legend_placement(
     """
     if not geo.text_boxes:
         return []
-    outer_right = (
-        max(c.right for c in geo.containers.values()) if geo.containers else None
-    )
+    outer_right = max(c.right for c in geo.containers.values()) if geo.containers else None
     bottoms = [c.bottom for c in geo.containers.values()]
     lefts = [c.x for c in geo.containers.values()]
     rights = [c.right for c in geo.containers.values()]
@@ -3978,7 +4014,7 @@ def check_legend_placement(
     body_bottom = max(bottoms, default=None)
     body_left = min(lefts, default=None)
     body_right = max(rights, default=None)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for cid, box in sorted(geo.text_boxes.items()):
         heading = geo.text_headings.get(cid, "").strip().lower()
         if heading not in LEGEND_HEADINGS:
@@ -4008,22 +4044,21 @@ def check_legend_placement(
             icon = geo.nodes[nid]
             caption = node_caption_box(icon, geo.node_labels.get(nid, ""))
             if any(
-                box.x < r.right and r.x < box.right
-                and box.y < r.bottom and r.y < box.bottom
+                box.x < r.right and r.x < box.right and box.y < r.bottom and r.y < box.bottom
                 for r in (icon, caption)
             ):
                 out.append((cid, f"overlaps-node-{nid}"))
     return out
 
 
-def check_edge_float(geo: DiagramGeometry) -> List[str]:
+def check_edge_float(geo: DiagramGeometry) -> list[str]:
     """Return ids of edges that declare no explicit exit/entry contact point.
 
     On a dense (landscape) diagram every edge must fix its contact points
     (``exitX/exitY`` + ``entryX/entryY``) so the directional contract is checkable
     and the perimeter router cannot drift a side. A ``floated`` edge — one that
     sets neither an exit nor an entry point — is a landscape defect."""
-    out: List[str] = []
+    out: list[str] = []
     for e in geo.edges:
         has_exit = e.exit[0] is not None or e.exit[1] is not None
         has_entry = e.entry[0] is not None or e.entry[1] is not None
@@ -4032,7 +4067,7 @@ def check_edge_float(geo: DiagramGeometry) -> List[str]:
     return sorted(out)
 
 
-def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple[str, str]]:
+def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple[str, str]]:
     """Return id pairs of edges that share a straight horizontal/vertical corridor.
 
     Two *long* edges must not run in the same corridor: parallel runs are offset
@@ -4046,10 +4081,11 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
     taken from its explicit waypoints (real routing); an edge with < 2 points
     (a straight source→target line) contributes its endpoints when both contact
     points are known via the connected node boxes."""
+
     # Build the set of straight segments each edge occupies.
-    def segments_of(e: EdgeGeom) -> List[Tuple[str, float, float, float]]:
+    def segments_of(e: EdgeGeom) -> list[tuple[str, float, float, float]]:
         """Return ('h'|'v', line, lo, hi) segments from an edge's waypoints."""
-        pts: List[Tuple[float, float]] = list(e.points)
+        pts: list[tuple[float, float]] = list(e.points)
         # Prepend/append real contact points when the node boxes are known.
         if e.source in geo.nodes and e.exit[0] is not None and e.exit[1] is not None:
             s = geo.nodes[e.source]
@@ -4057,8 +4093,8 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
         if e.target in geo.nodes and e.entry[0] is not None and e.entry[1] is not None:
             t = geo.nodes[e.target]
             pts = pts + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
-        segs: List[Tuple[str, float, float, float]] = []
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        segs: list[tuple[str, float, float, float]] = []
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
             if abs(y1 - y0) <= 1 and abs(x1 - x0) > 2 * grid:  # horizontal long run
                 segs.append(("h", round(y0), min(x0, x1), max(x0, x1)))
             elif abs(x1 - x0) <= 1 and abs(y1 - y0) > 2 * grid:  # vertical long run
@@ -4082,10 +4118,20 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
         there is no trunk and this returns the empty set."""
         e = _edge_by_id[e_id]
         shared_pt = None
-        if src_of[e_id] == src_of[other_id] and e.source in geo.nodes and e.exit[0] is not None and e.exit[1] is not None:
+        if (
+            src_of[e_id] == src_of[other_id]
+            and e.source in geo.nodes
+            and e.exit[0] is not None
+            and e.exit[1] is not None
+        ):
             s = geo.nodes[e.source]
             shared_pt = (s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)
-        elif tgt_of[e_id] == tgt_of[other_id] and e.target in geo.nodes and e.entry[0] is not None and e.entry[1] is not None:
+        elif (
+            tgt_of[e_id] == tgt_of[other_id]
+            and e.target in geo.nodes
+            and e.entry[0] is not None
+            and e.entry[1] is not None
+        ):
             t = geo.nodes[e.target]
             shared_pt = (t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)
         if shared_pt is None:
@@ -4095,9 +4141,14 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
         for orient, line, lo, hi in edge_segs[e_id]:
             # The stub segment is the one whose extent reaches the shared contact
             # (on its own axis) at the corridor line the contact sits on.
-            if orient == "h" and abs(round(py) - line) <= 1 and lo - 1 <= px <= hi + 1:
-                lines.add((orient, line))
-            elif orient == "v" and abs(round(px) - line) <= 1 and lo - 1 <= py <= hi + 1:
+            if (
+                orient == "h"
+                and abs(round(py) - line) <= 1
+                and lo - 1 <= px <= hi + 1
+                or orient == "v"
+                and abs(round(px) - line) <= 1
+                and lo - 1 <= py <= hi + 1
+            ):
                 lines.add((orient, line))
         return lines
 
@@ -4118,9 +4169,14 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
         px, py = pt
         lines = set()
         for orient, line, lo, hi in edge_segs[e_id]:
-            if orient == "h" and abs(round(py) - line) <= 1 and lo - 1 <= px <= hi + 1:
-                lines.add((orient, line))
-            elif orient == "v" and abs(round(px) - line) <= 1 and lo - 1 <= py <= hi + 1:
+            if (
+                orient == "h"
+                and abs(round(py) - line) <= 1
+                and lo - 1 <= px <= hi + 1
+                or orient == "v"
+                and abs(round(px) - line) <= 1
+                and lo - 1 <= py <= hi + 1
+            ):
                 lines.add((orient, line))
         return lines
 
@@ -4159,7 +4215,7 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
         lb_ = _incident_span(b, node, orient, line)
         return (max(la_[0], lb_[0]), min(la_[1], lb_[1]))
 
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     ids = list(edge_segs)
     for i in range(len(ids)):
         for j in range(i + 1, len(ids)):
@@ -4174,12 +4230,16 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
             # node (GenAI ``e6`` train→hub and ``e7`` hub→sql sharing y=690) with
             # no finding, so the repair loop never separated them.
             chain_node = (
-                tgt_of[a] if tgt_of[a] == src_of[b]
-                else src_of[a] if tgt_of[b] == src_of[a] else None
+                tgt_of[a]
+                if tgt_of[a] == src_of[b]
+                else src_of[a]
+                if tgt_of[b] == src_of[a]
+                else None
             )
             chain_lines = (
                 _node_stub_lines(a, chain_node) | _node_stub_lines(b, chain_node)
-                if chain_node is not None else set()
+                if chain_node is not None
+                else set()
             )
             # A shared TRUNK is legitimate (diagram-standards "shared trunk,
             # opposite branches") ONLY as a shared *stub* that then branches
@@ -4196,8 +4256,7 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
             # fine, overlap anywhere else is a merged run. Intersect both edges'
             # trunk lines so only a genuinely shared stub is exempted.
             trunk_lines = (
-                _shared_stub_lines(a, b) & _shared_stub_lines(b, a)
-                if shares_endpoint else set()
+                _shared_stub_lines(a, b) & _shared_stub_lines(b, a) if shares_endpoint else set()
             )
             shared = False
             for oa, la, loa, hia in edge_segs[a]:
@@ -4238,7 +4297,7 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> List[Tuple
     return sorted(set(out))
 
 
-def check_arrow_style(geo: DiagramGeometry, min_stroke: float = 1.0) -> List[Tuple[str, str]]:
+def check_arrow_style(geo: DiagramGeometry, min_stroke: float = 1.0) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for edges that break the arrow/line style rule.
 
     AWS diagram conventions prefer **open** arrowheads over heavy filled ones and
@@ -4250,11 +4309,10 @@ def check_arrow_style(geo: DiagramGeometry, min_stroke: float = 1.0) -> List[Tup
     the 1pt default and is not flagged on width alone.
     """
     filled_heads = {"block", "classic", "classicthin", "diamond", "diamondthin", "oval", "box"}
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         ea = (e.end_arrow or "").lower()
         # Open/none heads, or an explicitly unfilled head (endFill=0), are fine.
-        is_open = ea in ("open", "openthin", "none", "halfcircle") or e.end_fill == 0
         if not ea:
             out.append((e.id, "arrowhead-unspecified-defaults-filled"))
         elif ea in filled_heads and e.end_fill != 0:
@@ -4264,7 +4322,7 @@ def check_arrow_style(geo: DiagramGeometry, min_stroke: float = 1.0) -> List[Tup
     return out
 
 
-def check_edge_bidirectional(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_bidirectional(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for double-headed (bidirectional) edges.
 
     Provider guidance (AWS ``diagram-as-code``) is to draw a two-way
@@ -4280,7 +4338,7 @@ def check_edge_bidirectional(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     author has *explicitly* placed a head on the start too. Advisory
     (``edge-bidirectional``, WARNING, both classes; Requirement 1).
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         # An unspecified startArrow resolves to "none": a single-head edge.
         sa = (e.start_arrow or "none").lower()
@@ -4360,9 +4418,7 @@ LONG_EDGE_MARKER_OFFSET = 1.2 * COL_STEP
 DETOUR_HOOK_COEFF = 2.5
 
 
-def _edge_contacts(
-    geo: DiagramGeometry, e: EdgeGeom
-) -> Optional[Tuple[Point, Point]]:
+def _edge_contacts(geo: DiagramGeometry, e: EdgeGeom) -> tuple[Point, Point] | None:
     """Return ``(exit_abs, entry_abs)`` for an edge, or ``None`` when unresolved."""
     src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
     if src is None or tgt is None or None in e.exit or None in e.entry:
@@ -4373,7 +4429,7 @@ def _edge_contacts(
     )
 
 
-def marker_anchor(poly: Sequence[Point], label_pos: Optional[float]) -> Optional[Point]:
+def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | None:
     """Return the on-canvas point where an edge label renders.
 
     draw.io places an edge label at a signed arc-length fraction ``label_pos`` of
@@ -4393,9 +4449,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: Optional[float]) -> Optional
     pts = [tuple(p) for p in poly]
     if len(pts) < 2:
         return None
-    seg_len = [
-        abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:])
-    ]
+    seg_len = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False)]
     total = sum(seg_len)
     if total <= 0:
         return pts[0]
@@ -4403,7 +4457,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: Optional[float]) -> Optional
     t = min(1.0, max(0.0, t))
     target = t * total
     run = 0.0
-    for (a, b), ln in zip(zip(pts, pts[1:]), seg_len):
+    for (a, b), ln in zip(zip(pts, pts[1:], strict=False), seg_len, strict=False):
         if run + ln >= target or ln == 0:
             frac = 0.0 if ln == 0 else (target - run) / ln
             return (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
@@ -4411,7 +4465,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: Optional[float]) -> Optional
     return pts[-1]
 
 
-def _marker_edges(geo: DiagramGeometry) -> List[EdgeGeom]:
+def _marker_edges(geo: DiagramGeometry) -> list[EdgeGeom]:
     """Return edges carrying a numeric flow-marker label, in stable id order."""
     return sorted(
         (e for e in geo.edges if e.label.strip().isdigit()),
@@ -4419,9 +4473,9 @@ def _marker_edges(geo: DiagramGeometry) -> List[EdgeGeom]:
     )
 
 
-def marker_anchors(geo: DiagramGeometry) -> Dict[str, Point]:
+def marker_anchors(geo: DiagramGeometry) -> dict[str, Point]:
     """Return ``{edge_id: anchor_point}`` for every numeric-marker edge."""
-    out: Dict[str, Point] = {}
+    out: dict[str, Point] = {}
     for e in _marker_edges(geo):
         contacts = _edge_contacts(geo, e)
         if contacts is None:
@@ -4433,19 +4487,18 @@ def marker_anchors(geo: DiagramGeometry) -> Dict[str, Point]:
     return out
 
 
-def _text_label_edges(geo: DiagramGeometry) -> List[EdgeGeom]:
+def _text_label_edges(geo: DiagramGeometry) -> list[EdgeGeom]:
     """Edges carrying a NON-numeric, non-empty text label (1.13.0 phase 3 item
     17), in stable id order. A numeric flow-marker is handled by
     :func:`_marker_edges`; this is its text sibling (a ``peering`` leg label, a
     descriptive edge label)."""
     return sorted(
-        (e for e in geo.edges
-         if e.label.strip() and not e.label.strip().isdigit()),
+        (e for e in geo.edges if e.label.strip() and not e.label.strip().isdigit()),
         key=lambda e: e.id,
     )
 
 
-def text_label_boxes(geo: DiagramGeometry) -> Dict[str, Box]:
+def text_label_boxes(geo: DiagramGeometry) -> dict[str, Box]:
     """Return ``{edge_id: label Box}`` for every text-labelled edge (1.13.0
     phase 3 item 17).
 
@@ -4456,7 +4509,7 @@ def text_label_boxes(geo: DiagramGeometry) -> Dict[str, Box]:
     (a text label riding a container frame — F3's ``peering`` leg on the account
     border) with a rectangle-vs-line test, the text sibling of the numeric
     :func:`check_marker_on_container_border`."""
-    out: Dict[str, Box] = {}
+    out: dict[str, Box] = {}
     for e in _text_label_edges(geo):
         contacts = _edge_contacts(geo, e)
         if contacts is None:
@@ -4473,7 +4526,7 @@ def text_label_boxes(geo: DiagramGeometry) -> Dict[str, Box]:
 
 def check_text_label_on_container_border(
     geo: DiagramGeometry, clearance: float = MARKER_BORDER_CLEARANCE
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, "<container>.<side>")`` for a NON-numeric text edge
     label drawn on a Boundary container border (1.13.0 phase 3 item 17, F3).
 
@@ -4488,7 +4541,7 @@ def check_text_label_on_container_border(
     container is checked; sorted and de-duplicated. Lint-only — reported under
     the same ``marker-on-container-border`` rule as the numeric case."""
     tol = clearance - AXIS_EPS
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     boxes = text_label_boxes(geo)
     edge_by_id = {e.id: e for e in geo.edges}
 
@@ -4519,22 +4572,30 @@ def check_text_label_on_container_border(
             c = geo.containers[cid]
             # vertical borders: judged over the box's y-span
             if b.bottom >= c.y - clearance and b.y <= c.bottom + clearance:
-                if min(abs(b.x - c.x), abs(b.right - c.x)) < tol or (b.x - tol <= c.x <= b.right + tol):
+                if min(abs(b.x - c.x), abs(b.right - c.x)) < tol or (
+                    b.x - tol <= c.x <= b.right + tol
+                ):
                     out.append((eid, f"{cid}.left"))
-                elif min(abs(b.x - c.right), abs(b.right - c.right)) < tol or (b.x - tol <= c.right <= b.right + tol):
+                elif min(abs(b.x - c.right), abs(b.right - c.right)) < tol or (
+                    b.x - tol <= c.right <= b.right + tol
+                ):
                     out.append((eid, f"{cid}.right"))
             # horizontal borders: judged over the box's x-span
             if b.right >= c.x - clearance and b.x <= c.right + clearance:
-                if min(abs(b.y - c.y), abs(b.bottom - c.y)) < tol or (b.y - tol <= c.y <= b.bottom + tol):
+                if min(abs(b.y - c.y), abs(b.bottom - c.y)) < tol or (
+                    b.y - tol <= c.y <= b.bottom + tol
+                ):
                     out.append((eid, f"{cid}.top"))
-                elif min(abs(b.y - c.bottom), abs(b.bottom - c.bottom)) < tol or (b.y - tol <= c.bottom <= b.bottom + tol):
+                elif min(abs(b.y - c.bottom), abs(b.bottom - c.bottom)) < tol or (
+                    b.y - tol <= c.bottom <= b.bottom + tol
+                ):
                     out.append((eid, f"{cid}.bottom"))
     return sorted(set(out))
 
 
 def check_marker_collision(
     geo: DiagramGeometry, min_sep: float = MARKER_MIN_SEP
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_a, edge_b)`` id pairs whose flow-markers render < ``min_sep`` apart.
 
     The anchor is each marker's rendered point (:func:`marker_anchor`); two whose
@@ -4544,7 +4605,7 @@ def check_marker_collision(
     """
     anchors = marker_anchors(geo)
     ids = sorted(anchors)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for i in range(len(ids)):
         for j in range(i + 1, len(ids)):
             (ax, ay), (bx, by) = anchors[ids[i]], anchors[ids[j]]
@@ -4553,7 +4614,7 @@ def check_marker_collision(
     return sorted(set(out))
 
 
-def check_marker_label_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_marker_label_collision(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, node_id)`` for flow-markers drawn on a node caption.
 
     A numbered marker whose rendered anchor (:func:`marker_anchors`) falls
@@ -4562,7 +4623,7 @@ def check_marker_label_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     "4" printed across "alerts" (1.10.7). Every node is checked, endpoints
     included — a marker on its own target's caption is as unreadable. Lint-only;
     not part of :func:`rule_violations`."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for eid, (px, py) in sorted(marker_anchors(geo).items()):
         for nid in sorted(geo.nodes):
             cap = node_caption_box(geo.nodes[nid], geo.node_labels.get(nid, ""))
@@ -4574,7 +4635,7 @@ def check_marker_label_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     return out
 
 
-def check_marker_icon_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_marker_icon_collision(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, node_id)`` for flow-markers drawn on a node ICON.
 
     The icon-box companion of :func:`check_marker_label_collision` (1.10.12
@@ -4582,7 +4643,7 @@ def check_marker_icon_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     (inclusive, :data:`AXIS_EPS` tolerance) prints the step number over the
     glyph. The caption check never saw it, because a caption rectangle starts
     below the icon. Every node is checked, endpoints included. Lint-only."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for eid, (px, py) in sorted(marker_anchors(geo).items()):
         for nid in sorted(geo.nodes):
             b = geo.nodes[nid]
@@ -4596,10 +4657,10 @@ def check_marker_icon_collision(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
 def _markers_on_borders(
     geo: DiagramGeometry, boxes: Mapping[str, Box], clearance: float
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """``(edge_id, "<box>.<side>")`` for every marker anchor strictly closer
     than ``clearance`` to a border of one of ``boxes`` (within its extent)."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     tol = clearance - AXIS_EPS
     for eid, (px, py) in sorted(marker_anchors(geo).items()):
         for cid in sorted(boxes):
@@ -4619,7 +4680,7 @@ def _markers_on_borders(
 
 def check_marker_on_group_border(
     geo: DiagramGeometry, clearance: float = MARKER_BORDER_CLEARANCE
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, "<group>.<side>")`` for flow-markers drawn on the
     frame of a decorative ``flowgroup-*`` / ``bandgroup-*`` box (1.13.0) —
     the group sibling of :func:`check_marker_on_container_border`, same
@@ -4629,7 +4690,7 @@ def check_marker_on_group_border(
 
 def check_marker_on_container_border(
     geo: DiagramGeometry, clearance: float = MARKER_BORDER_CLEARANCE
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, "<container>.<side>")`` for flow-markers drawn on a
     Boundary container border.
 
@@ -4656,7 +4717,7 @@ def check_marker_on_container_border(
     return _markers_on_borders(geo, geo.containers, clearance)
 
 
-def check_marker_on_container_caption(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_marker_on_container_caption(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, container_id)`` for flow-markers drawn on a Boundary
     container's caption text (1.13.0 phase 3 item 16).
 
@@ -4670,7 +4731,7 @@ def check_marker_on_container_caption(geo: DiagramGeometry) -> List[Tuple[str, s
     the "private-app 1a" caption, marker 9 on the Atlas peer caption). Every
     container is checked. Lint-only — **not** part of :func:`rule_violations`
     (the solver oracle), like the other ``marker-*`` rules."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for eid, (px, py) in sorted(marker_anchors(geo).items()):
         for cid in sorted(geo.containers):
             c = geo.containers[cid]
@@ -4687,11 +4748,11 @@ def check_marker_on_container_caption(geo: DiagramGeometry) -> List[Tuple[str, s
     return sorted(set(out))
 
 
-def _edge_polylines(geo: DiagramGeometry) -> Dict[str, List[Point]]:
+def _edge_polylines(geo: DiagramGeometry) -> dict[str, list[Point]]:
     """Return ``{edge_id: [exit, *waypoints, entry]}`` for every resolved edge.
 
     Labelled or not: any edge's line can strike another edge's marker."""
-    out: Dict[str, List[Point]] = {}
+    out: dict[str, list[Point]] = {}
     for e in geo.edges:
         contacts = _edge_contacts(geo, e)
         if contacts is None:
@@ -4712,14 +4773,14 @@ def _dist_point_segment(p: Point, a: Point, b: Point) -> float:
 
 def _dist_to_foreign_edges(
     p: Point, eid: str, polys: Mapping[str, Sequence[Point]]
-) -> Tuple[float, Optional[str]]:
+) -> tuple[float, str | None]:
     """Return ``(distance, nearest_edge_id)`` from ``p`` to any edge other than ``eid``."""
     best, best_id = math.inf, None
     for oid in sorted(polys):
         if oid == eid:
             continue
         poly = polys[oid]
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             d = _dist_point_segment(p, a, b)
             if d < best:
                 best, best_id = d, oid
@@ -4728,7 +4789,7 @@ def _dist_to_foreign_edges(
 
 def check_marker_on_edge(
     geo: DiagramGeometry, clearance: float = MARKER_EDGE_CLEARANCE
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(marker_edge_id, foreign_edge_id)`` for markers struck by another line.
 
     A numbered marker whose rendered anchor (:func:`marker_anchors`) lies closer
@@ -4737,7 +4798,7 @@ def check_marker_on_edge(
     de-duplicated; every foreign edge within range is reported, not only the
     nearest."""
     polys = _edge_polylines(geo)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for eid, p in sorted(marker_anchors(geo).items()):
         for oid in sorted(polys):
             if oid == eid:
@@ -4745,7 +4806,7 @@ def check_marker_on_edge(
             poly = polys[oid]
             if any(
                 _dist_point_segment(p, a, b) < clearance - AXIS_EPS
-                for a, b in zip(poly, poly[1:])
+                for a, b in zip(poly, poly[1:], strict=False)
             ):
                 out.append((eid, oid))
     return sorted(set(out))
@@ -4756,7 +4817,7 @@ def check_marker_on_edge(
 _MARKER_SLIDE_LIMIT = 0.8
 
 
-def near_source_label_pos(poly: Sequence[Point]) -> Optional[float]:
+def near_source_label_pos(poly: Sequence[Point]) -> float | None:
     """The signed ``label_pos`` that anchors a marker NEAR ITS SOURCE, or None.
 
     ITEM C (audit E-08): a long route's midpoint can land far from both
@@ -4771,7 +4832,7 @@ def near_source_label_pos(poly: Sequence[Point]) -> Optional[float]:
     pts = [tuple(p) for p in poly]
     if len(pts) < 2:
         return None
-    total = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+    total = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False))
     if total <= 0 or total <= LONG_EDGE_MARKER_LEN:
         return None
     target = min(0.5 * total, LONG_EDGE_MARKER_OFFSET)
@@ -4779,19 +4840,18 @@ def near_source_label_pos(poly: Sequence[Point]) -> Optional[float]:
     return round(2.0 * (target / total) - 1.0, 6)
 
 
-def pin_long_marker_label_pos(geo: DiagramGeometry) -> Dict[str, float]:
+def pin_long_marker_label_pos(geo: DiagramGeometry) -> dict[str, float]:
     """``{edge_id: near_source_label_pos}`` for every UNPINNED numeric marker on
     a long route (1.13.0). The builder writes these into the file before the
     marker de-collision pass, so the pass starts from the near-source anchor."""
-    out: Dict[str, float] = {}
+    out: dict[str, float] = {}
     for e in _marker_edges(geo):
         if e.label_pos is not None:
             continue
         contacts = _edge_contacts(geo, e)
         if contacts is None:
             continue
-        pos = near_source_label_pos(
-            [contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]])
+        pos = near_source_label_pos([contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]])
         if pos is not None:
             out[e.id] = pos
     return out
@@ -4804,11 +4864,12 @@ def with_long_markers_pinned(geo: DiagramGeometry) -> DiagramGeometry:
     pins = pin_long_marker_label_pos(geo)
     if not pins:
         return geo
-    return replace(geo, edges=[replace(e, label_pos=pins[e.id]) if e.id in pins else e
-                               for e in geo.edges])
+    return replace(
+        geo, edges=[replace(e, label_pos=pins[e.id]) if e.id in pins else e for e in geo.edges]
+    )
 
 
-def _default_label_pos(poly: Sequence[Point], label_pos: Optional[float]) -> float:
+def _default_label_pos(poly: Sequence[Point], label_pos: float | None) -> float:
     """Return the effective signed ``label_pos`` a marker renders at.
 
     An explicitly pinned marker keeps its value; an unpinned marker renders at
@@ -4826,7 +4887,7 @@ def resolve_marker_collisions(
     step: float = MARKER_NUDGE_STEP,
     clearance: float = MARKER_EDGE_CLEARANCE,
     border_clearance: float = MARKER_BORDER_CLEARANCE,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Return ``{edge_id: new_label_pos}`` for markers that must move to separate.
 
     Phase 1 (marker vs marker, 1.10.5): for each colliding pair (in sorted id
@@ -4853,7 +4914,7 @@ def resolve_marker_collisions(
     by_id = {e.id: e for e in markers}
     contacts = {e.id: _edge_contacts(geo, e) for e in markers}
 
-    def _poly_of(e: EdgeGeom) -> Optional[List[Point]]:
+    def _poly_of(e: EdgeGeom) -> list[Point] | None:
         c = contacts[e.id]
         if c is None:
             return None
@@ -4868,10 +4929,10 @@ def resolve_marker_collisions(
             return e.label_pos if e.label_pos is not None else 0.0
         return _default_label_pos(poly, e.label_pos)
 
-    pos: Dict[str, float] = {e.id: _seed(e) for e in markers}
-    base: Dict[str, float] = dict(pos)
+    pos: dict[str, float] = {e.id: _seed(e) for e in markers}
+    base: dict[str, float] = dict(pos)
 
-    def anchor_of(eid: str) -> Optional[Point]:
+    def anchor_of(eid: str) -> Point | None:
         c = contacts[eid]
         if c is None:
             return None
@@ -4903,7 +4964,7 @@ def resolve_marker_collisions(
 
     # Phase 2 — slide a marker off a foreign edge's line (1.10.7 D37).
     polys = _edge_polylines(geo)
-    boxes: List[Box] = []
+    boxes: list[Box] = []
     for nid in sorted(geo.nodes):
         box = geo.nodes[nid]
         boxes.append(box)
@@ -4921,18 +4982,23 @@ def resolve_marker_collisions(
             if oid == eid:
                 continue
             q = anchor_of(oid)
-            if q is not None and ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 < min_sep - AXIS_EPS:
+            if (
+                q is not None
+                and ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 < min_sep - AXIS_EPS
+            ):
                 return False
         return True
 
     # 1.13.0 phase 3 item 16: container caption rectangles, so a marker is not
     # slid ONTO an account / VPC / subnet caption (the same box
     # :func:`check_marker_on_container_caption` flags). Precomputed once.
-    caption_boxes: List[Box] = []
+    caption_boxes: list[Box] = []
     for cid in sorted(geo.containers):
         c = geo.containers[cid]
         cap, _ext = container_caption_geom(
-            geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c,
+            geo.container_labels.get(cid, ""),
+            geo.container_styles.get(cid),
+            c,
         )
         caption_boxes.append(cap)
 
@@ -4974,8 +5040,9 @@ def resolve_marker_collisions(
         # (diagram-standards → Numbered Flow Legend: "slide the marker along
         # its edge clear of every caption"); a short drop under a two-line
         # (wrapped) caption otherwise keeps its number on the service name.
-        if (_dist_to_foreign_edges(here, eid, polys)[0] >= clearance - AXIS_EPS
-                and not (clearance > 0 and in_box(here))):
+        if _dist_to_foreign_edges(here, eid, polys)[0] >= clearance - AXIS_EPS and not (
+            clearance > 0 and in_box(here)
+        ):
             continue
         start = pos[eid]
         for k in range(1, 5):
@@ -4991,8 +5058,12 @@ def resolve_marker_collisions(
                     continue
                 if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
                     continue
-                if (not clear_of_markers(eid, p) or in_box(p)
-                        or on_container_border(p) or on_container_caption(p)):
+                if (
+                    not clear_of_markers(eid, p)
+                    or in_box(p)
+                    or on_container_border(p)
+                    or on_container_caption(p)
+                ):
                     continue
                 chosen = cand
                 break
@@ -5090,14 +5161,10 @@ def resolve_marker_collisions(
             if placed:
                 break
 
-    return {
-        eid: round(pos[eid], 4)
-        for eid in by_id
-        if abs(pos[eid] - base[eid]) > 1e-9
-    }
+    return {eid: round(pos[eid], 4) for eid in by_id if abs(pos[eid] - base[eid]) > 1e-9}
 
 
-def _face_of_contact(frac: Tuple[Optional[float], Optional[float]]) -> Optional[str]:
+def _face_of_contact(frac: tuple[float | None, float | None]) -> str | None:
     """Return the single face a contact sits on (``top``/``bottom``/``left``/``right``)."""
     if None in frac:
         return None
@@ -5109,14 +5176,12 @@ def _face_of_contact(frac: Tuple[Optional[float], Optional[float]]) -> Optional[
     return None
 
 
-def _even_fractions(n: int) -> List[float]:
+def _even_fractions(n: int) -> list[float]:
     """Return ``n`` evenly-spaced interior fractions across a face: ``k/(n+1)``."""
     return [round((k + 1) / (n + 1), 6) for k in range(n)]
 
 
-def check_port_bunching(
-    geo: DiagramGeometry, min_sep: float = 0.15
-) -> List[Tuple[str, str]]:
+def check_port_bunching(geo: DiagramGeometry, min_sep: float = 0.15) -> list[tuple[str, str]]:
     """Return ``(node_id, face)`` where >=2 edges share a face with bunched contacts.
 
     When ``N >= 2`` edges exit (or enter) one node face and their along-face
@@ -5126,26 +5191,26 @@ def check_port_bunching(
     even fractions the cleanup applies.
     """
     faces = _collect_face_contacts(geo)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for (nid, face), entries in sorted(faces.items()):
         if len(entries) < 2:
             continue
         fracs = sorted(f for _eid, _side, f in entries)
-        if any(b - a < min_sep - 1e-9 for a, b in zip(fracs, fracs[1:])):
+        if any(b - a < min_sep - 1e-9 for a, b in zip(fracs, fracs[1:], strict=False)):
             out.append((nid, face))
     return sorted(set(out))
 
 
 def _collect_face_contacts(
     geo: DiagramGeometry,
-) -> Dict[Tuple[str, str], List[Tuple[str, str, float]]]:
+) -> dict[tuple[str, str], list[tuple[str, str, float]]]:
     """Group edge contacts by ``(node_id, face)``.
 
     Each value is a list of ``(edge_id, side, along_frac)`` where ``side`` is
     ``"exit"`` or ``"entry"`` and ``along_frac`` is the position along the face
     (the x-fraction for a top/bottom face, the y-fraction for left/right).
     """
-    faces: Dict[Tuple[str, str], List[Tuple[str, str, float]]] = {}
+    faces: dict[tuple[str, str], list[tuple[str, str, float]]] = {}
     for e in geo.edges:
         for nid, frac, side in (
             (e.source, e.exit, "exit"),
@@ -5163,7 +5228,7 @@ def _collect_face_contacts(
 
 def distribute_ports(
     geo: DiagramGeometry, min_sep: float = 0.15
-) -> Dict[str, Dict[str, Tuple[float, float]]]:
+) -> dict[str, dict[str, tuple[float, float]]]:
     """Return ``{edge_id: {side: (new_x, new_y)}}`` distributing bunched face ports.
 
     For every ``(node, face)`` the port-bunching detector flags, the edges on that
@@ -5177,23 +5242,22 @@ def distribute_ports(
     faces = _collect_face_contacts(geo)
     bunched = set(check_port_bunching(geo, min_sep=min_sep))
     by_id = {e.id: e for e in geo.edges}
-    out: Dict[str, Dict[str, Tuple[float, float]]] = {}
+    out: dict[str, dict[str, tuple[float, float]]] = {}
     for (nid, face), entries in sorted(faces.items()):
         if (nid, face) not in bunched:
             continue
 
-        def _other(entry: Tuple[str, str, float]) -> str:
+        def _other(entry: tuple[str, str, float]) -> str:
             eid, side, _ = entry
             e = by_id[eid]
             return (e.target if side == "exit" else e.source) or ""
 
         ordered = sorted(entries, key=lambda en: (_other(en), en[0]))
         new_fracs = _even_fractions(len(ordered))
-        for (eid, side, along), nf in zip(ordered, new_fracs):
+        for (eid, side, along), nf in zip(ordered, new_fracs, strict=False):
             if abs(nf - along) <= 1e-9:
                 continue
-            e = by_id[eid]
-            frac = e.exit if side == "exit" else e.entry
+            by_id[eid]
             if face == "top":
                 new = (nf, 0.0)
             elif face == "bottom":
@@ -5208,7 +5272,7 @@ def distribute_ports(
 
 def _long_runs(
     e: EdgeGeom, geo: DiagramGeometry, grid: int = GRID
-) -> List[Tuple[str, float, float, float]]:
+) -> list[tuple[str, float, float, float]]:
     """Return an edge's long axis-aligned runs as ``(orient, line, lo, hi)``.
 
     ``orient`` is ``"h"`` or ``"v"``; ``line`` is the shared coordinate (y for a
@@ -5217,11 +5281,11 @@ def _long_runs(
     long-run extraction ``check_corridor_sharing`` uses.
     """
     contacts = _edge_contacts(geo, e)
-    pts: List[Point] = list(e.points)
+    pts: list[Point] = list(e.points)
     if contacts is not None:
         pts = [contacts[0]] + pts + [contacts[1]]
-    runs: List[Tuple[str, float, float, float]] = []
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+    runs: list[tuple[str, float, float, float]] = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
         if abs(y1 - y0) <= AXIS_EPS and abs(x1 - x0) > 2 * grid:
             runs.append(("h", y0, min(x0, x1), max(x0, x1)))
         elif abs(x1 - x0) <= AXIS_EPS and abs(y1 - y0) > 2 * grid:
@@ -5229,9 +5293,7 @@ def _long_runs(
     return runs
 
 
-def check_parallel_trunks(
-    geo: DiagramGeometry, grid: int = GRID
-) -> List[Tuple[str, str]]:
+def check_parallel_trunks(geo: DiagramGeometry, grid: int = GRID) -> list[tuple[str, str]]:
     """Return ``(edge_a, edge_b)`` id pairs whose long runs coincide on one line.
 
     Two edges whose long runs sit on the **same** grid line (same y for a
@@ -5247,7 +5309,7 @@ def check_parallel_trunks(
     """
     runs = {e.id: _long_runs(e, geo, grid) for e in geo.edges}
     ids = sorted(runs)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for i in range(len(ids)):
         for j in range(i + 1, len(ids)):
             a, b = ids[i], ids[j]
@@ -5268,7 +5330,7 @@ def check_parallel_trunks(
 
 def offset_parallel_trunks(
     geo: DiagramGeometry, grid: int = GRID, offset: int = PARALLEL_TRUNK_OFFSET
-) -> Dict[str, List[Point]]:
+) -> dict[str, list[Point]]:
     """Return ``{edge_id: new_points}`` offsetting the higher-id edge of each pair.
 
     For every co-linear pair :func:`check_parallel_trunks` flags, the
@@ -5283,20 +5345,20 @@ def offset_parallel_trunks(
     by_id = {e.id: e for e in geo.edges}
     runs = {e.id: _long_runs(e, geo, grid) for e in geo.edges}
     # Collect, per higher-id edge, the (orient, line) it must move off.
-    to_move: Dict[str, set] = {}
+    to_move: dict[str, set] = {}
     for a, b in pairs:
         hi_id = b  # b > a by construction (sorted pair)
         for oa, la, loa, hia in runs[a]:
             for ob, lb, lob, hib in runs[hi_id]:
                 if oa == ob and abs(la - lb) <= AXIS_EPS and min(hia, hib) - max(loa, lob) > grid:
                     to_move.setdefault(hi_id, set()).add((ob, round(lb)))
-    out: Dict[str, List[Point]] = {}
+    out: dict[str, list[Point]] = {}
     for eid, lines in to_move.items():
         e = by_id[eid]
         pts = [tuple(p) for p in e.points]
         moved = False
-        new_pts: List[Point] = []
-        for (px, py) in pts:
+        new_pts: list[Point] = []
+        for px, py in pts:
             npx, npy = px, py
             for orient, line in lines:
                 if orient == "h" and abs(round(py) - line) <= AXIS_EPS:
@@ -5318,7 +5380,7 @@ def offset_parallel_trunks(
 
 def check_edge_crossing_excess(
     geo: DiagramGeometry, per_edge_allowance: float = 0.25
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return crossing edge-id pairs when the crossing count exceeds a per-diagram cap.
 
     Some crossings are unavoidable, but their number should stay proportional to
@@ -5348,7 +5410,7 @@ HARD_CROSSING_RATIO = 0.5
 
 def edge_crossing_stats(
     geo: DiagramGeometry,
-) -> Tuple[int, int, List[Tuple[str, str]]]:
+) -> tuple[int, int, list[tuple[str, str]]]:
     """Return ``(crossings, routable_edges, sorted crossing pairs)``.
 
     The crossing count and pairs are :func:`route_cost`'s, so the lint and the
@@ -5370,19 +5432,17 @@ def cross_band_edge_ids(geo: DiagramGeometry) -> frozenset:
         return frozenset()
 
     def _inside(a: Box, b: Box) -> bool:
-        return (b.x <= a.x and a.x + a.w <= b.x + b.w
-                and b.y <= a.y and a.y + a.h <= b.y + b.h)
+        return b.x <= a.x and a.x + a.w <= b.x + b.w and b.y <= a.y and a.y + a.h <= b.y + b.h
 
     top_ids = []
     for cid, c in conts.items():
         enclosed = any(
-            oid != cid and _inside(c, o) and (o.w * o.h) > (c.w * c.h)
-            for oid, o in conts.items()
+            oid != cid and _inside(c, o) and (o.w * o.h) > (c.w * c.h) for oid, o in conts.items()
         )
         if not enclosed:
             top_ids.append(cid)
 
-    def _cluster(node_id: str) -> Optional[str]:
+    def _cluster(node_id: str) -> str | None:
         # The top-level container (smallest by area, when nested boxes overlap)
         # whose box contains the node centre, or None when the node is in no
         # top-level container (a bare external actor). A bare node is NOT a
@@ -5468,16 +5528,15 @@ def cross_band_edge_count(geo: DiagramGeometry) -> int:
     conts = geo.containers
     if not conts:
         return 0
+
     # Top-level containers: those not strictly inside another container.
     def _inside(a: Box, b: Box) -> bool:
-        return (b.x <= a.x and a.x + a.w <= b.x + b.w
-                and b.y <= a.y and a.y + a.h <= b.y + b.h)
+        return b.x <= a.x and a.x + a.w <= b.x + b.w and b.y <= a.y and a.y + a.h <= b.y + b.h
 
     top_ids = []
     for cid, c in conts.items():
         enclosed = any(
-            oid != cid and _inside(c, o) and (o.w * o.h) > (c.w * c.h)
-            for oid, o in conts.items()
+            oid != cid and _inside(c, o) and (o.w * o.h) > (c.w * c.h) for oid, o in conts.items()
         )
         if not enclosed:
             top_ids.append(cid)
@@ -5509,7 +5568,7 @@ def cross_band_edge_count(geo: DiagramGeometry) -> int:
 
 def check_detour_hook(
     geo: DiagramGeometry, coeff: float = DETOUR_HOOK_COEFF
-) -> List[Tuple[str, str]]:
+) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for edges routed far longer than they need.
 
     An edge's routed Manhattan length is compared to the straight Manhattan
@@ -5518,13 +5577,13 @@ def check_detour_hook(
     "detour hook" (1.10.5 B3). The reason carries the measured ratio. A
     zero-distance (self-loop-ish) or already-short edge is skipped.
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         poly = edge_polyline(geo, e)
         if len(poly) < 2:
             continue
         routed = sum(
-            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:])
+            abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(poly, poly[1:], strict=False)
         )
         (sx, sy), (tx, ty) = poly[0], poly[-1]
         manhattan = abs(tx - sx) + abs(ty - sy)
@@ -5535,7 +5594,7 @@ def check_detour_hook(
     return out
 
 
-def check_structural_integrity(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_structural_integrity(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(offender_id, reason)`` for structural defects in the model.
 
     Cross-checked against the ``awesome-copilot`` draw.io validator; only the
@@ -5566,7 +5625,7 @@ def check_structural_integrity(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
     Both limitations are recorded in ``diagram-lint.md`` (``structural-integrity``).
     """
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     placeable = set(geo.nodes) | set(geo.containers) | set(geo.annotations)
     for e in geo.edges:
         if e.source and e.source not in placeable:
@@ -5587,11 +5646,15 @@ def check_structural_integrity(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
 def _box_inside(inner: Box, outer: Box) -> bool:
     """True when ``inner`` lies wholly within ``outer`` (borders inclusive)."""
-    return (outer.x <= inner.x and inner.right <= outer.right
-            and outer.y <= inner.y and inner.bottom <= outer.bottom)
+    return (
+        outer.x <= inner.x
+        and inner.right <= outer.right
+        and outer.y <= inner.y
+        and inner.bottom <= outer.bottom
+    )
 
 
-def check_edge_escapes_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_escapes_container(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, container_id)`` for routes that LEAVE the innermost
     container holding both of their endpoints.
 
@@ -5611,7 +5674,7 @@ def check_edge_escapes_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     stays inside a rectangle exactly when every waypoint does. An edge whose
     endpoints share no container (an external actor, a cross-cloud hop) is not
     judged."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         # A boundary-to-boundary edge (container endpoint, WS10) is anchored on
         # a container face by design, so "leaves the common container of its two
@@ -5622,19 +5685,25 @@ def check_edge_escapes_container(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         if len(poly) < 3:
             continue
         s, t = geo.nodes[e.source], geo.nodes[e.target]
-        common = [(cid, c) for cid, c in geo.containers.items()
-                  if _box_inside(s, c) and _box_inside(t, c)]
+        common = [
+            (cid, c) for cid, c in geo.containers.items() if _box_inside(s, c) and _box_inside(t, c)
+        ]
         if not common:
             continue
         cid, c = min(common, key=lambda kv: (kv[1].w * kv[1].h, kv[0]))
         for x, y in poly[1:-1]:
-            if x < c.x - AXIS_EPS or x > c.right + AXIS_EPS or y < c.y - AXIS_EPS or y > c.bottom + AXIS_EPS:
+            if (
+                x < c.x - AXIS_EPS
+                or x > c.right + AXIS_EPS
+                or y < c.y - AXIS_EPS
+                or y > c.bottom + AXIS_EPS
+            ):
                 out.append((e.id, cid))
                 break
     return sorted(set(out))
 
 
-def check_edge_crosses_legend(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_crosses_legend(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, text_cell_id)`` for routes that run through, or along
     within one grid step of, a ``Flow`` / ``Legend`` box.
 
@@ -5646,12 +5715,13 @@ def check_edge_crosses_legend(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     grid step so a run hugging its border counts, the same halo a container
     border gets."""
     furniture = [
-        (cid, b) for cid, b in sorted(geo.text_boxes.items())
+        (cid, b)
+        for cid, b in sorted(geo.text_boxes.items())
         if geo.text_headings.get(cid, "").strip().lower() in LEGEND_HEADINGS
     ]
     if not furniture:
         return []
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     step = geo.grid or GRID
     for e in geo.edges:
         poly = edge_polyline(geo, e)
@@ -5659,12 +5729,15 @@ def check_edge_crosses_legend(geo: DiagramGeometry) -> List[Tuple[str, str]]:
             continue
         for cid, b in furniture:
             halo = Box(cid, b.x - step, b.y - step, b.w + 2 * step, b.h + 2 * step)
-            if any(segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:])):
+            if any(
+                segment_crosses_box(p, q, halo, inset=0.0)
+                for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, cid))
     return sorted(set(out))
 
 
-def check_edge_crosses_title(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_crosses_title(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, "title")`` for a route that runs through the title band.
 
     diagram-standards (Theme 26): the title cell occupies a reserved band at the
@@ -5679,17 +5752,19 @@ def check_edge_crosses_title(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         return []
     step = geo.grid or GRID
     halo = Box("title", tbox.x - step, tbox.y - step, tbox.w + 2 * step, tbox.h + 2 * step)
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         poly = edge_polyline(geo, e)
         if len(poly) < 2:
             continue
-        if any(segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:])):
+        if any(
+            segment_crosses_box(p, q, halo, inset=0.0) for p, q in zip(poly, poly[1:], strict=False)
+        ):
             out.append((e.id, "title"))
     return sorted(set(out))
 
 
-def check_edge_jog(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def check_edge_jog(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(edge_id, reason)`` for an edge between two DIRECTLY FACING nodes
     that is not drawn as one straight segment
     (``agent-tool-invoker → agent-bedrock-llm``).
@@ -5698,7 +5773,7 @@ def check_edge_jog(geo: DiagramGeometry) -> List[Tuple[str, str]]:
     share a horizontal band wider than a grid step with no node between them, yet
     the exit and entry heights differ. ``drop-jog``: the vertical mirror (bottom
     exit, top entry, shared column)."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for e in geo.edges:
         # A boundary-to-boundary edge (container endpoint, WS10) is not a
         # node-facing jog: the "directly facing nodes" test does not apply.
@@ -5713,14 +5788,22 @@ def check_edge_jog(geo: DiagramGeometry) -> List[Tuple[str, str]]:
         others = [b for nid, b in geo.nodes.items() if nid not in (e.source, e.target)]
         if "right" in ef and "left" in nf and t.x >= s.right:
             lo, hi = max(s.y, t.y), min(s.bottom, t.bottom)
-            if hi - lo > GRID and abs(ey - ny) > AXIS_EPS and not any(
-                b.x < t.x and b.right > s.right and b.y < hi and b.bottom > lo for b in others
+            if (
+                hi - lo > GRID
+                and abs(ey - ny) > AXIS_EPS
+                and not any(
+                    b.x < t.x and b.right > s.right and b.y < hi and b.bottom > lo for b in others
+                )
             ):
                 out.append((e.id, "level-jog"))
         elif "bottom" in ef and "top" in nf and t.y >= s.bottom:
             lo, hi = max(s.x, t.x), min(s.right, t.right)
-            if hi - lo > GRID and abs(ex - nx) > AXIS_EPS and not any(
-                b.y < t.y and b.bottom > s.bottom and b.x < hi and b.right > lo for b in others
+            if (
+                hi - lo > GRID
+                and abs(ex - nx) > AXIS_EPS
+                and not any(
+                    b.y < t.y and b.bottom > s.bottom and b.x < hi and b.right > lo for b in others
+                )
             ):
                 out.append((e.id, "drop-jog"))
     return sorted(set(out))
@@ -5728,7 +5811,7 @@ def check_edge_jog(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
 def rule_violations(
     geo: DiagramGeometry,
-) -> Tuple[Tuple[Tuple[str, str], ...], Tuple[Tuple[str, str], ...]]:
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
     """Return ``(errors, warnings)``: every declared ROUTING rule a diagram breaks.
 
     The layout engine used to accept a candidate on six geometry rules (its
@@ -5752,8 +5835,8 @@ def rule_violations(
     could not fix. ``warnings`` are the advisory routing rules the linter reports
     but does not block on. Each entry is ``(rule, offender)``; the tuples are
     sorted, so the counts are deterministic."""
-    errors: List[Tuple[str, str]] = []
-    warnings: List[Tuple[str, str]] = []
+    errors: list[tuple[str, str]] = []
+    warnings: list[tuple[str, str]] = []
     for eid, reason in check_edge_routing(geo):
         bucket = errors if ("through-" in reason or reason.startswith("pierces-")) else warnings
         bucket.append(("edge-routing", f"{eid}:{reason}"))
@@ -5771,11 +5854,15 @@ def rule_violations(
         # 1.13.0: the solver scores the frozen pre-1.13.0 caption-band and
         # border-ride models (text_metrics / SOLVER_BORDER_RIDE_TOL); lint
         # reports the tighter ones, so engine output is not moved by them.
-        ("edge-crosses-container-label",
-         lambda g: check_edge_crosses_container_label(g, solver=True)),
+        (
+            "edge-crosses-container-label",
+            lambda g: check_edge_crosses_container_label(g, solver=True),
+        ),
         ("edge-crosses-container", check_edge_crosses_container),
-        ("edge-on-container-border",
-         lambda g: check_edge_on_container_border(g, tol=SOLVER_BORDER_RIDE_TOL)),
+        (
+            "edge-on-container-border",
+            lambda g: check_edge_on_container_border(g, tol=SOLVER_BORDER_RIDE_TOL),
+        ),
         ("edge-escapes-container", check_edge_escapes_container),
         ("edge-crosses-legend", check_edge_crosses_legend),
         ("edge-jog", check_edge_jog),
@@ -5789,8 +5876,7 @@ def rule_violations(
             # (``exits-identical`` / ``entries-identical``) are a lint ERROR
             # (FEAT-002), so the solver and the repair oracle rank them with
             # the errors and never prefer such a candidate.
-            if (rule in ("exit-thirds", "entry-thirds")
-                    and "-identical" in str(finding[1])):
+            if rule in ("exit-thirds", "entry-thirds") and "-identical" in str(finding[1]):
                 errors.append((rule, repr(finding)))
             else:
                 warnings.append((rule, repr(finding)))

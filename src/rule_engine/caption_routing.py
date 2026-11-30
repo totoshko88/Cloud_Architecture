@@ -53,11 +53,13 @@ background masks it.
 Pure and deterministic: candidates are enumerated in a fixed order, ties break
 on that order, and nothing depends on dict iteration of unordered sets.
 """
+
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import AbstractSet, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from rule_engine.diagram_layout import CONTAINER_PAD
 from rule_engine.geometry import (
@@ -76,37 +78,37 @@ from rule_engine.geometry import (
     check_container_dead_space,
     check_container_overlap,
     check_container_padding,
-    check_legend_placement,
-    check_node_overlap,
-    wrap_caption,
-    check_edge_crosses_container_label,
-    container_caption_geom,
-    polyline_cuts_container_caption,
-    check_edge_strikes_own_text,
-    collapse_collinear,
-    collinear_edge_pairs,
     check_detour_hook,
+    check_edge_crosses_container_label,
     check_edge_crosses_label,
     check_edge_crosses_own_label,
+    check_edge_strikes_own_text,
+    check_legend_placement,
     check_marker_icon_collision,
     check_marker_label_collision,
-    resolve_marker_collisions,
-    with_long_markers_pinned,
+    check_node_overlap,
+    collapse_collinear,
+    collinear_edge_pairs,
     contact_faces,
+    container_caption_geom,
     edge_polyline,
     grid_resolve_contact,
     leg_axis,
     marker_anchors,
     node_caption_box,
+    polyline_cuts_container_caption,
     required_leg_axis,
+    resolve_marker_collisions,
     route_cost,
     rule_violations,
     segment_crosses_box,
+    with_long_markers_pinned,
+    wrap_caption,
 )
 
-Point = Tuple[float, float]
+Point = tuple[float, float]
 #: ``(exit fraction, entry fraction, interior waypoints)``.
-Route = Tuple[Tuple[float, float], Tuple[float, float], Tuple[Point, ...]]
+Route = tuple[tuple[float, float], tuple[float, float], tuple[Point, ...]]
 
 #: Right-face exit heights tried, in preference order (centre first).
 _EXIT_FRACTIONS = (0.5, 0.25, 0.75)
@@ -206,13 +208,17 @@ _OVERLOADED_BUDGET = 2000
 #: Remaining admissibility tests of the current planning run, or None outside
 #: a budgeted run (lint and metrics callers of :func:`_admissible` are never
 #: budgeted). Set by :func:`_plan_once` and :func:`admissible_budget`.
-_ADMISSIBLE_LEFT: List[Optional[int]] = [None]
+_ADMISSIBLE_LEFT: list[int | None] = [None]
+
+
 def admissible_budget_spent() -> bool:
     """True inside a budgeted planning run whose admissibility budget is spent."""
     left = _ADMISSIBLE_LEFT[0]
     return left is not None and left <= 0
+
+
 @contextmanager
-def admissible_budget(units: Optional[int] = None):
+def admissible_budget(units: int | None = None):
     """Run a finishing planner (crossing repair, collinear shift) under its own
     fresh :data:`_ADMISSIBLE_BUDGET`; the previous counter is restored after."""
     prev = _ADMISSIBLE_LEFT[0]
@@ -221,14 +227,18 @@ def admissible_budget(units: Optional[int] = None):
         yield
     finally:
         _ADMISSIBLE_LEFT[0] = prev
-def _overloaded_cap() -> Optional[int]:
+
+
+def _overloaded_cap() -> int | None:
     """The sub-budget of a search for an edge on an overloaded face: bounded
     while the corner-exit fallback is off (the default, R1: such a face keeps
     its masked residual); unbounded when the fallback is on, since the corner
     exit and the caption wrap can then fix it."""
     return None if _CORNER_EXIT_FALLBACK[0] else _OVERLOADED_BUDGET
+
+
 @contextmanager
-def _sub_budget(units: Optional[int]):
+def _sub_budget(units: int | None):
     """Cap the admissibility tests of one search at ``units`` (None: no cap)
     inside a budgeted run; what the search spends is charged to the run."""
     outer = _ADMISSIBLE_LEFT[0]
@@ -241,11 +251,12 @@ def _sub_budget(units: Optional[int]):
         yield
     finally:
         _ADMISSIBLE_LEFT[0] = outer - (cap - max(_ADMISSIBLE_LEFT[0], 0))
+
+
 #: Edges the current plan must never move (1.13.0, ``build_diagram(
 #: respect_pins=True)``): hand-pinned routes stay as given, but remain
 #: obstacles. Set by :func:`plan_caption_safe_geo`; empty by default.
-_FROZEN: List[frozenset] = [frozenset()]
-
+_FROZEN: list[frozenset] = [frozenset()]
 
 
 @dataclass(frozen=True)
@@ -263,21 +274,35 @@ class _Score:
     turns: int
     ink: float
 
-    def key(self) -> Tuple:
-        return (self.errors, self.warnings, self.crossings, self.rails,
-                round(self.rail_penalty, 3), self.collinear, self.own, self.vis,
-                self.turns, round(self.ink))
+    def key(self) -> tuple:
+        return (
+            self.errors,
+            self.warnings,
+            self.crossings,
+            self.rails,
+            round(self.rail_penalty, 3),
+            self.collinear,
+            self.own,
+            self.vis,
+            self.turns,
+            round(self.ink),
+        )
 
-    def no_worse(self, base: "_Score", collinear_cap: int) -> bool:
+    def no_worse(self, base: _Score, collinear_cap: int) -> bool:
         """Nothing the route-quality ratchet or the oracle measures rises above
         ``base`` (the diagram before this move); collinear pairs stay within
         ``collinear_cap`` (their count before the whole plan), so one move may
         reuse a pair an earlier move removed but the plan never ends worse."""
-        return (self.errors <= base.errors and self.warnings <= base.warnings
-                and self.crossings <= base.crossings and self.rails <= base.rails
-                and round(self.rail_penalty, 3) <= round(base.rail_penalty, 3)
-                and self.collinear <= collinear_cap
-                and self.own <= base.own and self.vis <= base.vis)
+        return (
+            self.errors <= base.errors
+            and self.warnings <= base.warnings
+            and self.crossings <= base.crossings
+            and self.rails <= base.rails
+            and round(self.rail_penalty, 3) <= round(base.rail_penalty, 3)
+            and self.collinear <= collinear_cap
+            and self.own <= base.own
+            and self.vis <= base.vis
+        )
 
 
 @dataclass(frozen=True)
@@ -291,14 +316,14 @@ class CaptionPlan:
     caption is wrapped (:func:`geometry.wrap_caption`) so its bottom exit
     clears the text."""
 
-    routes: Dict[str, Route]
-    containers: Dict[str, Box]
+    routes: dict[str, Route]
+    containers: dict[str, Box]
     text_dx: float = 0.0
-    wraps: Dict[str, str] = field(default_factory=dict)
+    wraps: dict[str, str] = field(default_factory=dict)
 
 
-def _polylines(geo: DiagramGeometry) -> Dict[str, List[Point]]:
-    out: Dict[str, List[Point]] = {}
+def _polylines(geo: DiagramGeometry) -> dict[str, list[Point]]:
+    out: dict[str, list[Point]] = {}
     for e in geo.edges:
         poly = edge_polyline(geo, e)
         if len(poly) >= 2:
@@ -306,10 +331,12 @@ def _polylines(geo: DiagramGeometry) -> Dict[str, List[Point]]:
     return out
 
 
-def _segs(poly: Sequence[Point]) -> Tuple[List[Tuple[float, float, float]], List[Tuple[float, float, float]]]:
+def _segs(
+    poly: Sequence[Point],
+) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
     """``(H, V)``: horizontal legs as ``(y, x0, x1)``, vertical as ``(x, y0, y1)``."""
     hs, vs = [], []
-    for p, q in zip(poly, poly[1:]):
+    for p, q in zip(poly, poly[1:], strict=False):
         if abs(p[1] - q[1]) < AXIS_EPS and abs(p[0] - q[0]) >= AXIS_EPS:
             hs.append((p[1], min(p[0], q[0]), max(p[0], q[0])))
         elif abs(p[0] - q[0]) < AXIS_EPS and abs(p[1] - q[1]) >= AXIS_EPS:
@@ -321,7 +348,7 @@ def _cross_segs(a, b) -> int:
     """Proper H x V intersections between two :func:`_segs` results — the same
     strict-interior test as :func:`geometry.segments_cross`."""
     n = 0
-    for (hs, vs) in ((a[0], b[1]), (b[0], a[1])):
+    for hs, vs in ((a[0], b[1]), (b[0], a[1])):
         for y, x0, x1 in hs:
             for x, y0, y1 in vs:
                 if x0 + AXIS_EPS < x < x1 - AXIS_EPS and y0 + AXIS_EPS < y < y1 - AXIS_EPS:
@@ -333,17 +360,22 @@ def _pair_crossings(a: Sequence[Point], b: Sequence[Point]) -> int:
     return _cross_segs(_segs(a), _segs(b))
 
 
-def _violations(geo: DiagramGeometry) -> Tuple[Tuple, Tuple]:
+def _violations(geo: DiagramGeometry) -> tuple[tuple, tuple]:
     errors, warnings = rule_violations(geo)
     # 1.13.0: markers are judged where the builder will write them (long
     # unpinned markers pinned near their source).
     pinned = with_long_markers_pinned(geo)
-    extra = tuple(sorted(
-        [("edge-crosses-label", repr(f)) for f in check_edge_crosses_label(geo, caption_width=True)]
-        + [("detour-hook", repr(f)) for f in check_detour_hook(geo)]
-        + [("marker-label-collision", repr(f)) for f in check_marker_label_collision(pinned)]
-        + [("marker-icon-collision", repr(f)) for f in check_marker_icon_collision(pinned)]
-    ))
+    extra = tuple(
+        sorted(
+            [
+                ("edge-crosses-label", repr(f))
+                for f in check_edge_crosses_label(geo, caption_width=True)
+            ]
+            + [("detour-hook", repr(f)) for f in check_detour_hook(geo)]
+            + [("marker-label-collision", repr(f)) for f in check_marker_label_collision(pinned)]
+            + [("marker-icon-collision", repr(f)) for f in check_marker_icon_collision(pinned)]
+        )
+    )
     return errors, tuple(warnings) + extra
 
 
@@ -360,13 +392,16 @@ def _markers_on_container_captions(geo: DiagramGeometry) -> int:
     anchors = marker_anchors(geo)
     for cid, c in geo.containers.items():
         _box, extent = container_caption_geom(
-            geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c)
+            geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c
+        )
         if extent is None:
             continue
         tx0, tx1 = extent
         for x, y in anchors.values():
-            if (tx0 - _MARKER_HALF < x < tx1 + _MARKER_HALF
-                    and c.y - _MARKER_HALF < y < c.y + CONTAINER_LABEL_BAND + _MARKER_HALF):
+            if (
+                tx0 - _MARKER_HALF < x < tx1 + _MARKER_HALF
+                and c.y - _MARKER_HALF < y < c.y + CONTAINER_LABEL_BAND + _MARKER_HALF
+            ):
                 n += 1
     return n
 
@@ -383,18 +418,21 @@ def _markers_slid(geo: DiagramGeometry) -> DiagramGeometry:
     moved = resolve_marker_collisions(geo)
     if not moved:
         return geo
-    return replace(geo, edges=[replace(e, label_pos=moved[e.id]) if e.id in moved else e
-                               for e in geo.edges])
+    return replace(
+        geo, edges=[replace(e, label_pos=moved[e.id]) if e.id in moved else e for e in geo.edges]
+    )
 
 
 def _extras(geo: DiagramGeometry) -> int:
     """Advisory findings :func:`geometry.rule_violations` does not count."""
     slid = _markers_slid(geo)
-    return (len(check_edge_crosses_label(geo, caption_width=True))
-            + len(check_detour_hook(geo))
-            + len(check_marker_label_collision(slid))
-            + len(check_marker_icon_collision(slid))
-            + _markers_on_container_captions(slid))
+    return (
+        len(check_edge_crosses_label(geo, caption_width=True))
+        + len(check_detour_hook(geo))
+        + len(check_marker_label_collision(slid))
+        + len(check_marker_icon_collision(slid))
+        + _markers_on_container_captions(slid)
+    )
 
 
 def _score(geo: DiagramGeometry) -> _Score:
@@ -402,20 +440,28 @@ def _score(geo: DiagramGeometry) -> _Score:
     extras, the collinear pairs (a re-route must not create the one-line
     illusion WS8 removes) and the two own-caption counts."""
     cost = route_cost(geo)
-    return _Score(cost.rule_errors, cost.rule_warnings + _extras(geo), cost.crossings,
-                  cost.rails, cost.rail_penalty, len(collinear_edge_pairs(geo)),
-                  len(check_edge_crosses_own_label(geo)),
-                  len(check_edge_strikes_own_text(geo)), cost.turns, cost.ink)
+    return _Score(
+        cost.rule_errors,
+        cost.rule_warnings + _extras(geo),
+        cost.crossings,
+        cost.rails,
+        cost.rail_penalty,
+        len(collinear_edge_pairs(geo)),
+        len(check_edge_crosses_own_label(geo)),
+        len(check_edge_strikes_own_text(geo)),
+        cost.turns,
+        cost.ink,
+    )
 
 
-def _caption(geo: DiagramGeometry, nid: str) -> Optional[Box]:
+def _caption(geo: DiagramGeometry, nid: str) -> Box | None:
     label = geo.node_labels.get(nid, "")
     if nid not in geo.nodes or not caption_lines(label):
         return None
     return node_caption_box(geo.nodes[nid], label)
 
 
-def _text(geo: DiagramGeometry, nid: str) -> Optional[Box]:
+def _text(geo: DiagramGeometry, nid: str) -> Box | None:
     """The caption's real text extent grown by the clearance kept from it."""
     label = geo.node_labels.get(nid, "")
     if nid not in geo.nodes or not caption_lines(label):
@@ -433,7 +479,9 @@ def _floor_grid(v: float) -> int:
     return int((v // GRID) * GRID)
 
 
-def _face_fractions(geo: DiagramGeometry, e: EdgeGeom, node: str, face: str, *, exit: bool) -> List[float]:
+def _face_fractions(
+    geo: DiagramGeometry, e: EdgeGeom, node: str, face: str, *, exit: bool
+) -> list[float]:
     """Along-face fractions other edges already use on ``node``'s ``face``."""
     out = []
     for o in geo.edges:
@@ -452,7 +500,7 @@ def _free(frac: float, used: Iterable[float]) -> bool:
     return all(abs(frac - u) >= _MIN_FACE_SEP for u in used)
 
 
-def _exit_options(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point, Tuple[float, float]]]:
+def _exit_options(geo: DiagramGeometry, e: EdgeGeom) -> list[tuple[Point, tuple[float, float]]]:
     """Free right-face exits (the side corridor's start)."""
     s = geo.nodes[e.source]
     used = _face_fractions(geo, e, e.source, "right", exit=True)
@@ -465,7 +513,9 @@ def _exit_options(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point, Tuple[
     return out
 
 
-def _corner_exit_options(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point, Tuple[float, float]]]:
+def _corner_exit_options(
+    geo: DiagramGeometry, e: EdgeGeom
+) -> list[tuple[Point, tuple[float, float]]]:
     """Free bottom-face exits OUTSIDE the source caption's real text extent (D).
 
     Grid positions along the bottom face, nearest the face centre first (the
@@ -491,10 +541,12 @@ def _corner_exit_options(geo: DiagramGeometry, e: EdgeGeom) -> List[Tuple[Point,
 
 
 def _entry_options(
-    geo: DiagramGeometry, e: EdgeGeom, extra_top_x: Iterable[float] = (),
-) -> List[Tuple[Point, Tuple[float, float]]]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    extra_top_x: Iterable[float] = (),
+) -> list[tuple[Point, tuple[float, float]]]:
     t = geo.nodes[e.target]
-    cands: List[Tuple[float, float]] = []
+    cands: list[tuple[float, float]] = []
     if None not in e.entry and contact_faces(*e.entry) & {"left", "top"}:
         cands.append((float(e.entry[0]), float(e.entry[1])))
     cands.extend(_ENTRY_FRACTIONS)
@@ -519,7 +571,7 @@ def _entry_options(
     return out
 
 
-def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> List[int]:
+def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[int]:
     """Side-corridor columns right of the source, past its caption overhang,
     from one grid step out (diagram-standards: step out one grid step before
     the first turn)."""
@@ -530,20 +582,20 @@ def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> List[int]:
     return [x0 + k * GRID for k in range(_CORRIDOR_STEPS + 1)]
 
 
-Shape = Tuple[Point, Tuple[float, float], Point, Tuple[float, float], List[Point]]
+Shape = tuple[Point, tuple[float, float], Point, tuple[float, float], list[Point]]
 
 
-def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
+def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
     """Every side-corridor shape for ``e`` (right exit), unnormalised."""
     s, t = geo.nodes[e.source], geo.nodes[e.target]
     s_cap = _caption(geo, e.source)
     orig = list(e.points)
-    out: List[Shape] = []
+    out: list[Shape] = []
     xs = _corridor_xs(geo, e)
     for P, pf in _exit_options(geo, e):
         for Q, qf in _entry_options(geo, e):
             top = "top" in contact_faces(*qf)
-            shapes: List[List[Point]] = []
+            shapes: list[list[Point]] = []
             if top:
                 # Lanes above the target top; when the target is below, also
                 # lanes just under the source caption and the original lanes.
@@ -553,7 +605,7 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
                     lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
                 lanes |= {p[1] for p in orig}
                 if Q[0] >= xs[0] and t.y - P[1] >= _STUB:
-                    shapes.append([(Q[0], P[1])])                      # L: run, drop in
+                    shapes.append([(Q[0], P[1])])  # L: run, drop in
                 for cx in xs:
                     for ly in sorted(lanes):
                         if abs(cx - Q[0]) < AXIS_EPS or t.y - ly < _STUB:
@@ -561,15 +613,16 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
                         shapes.append([(cx, P[1]), (cx, ly), (Q[0], ly)])
             else:
                 if abs(Q[1] - P[1]) < AXIS_EPS and t.x - P[0] >= _STUB:
-                    shapes.append([])                                  # straight
+                    shapes.append([])  # straight
                 for cx in xs:
                     if t.x - cx >= _STUB:
-                        shapes.append([(cx, P[1]), (cx, Q[1])])        # Z
+                        shapes.append([(cx, P[1]), (cx, Q[1])])  # Z
                 lanes = {p[1] for p in orig}
                 floor = max(t.bottom, s_cap.bottom if s_cap else s.bottom) + GRID
                 lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
-                lanes |= {_floor_grid(min(s.y, t.y) - _STUB) - k * GRID
-                          for k in range(_LANE_STEPS + 1)}
+                lanes |= {
+                    _floor_grid(min(s.y, t.y) - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)
+                }
                 for cx in xs:
                     for ly in sorted(lanes):
                         for k in range(3, 7):
@@ -593,7 +646,9 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
     if None not in e.exit and None not in e.entry and orig and t_cap is not None:
         P0, pf0 = grid_resolve_contact(s, e.exit)
         Q0 = grid_resolve_contact(t, e.entry)[0]
-        if any(segment_crosses_box(a, b, t_cap) for a, b in zip([P0] + orig, orig + [Q0])):
+        if any(
+            segment_crosses_box(a, b, t_cap) for a, b in zip([P0] + orig, orig + [Q0], strict=False)
+        ):
             for keep in range(len(orig), 0, -1):
                 pre = orig[:keep]
                 last = pre[-1]
@@ -633,21 +688,21 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
     return out
 
 
-def _corner_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
+def _corner_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
     """Corner-exit (D) shapes: drop from a bottom corner band past the caption
     band, then reach the target's top or left face."""
     s, t = geo.nodes[e.source], geo.nodes[e.target]
     cap = _caption(geo, e.source)
     below = _ceil_grid((cap.bottom if cap else s.bottom) + GRID)
     orig = list(e.points)
-    out: List[Shape] = []
+    out: list[Shape] = []
     exits = _corner_exit_options(geo, e)
     for P, pf in exits:
         for Q, qf in _entry_options(geo, e, extra_top_x=[P[0]]):
-            shapes: List[List[Point]] = []
+            shapes: list[list[Point]] = []
             if "top" in contact_faces(*qf):
                 if abs(Q[0] - P[0]) < AXIS_EPS and t.y >= below:
-                    shapes.append([])                                  # straight drop
+                    shapes.append([])  # straight drop
                 lanes = {_floor_grid(t.y - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)}
                 lanes |= {below + k * GRID for k in range(_LANE_STEPS + 1)}
                 lanes |= {p[1] for p in orig}
@@ -657,8 +712,10 @@ def _corner_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
                     shapes.append([(P[0], ly), (Q[0], ly)])
             else:
                 if Q[1] >= below and (t.x - P[0] >= _STUB):
-                    shapes.append([(P[0], Q[1])])                      # L: drop, run in
-                for ly in sorted({below + k * GRID for k in range(_LANE_STEPS + 1)} | {p[1] for p in orig}):
+                    shapes.append([(P[0], Q[1])])  # L: drop, run in
+                for ly in sorted(
+                    {below + k * GRID for k in range(_LANE_STEPS + 1)} | {p[1] for p in orig}
+                ):
                     if ly < below:
                         continue
                     for k in range(3, 7):
@@ -672,7 +729,7 @@ def _corner_shapes(geo: DiagramGeometry, e: EdgeGeom) -> List[Shape]:
     return out
 
 
-def _normalised(P: Point, pf, Q: Point, qf, pts: Sequence[Point]) -> List[Point]:
+def _normalised(P: Point, pf, Q: Point, qf, pts: Sequence[Point]) -> list[Point]:
     """Interior points with redundant midpoints and backtracks collapsed."""
     return collapse_collinear([tuple(P)] + [tuple(p) for p in pts] + [tuple(Q)])[1:-1]
 
@@ -689,33 +746,37 @@ _BORDER_TOL = 4.0
 class _Ctx:
     """Per-edge obstacle context for :func:`_admissible`, built once."""
 
-    obstacles: List[Box]
-    captions: Dict[str, Box]
+    obstacles: list[Box]
+    captions: dict[str, Box]
     #: Other edges' long legs: ``(axis, coord, lo, hi, source, target)``.
-    runs: List[Tuple[str, float, float, float, str, str]]
+    runs: list[tuple[str, float, float, float, str, str]]
     #: Containers holding both endpoints, innermost first (routes stay inside
     #: them, or they grow right/down to hold the route).
-    chain: List[Box]
+    chain: list[Box]
     #: Every other container (borders a route must not ride).
-    others: List[Box]
+    others: list[Box]
     #: Containers holding neither endpoint: a route never cuts through them.
-    foreign: List[Box]
+    foreign: list[Box]
     #: Corner-exit mode: the source caption is judged by its text extent.
     corner: bool
     #: Container captions the edge's CURRENT route already cuts (not new).
     cut_captions: frozenset = frozenset()
     #: Container id -> its caption geometry (:func:`geometry.container_caption_geom`).
-    caption_geoms: Dict[str, tuple] = field(default_factory=dict)
+    caption_geoms: dict[str, tuple] = field(default_factory=dict)
     #: Nodes the edge's CURRENT route already runs a rail beside (not new).
     rail_nodes: frozenset = frozenset()
     #: Containers whose caption TEXT the current route already runs through.
     text_runs: frozenset = frozenset()
     #: ``(x, y, right, bottom, box, inset)`` of every obstacle and caption.
-    bounds: List[tuple] = field(default_factory=list)
+    bounds: list[tuple] = field(default_factory=list)
 
-    def bounds_without(self, nid: str, own: Box) -> List[tuple]:
+    def bounds_without(self, nid: str, own: Box) -> list[tuple]:
         """``bounds`` with ``nid``'s caption replaced by ``own`` (its text)."""
-        out = [t for t in self.bounds if not (t[5] == 2.0 and t[4].id == nid and t[4] is self.captions.get(nid))]
+        out = [
+            t
+            for t in self.bounds
+            if not (t[5] == 2.0 and t[4].id == nid and t[4] is self.captions.get(nid))
+        ]
         out.append((own.x, own.y, own.right, own.bottom, own, 0.0))
         return out
 
@@ -728,8 +789,10 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
     skip = set(skip)
     # Text boxes grown one grid step: ``edge-crosses-legend`` also flags a run
     # within one step of the Flow/Legend box.
-    texts = [Box(b.id, b.x - GRID, b.y - GRID, b.w + 2 * GRID, b.h + 2 * GRID)
-             for b in geo.text_boxes.values()]
+    texts = [
+        Box(b.id, b.x - GRID, b.y - GRID, b.w + 2 * GRID, b.h + 2 * GRID)
+        for b in geo.text_boxes.values()
+    ]
     obstacles = list(geo.nodes.values()) + texts
     captions = {nid: c for nid in sorted(geo.nodes) if (c := _caption(geo, nid)) is not None}
     runs = []
@@ -737,7 +800,7 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
         if o.id in skip:
             continue
         poly = edge_polyline(geo, o)
-        for a, b in zip(poly, poly[1:]):
+        for a, b in zip(poly, poly[1:], strict=False):
             ax = leg_axis(a, b)
             if ax == "H" and abs(b[0] - a[0]) > _RUN_MIN:
                 runs.append(("H", a[1], min(a[0], b[0]), max(a[0], b[0]), o.source, o.target))
@@ -756,19 +819,40 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
     chain.sort(key=lambda c: (c.w * c.h, c.id))
     # A container the current route already crosses is not a NEW finding.
     cur = edge_polyline(geo, e)
-    foreign = [c for c in foreign
-               if not any(segment_crosses_box(p, q, c) for p, q in zip(cur, cur[1:]))]
+    foreign = [
+        c
+        for c in foreign
+        if not any(segment_crosses_box(p, q, c) for p, q in zip(cur, cur[1:], strict=False))
+    ]
     cut = frozenset(cid for _, cid in check_edge_crosses_container_label(replace(geo, edges=[e])))
-    geoms = {cid: container_caption_geom(geo.container_labels.get(cid, ""),
-                                         geo.container_styles.get(cid), c)
-             for cid, c in geo.containers.items()}
-    rails = frozenset(nid for p, q in zip(cur, cur[1:]) for nid in _rail_nodes(geo, e, p, q))
-    text_runs = frozenset(cid for cid, c in geo.containers.items()
-                          if _runs_through_caption_text(cur, c, geoms[cid]))
+    geoms = {
+        cid: container_caption_geom(
+            geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c
+        )
+        for cid, c in geo.containers.items()
+    }
+    rails = frozenset(
+        nid for p, q in zip(cur, cur[1:], strict=False) for nid in _rail_nodes(geo, e, p, q)
+    )
+    text_runs = frozenset(
+        cid for cid, c in geo.containers.items() if _runs_through_caption_text(cur, c, geoms[cid])
+    )
     bounds = [(b.x, b.y, b.right, b.bottom, b, 2.0) for b in obstacles]
     bounds += [(c.x, c.y, c.right, c.bottom, c, 2.0) for _, c in sorted(captions.items())]
-    return _Ctx(obstacles, captions, runs, chain, others, foreign, corner, cut, geoms, rails,
-                text_runs, bounds)
+    return _Ctx(
+        obstacles,
+        captions,
+        runs,
+        chain,
+        others,
+        foreign,
+        corner,
+        cut,
+        geoms,
+        rails,
+        text_runs,
+        bounds,
+    )
 
 
 def _runs_through_caption_text(poly: Sequence[Point], c: Box, caption) -> bool:
@@ -783,27 +867,35 @@ def _runs_through_caption_text(poly: Sequence[Point], c: Box, caption) -> bool:
         return False
     tx0, tx1 = extent
     y0, y1 = c.y, c.y + CONTAINER_LABEL_BAND
-    for p, q in zip(poly, poly[1:]):
+    for p, q in zip(poly, poly[1:], strict=False):
         if abs(p[1] - q[1]) >= AXIS_EPS or not (y0 <= p[1] <= y1):
             continue
-        if min(max(p[0], q[0]), tx1 + _TEXT_CLEARANCE_C) - max(min(p[0], q[0]), tx0 - _TEXT_CLEARANCE_C) > 0:
+        if (
+            min(max(p[0], q[0]), tx1 + _TEXT_CLEARANCE_C)
+            - max(min(p[0], q[0]), tx0 - _TEXT_CLEARANCE_C)
+            > 0
+        ):
             return True
     return False
 
 
-def _rail_nodes(geo: DiagramGeometry, e: EdgeGeom, p: Point, q: Point) -> List[str]:
+def _rail_nodes(geo: DiagramGeometry, e: EdgeGeom, p: Point, q: Point) -> list[str]:
     """Unrelated nodes a leg runs a parallel rail beside (``route_cost``): a
     vertical run of at least ``RAIL_MIN_SPAN`` within ``RAIL_CLEARANCE`` of the
     node's side, over the node's extent."""
     if abs(p[0] - q[0]) >= AXIS_EPS or abs(q[1] - p[1]) < RAIL_MIN_SPAN:
         return []
     lo, hi = min(p[1], q[1]), max(p[1], q[1])
-    return [nid for nid, n in geo.nodes.items()
-            if nid not in (e.source, e.target) and not (n.bottom < lo or n.y > hi)
-            and min(abs(p[0] - n.x), abs(p[0] - n.right)) <= RAIL_CLEARANCE]
+    return [
+        nid
+        for nid, n in geo.nodes.items()
+        if nid not in (e.source, e.target)
+        and not (n.bottom < lo or n.y > hi)
+        and min(abs(p[0] - n.x), abs(p[0] - n.right)) <= RAIL_CLEARANCE
+    ]
 
 
-def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> Optional[Dict[str, Box]]:
+def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> dict[str, Box] | None:
     """Grown chain boxes holding ``pts`` with padding, ``{}`` when none must
     grow, or None when a point leaves on the left/top or too far."""
     if not chain or not pts:
@@ -820,7 +912,7 @@ def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> Optional[Dict[str, Bo
         return None
     if need_r <= h.right and need_b <= h.bottom:
         return {}
-    out: Dict[str, Box] = {}
+    out: dict[str, Box] = {}
     child = Box(h.id, h.x, h.y, max(h.w, need_r - h.x), max(h.h, need_b - h.y))
     out[h.id] = child
     for c in chain[1:]:
@@ -835,8 +927,13 @@ def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> Optional[Dict[str, Bo
 
 
 def _admissible(
-    geo: DiagramGeometry, e: EdgeGeom, poly: Sequence[Point], pf, qf, ctx: _Ctx,
-) -> Optional[Tuple[int, Dict[str, Box]]]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    poly: Sequence[Point],
+    pf,
+    qf,
+    ctx: _Ctx,
+) -> tuple[int, dict[str, Box]] | None:
     """``(unrelated caption hits, container growth)`` for a clean candidate,
     else None.
 
@@ -853,14 +950,17 @@ def _admissible(
         if left <= 0:
             return None
         _ADMISSIBLE_LEFT[0] = left - 1
-    legs = list(zip(poly, poly[1:]))
+    legs = list(zip(poly, poly[1:], strict=False))
     if not legs or any(leg_axis(p, q) not in ("H", "V") for p, q in legs):
         return None
     # Both contact legs meet their face head-on (``edge-approach``).
-    if any(want and leg_axis(*leg) != want for want, leg in (
-        (required_leg_axis(contact_faces(*pf)) or ("V" if ctx.corner else None), legs[0]),
-        (required_leg_axis(contact_faces(*qf)), legs[-1]),
-    )):
+    if any(
+        want and leg_axis(*leg) != want
+        for want, leg in (
+            (required_leg_axis(contact_faces(*pf)) or ("V" if ctx.corner else None), legs[0]),
+            (required_leg_axis(contact_faces(*qf)), legs[-1]),
+        )
+    ):
         return None
     # A detour hook first: the cheapest test (every test here only rejects,
     # so their order never changes the verdict).
@@ -892,8 +992,12 @@ def _admissible(
     boxes = [grown.get(c.id, c) for c in ctx.chain] + ctx.others
     borders = []
     for c in boxes:
-        borders += [("V", c.x, c.y, c.bottom), ("V", c.right, c.y, c.bottom),
-                    ("H", c.y, c.x, c.right), ("H", c.bottom, c.x, c.right)]
+        borders += [
+            ("V", c.x, c.y, c.bottom),
+            ("V", c.right, c.y, c.bottom),
+            ("H", c.y, c.x, c.right),
+            ("H", c.bottom, c.x, c.right),
+        ]
     for p, q in legs:
         ax = leg_axis(p, q)
         if ax == "H":
@@ -909,10 +1013,15 @@ def _admissible(
             # two grid steps with overlapping extents: two lines that read as one
             # (``collinear_edge_pairs``; the score still judges the gap cases).
             if min(hi, rhi) - max(lo, rlo) > 0 and (
-                    abs(rc - coord) < GRID or not ({rs, rt} & {e.source, e.target})):
+                abs(rc - coord) < GRID or not ({rs, rt} & {e.source, e.target})
+            ):
                 return None
         for bax, bc, blo, bhi in borders:
-            if bax == ax and abs(bc - coord) <= _BORDER_TOL and min(hi, bhi) - max(lo, blo) >= 3 * GRID:
+            if (
+                bax == ax
+                and abs(bc - coord) <= _BORDER_TOL
+                and min(hi, bhi) - max(lo, blo) >= 3 * GRID
+            ):
                 return None
     # Container captions, judged by the lint's own predicate.
     for cid, c in geo.containers.items():
@@ -920,8 +1029,9 @@ def _admissible(
             continue
         if cid in grown:
             c = grown[cid]
-            cap = container_caption_geom(geo.container_labels.get(cid, ""),
-                                         geo.container_styles.get(cid), c)
+            cap = container_caption_geom(
+                geo.container_labels.get(cid, ""), geo.container_styles.get(cid), c
+            )
         else:
             cap = ctx.caption_geoms[cid]
         if polyline_cuts_container_caption(poly, c, cap):
@@ -932,8 +1042,12 @@ def _admissible(
 
 
 def _near(p: Point, q: Point, b: Box) -> bool:
-    return not (max(p[0], q[0]) <= b.x or min(p[0], q[0]) >= b.x + b.w
-                or max(p[1], q[1]) <= b.y or min(p[1], q[1]) >= b.y + b.h)
+    return not (
+        max(p[0], q[0]) <= b.x
+        or min(p[0], q[0]) >= b.x + b.w
+        or max(p[1], q[1]) <= b.y
+        or min(p[1], q[1]) >= b.y + b.h
+    )
 
 
 def _with_route(geo: DiagramGeometry, eid: str, route: Route) -> DiagramGeometry:
@@ -944,7 +1058,9 @@ def _with_route(geo: DiagramGeometry, eid: str, route: Route) -> DiagramGeometry
     return replace(geo, edges=edges)
 
 
-def _with_growth(geo: DiagramGeometry, grown: Dict[str, Box]) -> Optional[Tuple[DiagramGeometry, float]]:
+def _with_growth(
+    geo: DiagramGeometry, grown: dict[str, Box]
+) -> tuple[DiagramGeometry, float] | None:
     """``geo`` with ``grown`` containers applied and the right-margin text boxes
     shifted clear, plus that shift; None when the growth would swallow a node,
     collide with a text box that is not in the right margin, or add a
@@ -954,15 +1070,19 @@ def _with_growth(geo: DiagramGeometry, grown: Dict[str, Box]) -> Optional[Tuple[
     conts = dict(geo.containers)
     for cid, box in grown.items():
         old = conts[cid]
-        for nid, n in geo.nodes.items():
-            if not _inside(n, old) and not (n.right <= box.x or n.x >= box.right
-                                            or n.bottom <= box.y or n.y >= box.bottom):
+        for _nid, n in geo.nodes.items():
+            if not _inside(n, old) and not (
+                n.right <= box.x or n.x >= box.right or n.bottom <= box.y or n.y >= box.bottom
+            ):
                 return None
         conts[cid] = box
     old_right = max(c.right for c in geo.containers.values())
     new_right = max(c.right for c in conts.values())
-    texts = {k: b for k, b in geo.text_boxes.items()
-             if geo.text_headings.get(k, "").strip().lower() in ("flow", "legend")}
+    texts = {
+        k: b
+        for k, b in geo.text_boxes.items()
+        if geo.text_headings.get(k, "").strip().lower() in ("flow", "legend")
+    }
     dx = 0.0
     if texts:
         tx = min(b.x for b in texts.values())
@@ -971,8 +1091,12 @@ def _with_growth(geo: DiagramGeometry, grown: Dict[str, Box]) -> Optional[Tuple[
         else:
             for b in texts.values():
                 for c in grown.values():
-                    if not (b.right + GRID <= c.x or b.x - GRID >= c.right
-                            or b.bottom + GRID <= c.y or b.y - GRID >= c.bottom):
+                    if not (
+                        b.right + GRID <= c.x
+                        or b.x - GRID >= c.right
+                        or b.bottom + GRID <= c.y
+                        or b.y - GRID >= c.bottom
+                    ):
                         return None
     text_boxes = dict(geo.text_boxes)
     if dx:
@@ -993,7 +1117,7 @@ def _without(geo: DiagramGeometry, eids: Iterable[str]) -> DiagramGeometry:
 
 
 #: A ranked candidate: ``(rank key, route, polyline, container growth)``.
-Cand = Tuple[Tuple, Route, List[Point], Dict[str, Box]]
+Cand = tuple[tuple, Route, list[Point], dict[str, Box]]
 
 
 #: Collinear pairs of the diagram when the current plan started (see
@@ -1002,13 +1126,16 @@ _COLLINEAR_CAP = [0]
 
 #: ``_ranked`` memo for the current plan: ``(id(geo), edge, free, corner)`` ->
 #: ``(geo, full list)``; the geo is kept so its id cannot be reused.
-_RANK_CACHE: Dict[tuple, Tuple[DiagramGeometry, List["Cand"]]] = {}
+_RANK_CACHE: dict[tuple, tuple[DiagramGeometry, list[Cand]]] = {}
 
 
 def _ranked(
-    geo: DiagramGeometry, e: EdgeGeom, free: Sequence[str] = (), limit: int = _ORACLE_BUDGET,
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    free: Sequence[str] = (),
+    limit: int = _ORACLE_BUDGET,
     corner: bool = False,
-) -> List[Cand]:
+) -> list[Cand]:
     key = (id(geo), e.id, tuple(sorted(free)), corner, _CORRIDOR_START[0])
     hit = _RANK_CACHE.get(key)
     if hit is None or hit[0] is not geo:
@@ -1021,8 +1148,11 @@ def _ranked(
 
 
 def _ranked_uncached(
-    geo: DiagramGeometry, e: EdgeGeom, free: Sequence[str], corner: bool,
-) -> List[Cand]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    free: Sequence[str],
+    corner: bool,
+) -> list[Cand]:
     """Pre-filtered candidate routes for ``e``, best first.
 
     Edges in ``free`` are being re-routed together with ``e``: their contacts do
@@ -1038,15 +1168,20 @@ def _ranked_uncached(
     others = [_segs(polys[o]) for o in sorted(polys) if o not in skip]
     e_view = next((o for o in view.edges if o.id == e.id), e)
     shapes = _corner_shapes(view, e_view) if corner else _side_shapes(view, e_view)
-    out: List[Cand] = []
+    out: list[Cand] = []
     seen = set()
     for order, (P, pf, Q, qf, pts) in enumerate(shapes):
         if admissible_budget_spent():
             break  # FEAT-004: the run's work budget is spent
         interior = _normalised(P, pf, Q, qf, pts)
         poly = [tuple(P)] + interior + [tuple(Q)]
-        key = (round(pf[0], 4), round(pf[1], 4), round(qf[0], 4), round(qf[1], 4),
-               tuple((round(x), round(y)) for x, y in interior))
+        key = (
+            round(pf[0], 4),
+            round(pf[1], 4),
+            round(qf[0], 4),
+            round(qf[1], 4),
+            tuple((round(x), round(y)) for x, y in interior),
+        )
         if key in seen:
             continue
         seen.add(key)
@@ -1056,10 +1191,16 @@ def _ranked_uncached(
         hits, grown = adm
         sp = _segs(poly)
         x = sum(_cross_segs(sp, o) for o in others)
-        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:]))
+        ink = sum(abs(q[0] - p[0]) + abs(q[1] - p[1]) for p, q in zip(poly, poly[1:], strict=False))
         grow = sum(b.w * b.h for b in grown.values())
-        out.append(((x, grow, hits, len(interior), round(ink), order),
-                    (tuple(pf), tuple(qf), tuple(interior)), poly, grown))
+        out.append(
+            (
+                (x, grow, hits, len(interior), round(ink), order),
+                (tuple(pf), tuple(qf), tuple(interior)),
+                poly,
+                grown,
+            )
+        )
     out.sort(key=lambda r: r[0])
     return out
 
@@ -1074,13 +1215,16 @@ def _runs_collide(a, b) -> bool:
             if hi1 - lo1 <= _RUN_MIN:
                 continue
             for c2, lo2, hi2 in lb:
-                if (hi2 - lo2 > _RUN_MIN and abs(c1 - c2) < COLLINEAR_OFFSET
-                        and max(lo1, lo2) - min(hi1, hi2) <= COLLINEAR_GAP):
+                if (
+                    hi2 - lo2 > _RUN_MIN
+                    and abs(c1 - c2) < COLLINEAR_OFFSET
+                    and max(lo1, lo2) - min(hi1, hi2) <= COLLINEAR_GAP
+                ):
                     return True
     return False
 
 
-def _keep(geo: DiagramGeometry, o: EdgeGeom, rest_segs) -> Optional[Cand]:
+def _keep(geo: DiagramGeometry, o: EdgeGeom, rest_segs) -> Cand | None:
     """A partner's current route as a candidate (it may stay where it is)."""
     poly = edge_polyline(geo, o)
     if len(poly) < 2:
@@ -1091,8 +1235,11 @@ def _keep(geo: DiagramGeometry, o: EdgeGeom, rest_segs) -> Optional[Cand]:
 
 
 def _accept(
-    trial: DiagramGeometry, eid: str, base: _Score, corner: bool,
-) -> Optional[_Score]:
+    trial: DiagramGeometry,
+    eid: str,
+    base: _Score,
+    corner: bool,
+) -> _Score | None:
     """The trial's score when it is acceptable against ``base``, else None.
 
     Side-corridor mode: ``eid`` no longer crosses its own caption and the
@@ -1113,8 +1260,8 @@ def _accept(
     return sc
 
 
-def _merge_growth(*gs: Dict[str, Box]) -> Dict[str, Box]:
-    out: Dict[str, Box] = {}
+def _merge_growth(*gs: dict[str, Box]) -> dict[str, Box]:
+    out: dict[str, Box] = {}
     for g in gs:
         for cid, b in g.items():
             if cid in out:
@@ -1125,12 +1272,16 @@ def _merge_growth(*gs: Dict[str, Box]) -> Dict[str, Box]:
     return out
 
 
-Move = Tuple[Dict[str, Route], Dict[str, Box], float, _Score]
+Move = tuple[dict[str, Route], dict[str, Box], float, _Score]
 
 
 def _try(
-    geo: DiagramGeometry, combo: Sequence[Tuple[str, Cand]], eid: str, base: _Score, corner: bool,
-) -> Optional[Move]:
+    geo: DiagramGeometry,
+    combo: Sequence[tuple[str, Cand]],
+    eid: str,
+    base: _Score,
+    corner: bool,
+) -> Move | None:
     trial = geo
     for rid, cand in combo:
         trial = _with_route(trial, rid, cand[1])
@@ -1145,7 +1296,7 @@ def _try(
     return {rid: c[1] for rid, c in combo}, grown, dx, sc
 
 
-def _better(a: Optional[Move], b: Optional[Move]) -> Optional[Move]:
+def _better(a: Move | None, b: Move | None) -> Move | None:
     if b is None:
         return a
     if a is None:
@@ -1155,10 +1306,10 @@ def _better(a: Optional[Move], b: Optional[Move]) -> Optional[Move]:
     return b if kb < ka else a
 
 
-def _best_single(geo: DiagramGeometry, e: EdgeGeom, base: _Score, corner: bool) -> Optional[Move]:
+def _best_single(geo: DiagramGeometry, e: EdgeGeom, base: _Score, corner: bool) -> Move | None:
     polys = _polylines(geo)
     cur_x = sum(_pair_crossings(polys.get(e.id, []), polys[o]) for o in sorted(polys) if o != e.id)
-    best: Optional[Move] = None
+    best: Move | None = None
     ranked = [c for c in _ranked(geo, e, limit=0, corner=corner) if c[0][0] <= cur_x]
     for cand in ranked[:_ORACLE_BUDGET]:
         best = _better(best, _try(geo, [(e.id, cand)], e.id, base, corner))
@@ -1168,7 +1319,7 @@ def _best_single(geo: DiagramGeometry, e: EdgeGeom, base: _Score, corner: bool) 
 _QUOTED = None
 
 
-def _partners(geo: DiagramGeometry, e: EdgeGeom, corner: bool) -> List[EdgeGeom]:
+def _partners(geo: DiagramGeometry, e: EdgeGeom, corner: bool) -> list[EdgeGeom]:
     """Edges worth re-routing with ``e``: the ones the oracle names in the
     findings its best single candidates add, or that those candidates cross,
     then the edges sharing an endpoint with ``e``. Most frequent first."""
@@ -1200,14 +1351,16 @@ def _partners(geo: DiagramGeometry, e: EdgeGeom, corner: bool) -> List[EdgeGeom]
                     votes[tok] += 1
     out = [by_id[oid] for oid, _ in sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))]
     for o in geo.edges:
-        if o.id != e.id and o not in out and (
-            o.source in (e.source, e.target) or o.target in (e.source, e.target)
+        if (
+            o.id != e.id
+            and o not in out
+            and (o.source in (e.source, e.target) or o.target in (e.source, e.target))
         ):
             out.append(o)
     return [o for o in out if None not in o.exit and None not in o.entry][:_MAX_PARTNERS]
 
 
-def _face_slot(frac, exit: bool) -> Tuple[str, float]:
+def _face_slot(frac, exit: bool) -> tuple[str, float]:
     """``(face, along-face coordinate)`` of a contact fraction."""
     faces = contact_faces(*frac)
     if exit:
@@ -1217,7 +1370,7 @@ def _face_slot(frac, exit: bool) -> Tuple[str, float]:
     return face, (frac[1] if face in ("left", "right") else frac[0])
 
 
-def _slots_clash(sa: Tuple[str, float], sb: Tuple[str, float]) -> bool:
+def _slots_clash(sa: tuple[str, float], sb: tuple[str, float]) -> bool:
     """Two contact slots on one node face are closer than ``_MIN_FACE_SEP``."""
     return sa[0] == sb[0] and abs(sa[1] - sb[1]) < _MIN_FACE_SEP
 
@@ -1233,13 +1386,13 @@ def _distinct(ra: Route, rb: Route, a: EdgeGeom, b: EdgeGeom) -> bool:
     return True
 
 
-def _assign(lists, segcache, members, lead: int, j0: int, order) -> Optional[Tuple[int, ...]]:
+def _assign(lists, segcache, members, lead: int, j0: int, order) -> tuple[int, ...] | None:
     """Greedy compatible assignment: ``members[lead]`` takes candidate ``j0``;
     then, in ``order``, every other member takes its candidate that keeps
     distinct face slots, shares no corridor with the picks so far, and adds the
     fewest crossings with them (ties: its own rank). None when one cannot."""
     n = len(members)
-    idx: List[Optional[int]] = [None] * n
+    idx: list[int | None] = [None] * n
     idx[lead] = j0
     for i in order:
         best_j, best_x = None, None
@@ -1249,8 +1402,9 @@ def _assign(lists, segcache, members, lead: int, j0: int, order) -> Optional[Tup
             for k in range(n):
                 if idx[k] is None:
                     continue
-                if (not _distinct(cand[1], lists[k][idx[k]][1], members[i], members[k])
-                        or _runs_collide(segcache[i][j], segcache[k][idx[k]])):
+                if not _distinct(
+                    cand[1], lists[k][idx[k]][1], members[i], members[k]
+                ) or _runs_collide(segcache[i][j], segcache[k][idx[k]]):
                     clash = True
                     break
                 xs += _cross_segs(segcache[i][j], segcache[k][idx[k]])
@@ -1281,7 +1435,7 @@ def _groups(geo: DiagramGeometry, e: EdgeGeom, partners: Sequence[EdgeGeom], siz
 
     if size == 2:
         return [(o,) for o in partners]
-    out: List[Tuple[EdgeGeom, EdgeGeom]] = []
+    out: list[tuple[EdgeGeom, EdgeGeom]] = []
     seen = set()
 
     def add(a: EdgeGeom, b: EdgeGeom) -> None:
@@ -1302,26 +1456,33 @@ def _groups(geo: DiagramGeometry, e: EdgeGeom, partners: Sequence[EdgeGeom], siz
 
 
 def _best_joint(
-    geo: DiagramGeometry, e: EdgeGeom, base: _Score, corner: bool, size: int,
-) -> Optional[Move]:
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    base: _Score,
+    corner: bool,
+    size: int,
+) -> Move | None:
     """The best joint re-route of ``e`` with ``size - 1`` partner edges (2 or 3)."""
     import itertools
 
     polys = _polylines(geo)
     partners = _partners(geo, e, corner)
-    best: Optional[Move] = None
+    best: Move | None = None
     for group in _groups(geo, e, partners, size):
         members = [e, *group]
         ids = {m.id for m in members}
         rest = [_segs(polys[x]) for x in sorted(polys) if x not in ids]
         cur = sum(_cross_segs(_segs(polys.get(m.id, [])), r) for m in members for r in rest)
-        cur += sum(_pair_crossings(polys.get(a.id, []), polys.get(b.id, []))
-                   for a, b in itertools.combinations(members, 2))
+        cur += sum(
+            _pair_crossings(polys.get(a.id, []), polys.get(b.id, []))
+            for a, b in itertools.combinations(members, 2)
+        )
         # Full candidate lists; the partners may also keep their current route.
-        lists: List[List[Cand]] = []
+        lists: list[list[Cand]] = []
         for m in members:
-            cands = _ranked(geo, m, free=sorted(ids - {m.id}), limit=0,
-                            corner=corner and m.id == e.id)
+            cands = _ranked(
+                geo, m, free=sorted(ids - {m.id}), limit=0, corner=corner and m.id == e.id
+            )
             if m.id != e.id:
                 k = _keep(geo, m, rest)
                 if k is not None:
@@ -1335,8 +1496,7 @@ def _best_joint(
         seen_combo = set()
         # Seed a greedy compatible assignment (:func:`_assign`) from each
         # member's leading candidates, completing the others in every order.
-        seeds = [(lead, j) for lead in range(n)
-                 for j in range(min(len(lists[lead]), _JOINT_SEEDS))]
+        seeds = [(lead, j) for lead in range(n) for j in range(min(len(lists[lead]), _JOINT_SEEDS))]
         for lead, j0 in seeds:
             for order in itertools.permutations([k for k in range(n) if k != lead]):
                 idx = _assign(lists, segcache, members, lead, j0, order)
@@ -1345,13 +1505,15 @@ def _best_joint(
                 seen_combo.add(idx)
                 picks = [lists[i][j] for i, j in enumerate(idx)]
                 x = sum(p[0][0] for p in picks)
-                x += sum(_cross_segs(segcache[a][idx[a]], segcache[b][idx[b]])
-                         for a, b in itertools.combinations(range(n), 2))
+                x += sum(
+                    _cross_segs(segcache[a][idx[a]], segcache[b][idx[b]])
+                    for a, b in itertools.combinations(range(n), 2)
+                )
                 if x > cur:
                     continue
                 combos.append(((x, sum(p[0][1] for p in picks), [p[0][2:] for p in picks]), idx))
         combos.sort(key=lambda c: c[0])
-        for _, idx in combos[:_ORACLE_BUDGET * 2]:
+        for _, idx in combos[: _ORACLE_BUDGET * 2]:
             combo = [(members[i].id, lists[i][j]) for i, j in enumerate(idx)]
             best = _better(best, _try(geo, combo, e.id, base, corner))
         if best is not None:
@@ -1369,11 +1531,14 @@ def _layout_findings(geo: DiagramGeometry) -> int:
     """Findings a taller (wrapped) caption footprint can add that the routing
     score does not count: container padding, node overlap and a Flow/Legend
     box over a node."""
-    return (len(check_container_padding(geo)) + len(check_node_overlap(geo))
-            + len(check_legend_placement(geo)))
+    return (
+        len(check_container_padding(geo))
+        + len(check_node_overlap(geo))
+        + len(check_legend_placement(geo))
+    )
 
 
-def _wrapped(geo: DiagramGeometry, e: EdgeGeom) -> Optional[Tuple[DiagramGeometry, str]]:
+def _wrapped(geo: DiagramGeometry, e: EdgeGeom) -> tuple[DiagramGeometry, str] | None:
     """``geo`` with ``e``'s source caption wrapped onto two lines, or None.
 
     Only for the case decision 2 (amended, WS2) allows: the source is
@@ -1398,7 +1563,7 @@ def _wrapped(geo: DiagramGeometry, e: EdgeGeom) -> Optional[Tuple[DiagramGeometr
     return trial, wrapped
 
 
-def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Optional[Move]:
+def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Move | None:
     """The best acceptable re-route of ``e`` (side corridor, then joint
     moves, then — on an overloaded source whose caption TEXT it strikes — a
     corner exit), or None.
@@ -1414,7 +1579,7 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Optional[Mov
         return None
     _MOVE_EVAL_LEFT[0] -= 1
 
-    def ok(m: Optional[Move]) -> Optional[Move]:
+    def ok(m: Move | None) -> Move | None:
         # 1.13.0: a joint move that would re-route a frozen (hand-pinned)
         # edge is not acceptable.
         if m is None or not frozen or not (set(m[0]) & frozen):
@@ -1426,21 +1591,17 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Optional[Mov
     with _sub_budget(_overloaded_cap() if overloaded else None):
         for start in (2 * GRID, GRID):
             _CORRIDOR_START[0] = start
-            found = (ok(_best_single(work, e, base, False))
-                     or ok(_best_joint(work, e, base, False, 2))
-                     or ok(_best_joint(work, e, base, False, 3)))
+            found = (
+                ok(_best_single(work, e, base, False))
+                or ok(_best_joint(work, e, base, False, 2))
+                or ok(_best_joint(work, e, base, False, 3))
+            )
             if found is not None:
                 break
         _CORRIDOR_START[0] = 2 * GRID
     strikes_text = e.id in {x for x, _ in check_edge_strikes_own_text(work)}
-    if (
-        found is None
-        and _CORNER_EXIT_FALLBACK[0]
-        and _overloaded(work, e)
-        and strikes_text
-    ):
-        found = (ok(_best_single(work, e, base, True))
-                 or ok(_best_joint(work, e, base, True, 2)))
+    if found is None and _CORNER_EXIT_FALLBACK[0] and _overloaded(work, e) and strikes_text:
+        found = ok(_best_single(work, e, base, True)) or ok(_best_joint(work, e, base, True, 2))
     # 1.13.0 phase 3 (item 10): a post-solver Variant A fix-up for a LONE
     # straight bottom drop that strikes its own caption (03 e10 lambda->bedrock
     # same-column spine, 09 e2 cloudfront->apigw). The side corridor could not
@@ -1449,10 +1610,8 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Optional[Mov
     # It is still only KEPT by the caller under ``_no_worse`` + ``_layout_findings``
     # (``_wrap_move`` / ``_plan_once`` gate the whole result), so a golden whose
     # corner route would add a crossing or finding is unchanged.
-    if found is None and not _overloaded(work, e) and strikes_text \
-            and _lone_bottom_drop(work, e):
-        found = (ok(_best_single(work, e, base, True))
-                 or ok(_best_joint(work, e, base, True, 2)))
+    if found is None and not _overloaded(work, e) and strikes_text and _lone_bottom_drop(work, e):
+        found = ok(_best_single(work, e, base, True)) or ok(_best_joint(work, e, base, True, 2))
     return found
 
 
@@ -1474,15 +1633,17 @@ def _lone_bottom_drop(geo: DiagramGeometry, e: EdgeGeom) -> bool:
 
 
 def _apply_move(
-    work: DiagramGeometry, found: Move, routes: Dict[str, Route],
-) -> Tuple[DiagramGeometry, Dict[str, Box], float]:
+    work: DiagramGeometry,
+    found: Move,
+    routes: dict[str, Route],
+) -> tuple[DiagramGeometry, dict[str, Box], float]:
     """``work`` with ``found`` applied (``routes`` updated in place), the
     containers it grew and the right-margin shift."""
     moved, grown, _dx, _ = found
     for rid, route in moved.items():
         work = _with_route(work, rid, route)
         routes[rid] = route
-    out: Dict[str, Box] = {}
+    out: dict[str, Box] = {}
     dx = 0.0
     if grown:
         work, dx = _with_growth(work, grown)
@@ -1491,8 +1652,11 @@ def _apply_move(
 
 
 def _wrap_move(
-    work: DiagramGeometry, e: EdgeGeom, base: _Score, order: Dict[str, int],
-) -> Optional[Tuple[DiagramGeometry, Dict[str, Route], Dict[str, Box], float, str]]:
+    work: DiagramGeometry,
+    e: EdgeGeom,
+    base: _Score,
+    order: dict[str, int],
+) -> tuple[DiagramGeometry, dict[str, Route], dict[str, Box], float, str] | None:
     """Wrap ``e``'s source caption (:func:`_wrapped`) and re-plan every edge
     of that node that then crosses its caption — the overloaded bottom exits
     take a corner past the narrower text, and a sibling run the taller caption
@@ -1505,12 +1669,13 @@ def _wrap_move(
         return None
     trial, label = w
     nid = e.source
-    routes: Dict[str, Route] = {}
-    grown_all: Dict[str, Box] = {}
+    routes: dict[str, Route] = {}
+    grown_all: dict[str, Box] = {}
     text_dx = 0.0
     for _ in range(_MAX_PASSES):
-        cut = sorted({eid for eid, n in check_edge_crosses_own_label(trial) if n == nid},
-                     key=order.get)
+        cut = sorted(
+            {eid for eid, n in check_edge_crosses_own_label(trial) if n == nid}, key=order.get
+        )
         progressed = False
         for eid in cut:
             if eid not in {x for x, n in check_edge_crosses_own_label(trial) if n == nid}:
@@ -1528,24 +1693,28 @@ def _wrap_move(
     if not routes:
         return None
     final = _score(trial)
-    if not final.no_worse(base, _COLLINEAR_CAP[0]) or (final.own, final.vis) >= (base.own, base.vis):
+    if not final.no_worse(base, _COLLINEAR_CAP[0]) or (final.own, final.vis) >= (
+        base.own,
+        base.vis,
+    ):
         return None
     if _layout_findings(trial) > _layout_findings(work):
         return None
     return trial, routes, grown_all, text_dx, label
 
 
-def _plan_once(geo: DiagramGeometry, reverse: bool) -> Tuple[CaptionPlan, DiagramGeometry]:
+def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, DiagramGeometry]:
     """One greedy planning run over the offending edges in declared (or
     reverse) order; returns the plan and the geometry it produces."""
     _RANK_CACHE.clear()
     _MOVE_EVAL_LEFT[0] = _MOVE_EVAL_BUDGET  # G21: reset the per-plan work budget
     _ADMISSIBLE_LEFT[0] = _ADMISSIBLE_BUDGET  # FEAT-004: and the admissibility budget
-    work = replace(geo, edges=list(geo.edges), containers=dict(geo.containers),
-                   text_boxes=dict(geo.text_boxes))
-    routes: Dict[str, Route] = {}
-    grown_all: Dict[str, Box] = {}
-    wraps: Dict[str, str] = {}
+    work = replace(
+        geo, edges=list(geo.edges), containers=dict(geo.containers), text_boxes=dict(geo.text_boxes)
+    )
+    routes: dict[str, Route] = {}
+    grown_all: dict[str, Box] = {}
+    wraps: dict[str, str] = {}
     text_dx = 0.0
     order = {e.id: (-i if reverse else i) for i, e in enumerate(geo.edges)}
     for _ in range(_MAX_PASSES):
@@ -1563,8 +1732,11 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> Tuple[CaptionPlan, Diagra
                 continue  # cleared by an earlier joint move
             base = _score(work)
             found = _find_move(work, e, base)
-            if found is None and _overloaded(work, e) and eid in {
-                    x for x, _ in check_edge_strikes_own_text(work)}:
+            if (
+                found is None
+                and _overloaded(work, e)
+                and eid in {x for x, _ in check_edge_strikes_own_text(work)}
+            ):
                 # No bottom position outside a caption wider than the icon:
                 # wrap the caption onto two lines and re-plan that node's
                 # edges, judged as a whole against the UNWRAPPED diagram.
@@ -1594,8 +1766,9 @@ def _unexplained(geo: DiagramGeometry) -> int:
     """Own-caption cuts NOT on an overloaded source face (the ones a plan must
     remove; an overloaded face may keep a masked residual)."""
     by_id = {e.id: e for e in geo.edges}
-    return sum(1 for eid, _ in check_edge_crosses_own_label(geo)
-               if not _overloaded(geo, by_id[eid]))
+    return sum(
+        1 for eid, _ in check_edge_crosses_own_label(geo) if not _overloaded(geo, by_id[eid])
+    )
 
 
 def plan_caption_safe(geo: DiagramGeometry) -> CaptionPlan:
@@ -1616,8 +1789,9 @@ def plan_caption_safe(geo: DiagramGeometry) -> CaptionPlan:
 
 
 def plan_caption_safe_geo(
-    geo: DiagramGeometry, frozen: AbstractSet[str] = frozenset(),
-) -> Tuple[CaptionPlan, DiagramGeometry]:
+    geo: DiagramGeometry,
+    frozen: AbstractSet[str] = frozenset(),
+) -> tuple[CaptionPlan, DiagramGeometry]:
     """:func:`plan_caption_safe` plus the geometry the plan produces (``geo``
     itself when the plan is empty), so a later finishing pass (the WS3
     crossing repair, :mod:`rule_engine.crossing_repair`) plans on the result.
@@ -1632,12 +1806,12 @@ def plan_caption_safe_geo(
         _ADMISSIBLE_LEFT[0] = prev
 
 
-def _plan_caption_safe_geo(geo: DiagramGeometry) -> Tuple[CaptionPlan, DiagramGeometry]:
+def _plan_caption_safe_geo(geo: DiagramGeometry) -> tuple[CaptionPlan, DiagramGeometry]:
     _COLLINEAR_CAP[0] = len(collinear_edge_pairs(geo))
     if not check_edge_crosses_own_label(geo):
         return CaptionPlan({}, {}, 0.0), geo
 
-    def rank(w: DiagramGeometry) -> Tuple:
+    def rank(w: DiagramGeometry) -> tuple:
         return (_unexplained(w), len(check_edge_strikes_own_text(w))) + _score(w).key()
 
     best, work = _plan_once(geo, reverse=False)
@@ -1647,7 +1821,7 @@ def _plan_caption_safe_geo(geo: DiagramGeometry) -> Tuple[CaptionPlan, DiagramGe
     return (alt, work2) if rank(work2) < rank(work) else (best, work)
 
 
-def plan_caption_safe_routes(geo: DiagramGeometry) -> Dict[str, Route]:
+def plan_caption_safe_routes(geo: DiagramGeometry) -> dict[str, Route]:
     """The route part of :func:`plan_caption_safe`."""
     return plan_caption_safe(geo).routes
 

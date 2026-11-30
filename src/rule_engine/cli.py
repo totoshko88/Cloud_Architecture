@@ -46,29 +46,26 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import json
 import os
 import re
 import sys
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
+from collections.abc import Mapping, Sequence
 from datetime import date
+from typing import Any
 
+from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
-from . import linter as _linter
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from .constants import is_boundary_container_style as _is_boundary_container_style
 from .constants import is_text_cell_style as _is_text_cell_style
-from . import icon_refs as _icon_refs
 from .drawio_model import DrawioParseError, Page, parse_drawio
 from .linter import (
     Artifact,
     Edge,
-    RULESET_UNAVAILABLE_ERROR,
     Severity,
-    find_ruleset,
     lint,
 )
 from .ruleset import RulesetUnavailableError, require_ruleset
@@ -115,7 +112,7 @@ _UNRESOLVED_STYLE_MARKERS = (
 )
 
 
-def _icon_descriptor_for_style(style: str) -> Dict[str, Any]:
+def _icon_descriptor_for_style(style: str) -> dict[str, Any]:
     """Classify a node's draw.io ``style`` into a linter icon descriptor.
 
     Returns ``{"style": style, "resolved": bool}`` (with ``placeholder`` set when
@@ -139,9 +136,7 @@ def _icon_descriptor_for_style(style: str) -> Dict[str, Any]:
     if "iconref=" in low and "image=data:image/svg" in low:
         # A resolved inline glyph carrying its asset path; do not flag it as the
         # bare-data-URI placeholder. Any OTHER unresolved marker still applies.
-        other_markers = tuple(
-            m for m in _UNRESOLVED_STYLE_MARKERS if m != "image=data:image/svg"
-        )
+        other_markers = tuple(m for m in _UNRESOLVED_STYLE_MARKERS if m != "image=data:image/svg")
         if any(marker in low for marker in other_markers):
             return {"style": style, "resolved": False, "placeholder": True}
         return {"style": style, "resolved": True}
@@ -156,7 +151,7 @@ _LEGEND_HEADING = "legend"
 _TERM_TOKENS = re.compile(r"[A-Za-z0-9_\-]+")
 
 
-def _legend_defined_terms(legend_lines: Sequence[str], terms) -> List[str]:
+def _legend_defined_terms(legend_lines: Sequence[str], terms) -> list[str]:
     """The overlay ``terms`` a Legend DEFINES (1.14.0, RE-FB-001), in order.
 
     A term is defined by a line that binds it with ``=`` as the whole of one
@@ -166,18 +161,18 @@ def _legend_defined_terms(legend_lines: Sequence[str], terms) -> List[str]:
     (``callout 'x' = unconfirmed path``) is not a definition, so the rule never
     claims an overlay the author did not declare."""
     wanted = {str(t).casefold() for t in terms}
-    out: List[str] = []
+    out: list[str] = []
     for line in legend_lines:
         parts = str(line).split("=")
         if len(parts) < 2:
             continue
-        for left, right in zip(parts, parts[1:]):
+        for left, right in zip(parts, parts[1:], strict=False):
             # The term must be the WHOLE side: ``standby = passive peer`` or
             # ``Dashed red = spec-required-not-deployed (L-19)``. A term used as
             # a word inside a description (``callout = unconfirmed path``) is
             # not a definition.
             lt = _TERM_TOKENS.findall(left)
-            rt = _TERM_TOKENS.findall(re.split(r"[(;,]", right, 1)[0])
+            rt = _TERM_TOKENS.findall(re.split(r"[(;,]", right, maxsplit=1)[0])
             for side in (lt, rt):
                 t = side[0].casefold() if len(side) == 1 else ""
                 if t in wanted and t not in out:
@@ -185,7 +180,7 @@ def _legend_defined_terms(legend_lines: Sequence[str], terms) -> List[str]:
     return out
 
 
-def _indistinguishable_roles(cells: Dict[str, Any], title: str) -> List[str]:
+def _indistinguishable_roles(cells: Mapping[str, Any], title: str) -> list[str]:
     """Look-alike glyph groups a reader cannot tell apart (1.14.0, RE-FB-002).
 
     Nodes carry ``role=<name>`` (emitted by ``build_diagram`` for a role whose
@@ -200,9 +195,10 @@ def _indistinguishable_roles(cells: Dict[str, Any], title: str) -> List[str]:
 
     tok = (title or "").strip().split(" ", 1)[0].casefold()
     provider = tok if tok in PROVIDERS else None
-    badged = {str(c)[len(ROLE_BADGE_PREFIX):] for c in cells
-              if str(c).startswith(ROLE_BADGE_PREFIX)}
-    groups: Dict[str, Dict[str, List[str]]] = {}
+    badged = {
+        str(c)[len(ROLE_BADGE_PREFIX) :] for c in cells if str(c).startswith(ROLE_BADGE_PREFIX)
+    }
+    groups: dict[str, dict[str, list[str]]] = {}
     for cid, cell in cells.items():
         if not getattr(cell, "vertex", False) or is_node_decoration(str(cid)):
             continue
@@ -214,7 +210,7 @@ def _indistinguishable_roles(cells: Dict[str, Any], title: str) -> List[str]:
         if not family:
             continue
         groups.setdefault(family, {}).setdefault(role, []).append(str(cid))
-    out: List[str] = []
+    out: list[str] = []
     for family in sorted(groups):
         roles = groups[family]
         if len(roles) < 2:
@@ -229,7 +225,7 @@ def _indistinguishable_roles(cells: Dict[str, Any], title: str) -> List[str]:
     return out
 
 
-def _first_nonempty_line(cell: "Any") -> str:
+def _first_nonempty_line(cell: Any) -> str:
     """Return the first non-empty rendered line of a parsed cell, casefolded."""
     for line in cell.lines:
         stripped = line.strip()
@@ -253,7 +249,7 @@ _MD_HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _MD_FLOW_STEP_RE = re.compile(r"^\s*\d+\s*[.)]\s*\S")
 
 
-def _markdown_flow_steps(path: str, whole_file: bool = False) -> Optional[List[str]]:
+def _markdown_flow_steps(path: str, whole_file: bool = False) -> list[str] | None:
     """The numbered ``N.`` / ``N)`` lines of a Markdown file's ``## Flow``
     section (until the next heading), or ``None`` when the file or the section
     is absent. ``whole_file``: a sibling ``.flow.md`` with no ``Flow`` heading
@@ -261,11 +257,11 @@ def _markdown_flow_steps(path: str, whole_file: bool = False) -> Optional[List[s
     if not os.path.isfile(path):
         return None
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             _block, body = _kb_validator.split_frontmatter(fh.read())
     except OSError:
         return None
-    steps: List[str] = []
+    steps: list[str] = []
     in_section = found = False
     for line in body.splitlines():
         m = _MD_HEADING_RE.match(line)
@@ -292,7 +288,7 @@ _PROSE_MARKER_RES = (
 )
 
 
-def _companion_cited_markers(path: str) -> Optional[List[int]]:
+def _companion_cited_markers(path: str) -> list[int] | None:
     """Marker numbers the companion PROSE cites (1.13.0 phase 3,
     ``companion-marker-ref``): ``(10)``, ``marker 7``, ``step 3``, ``flow 2``,
     outside the ``## Flow`` section, fenced code, inline backticks and the
@@ -301,11 +297,11 @@ def _companion_cited_markers(path: str) -> Optional[List[int]]:
     if not os.path.isfile(comp):
         return None
     try:
-        with open(comp, "r", encoding="utf-8") as fh:
+        with open(comp, encoding="utf-8") as fh:
             _block, body = _kb_validator.split_frontmatter(fh.read())
     except OSError:
         return None
-    cited: List[int] = []
+    cited: list[int] = []
     in_flow = in_fence = False
     for line in body.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
@@ -328,7 +324,7 @@ def _companion_cited_markers(path: str) -> Optional[List[int]]:
     return sorted(set(cited))
 
 
-def _flow_steps_from_companion(path: str) -> Optional[List[str]]:
+def _flow_steps_from_companion(path: str) -> list[str] | None:
     """Flow steps for a diagram whose Flow is not on canvas (1.13.0): the
     companion ``<base>.diagram.md`` ``## Flow`` section, else a sibling
     ``<base>.flow.md``. ``None`` when neither carries any step."""
@@ -341,7 +337,7 @@ def _flow_steps_from_companion(path: str) -> Optional[List[str]]:
 
 def _load_companion_frontmatter(
     companion: str,
-) -> Tuple[Optional[Dict[str, Any]], bool]:
+) -> tuple[dict[str, Any] | None, bool]:
     """Read a companion ``.diagram.md`` frontmatter mapping.
 
     Returns ``(mapping_or_None, parse_failed)``. ``parse_failed`` is True when the
@@ -353,7 +349,7 @@ def _load_companion_frontmatter(
     if not os.path.isfile(companion):
         return None, False
     try:
-        with open(companion, "r", encoding="utf-8") as fh:
+        with open(companion, encoding="utf-8") as fh:
             block, _body = _kb_validator.split_frontmatter(fh.read())
     except OSError:
         return None, True
@@ -395,10 +391,10 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # cell is the text cell whose whole label matches TITLE_RE with a real
     # calendar date. Identifying them by structure means a stray ``legend`` id or
     # a ``vN`` token in an unrelated cell no longer satisfies the rules.
-    legend_lines: Optional[List[str]] = None
-    flow_legend_lines: List[str] = []
-    title_cell: Optional[str] = None
-    title_cell_id: Optional[str] = None
+    legend_lines: list[str] | None = None
+    flow_legend_lines: list[str] = []
+    title_cell: str | None = None
+    title_cell_id: str | None = None
     for cid, cell in cells.items():
         if not _is_text_cell_style(cell.style):
             continue
@@ -417,9 +413,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             if not flow_legend_lines:
                 flow_legend_lines = col_lines
             else:
-                flow_legend_lines.extend(
-                    ln for ln in col_lines if ln.casefold() != _FLOW_HEADING
-                )
+                flow_legend_lines.extend(ln for ln in col_lines if ln.casefold() != _FLOW_HEADING)
         if title_cell is None:
             match = TITLE_RE.match(cell.label)
             if match:
@@ -437,18 +431,20 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # flow, free label) is never a node; a boundary container is not itself a
     # counted node; a vertex nested inside another node (an embedded glyph /
     # stencil group) is that node's internal geometry, not a separate node.
-    node_names: List[str] = []
-    icons: List[Any] = []
-    edges: List[Edge] = []
-    edge_endpoints: List[str] = []
+    node_names: list[str] = []
+    icons: list[Any] = []
+    edges: list[Edge] = []
+    edge_endpoints: list[str] = []
     for cid, cell in cells.items():
         if cell.edge:
-            edges.append(Edge(
-                source=cell.source or "",
-                target=cell.target or "",
-                label=cell.label or None,
-                id=str(cid),
-            ))
+            edges.append(
+                Edge(
+                    source=cell.source or "",
+                    target=cell.target or "",
+                    label=cell.label or None,
+                    id=str(cid),
+                )
+            )
             # Record broken endpoints (R1.10): a missing source/target, or one
             # that names a cell id absent from the page.
             if cell.source is None:
@@ -488,14 +484,12 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # Harvest every fontSize token so the ``min-font-size`` rule can flag text
     # below the accessibility floor. The parsed model preserves each cell's raw
     # ``style``, so read the tokens from there rather than from a text regex.
-    font_sizes: List[int] = []
+    font_sizes: list[int] = []
     for cell in cells.values():
         fs = cell.style_map.get("fontSize")
         if fs is not None:
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 font_sizes.append(int(float(fs)))
-            except (TypeError, ValueError):
-                pass
 
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not
     # swallowed here — it is raised so ``parse_artifacts`` records a
@@ -548,12 +542,12 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # Overlay vocabulary coverage (R1.12). Overlay markers come from the
     # ``overlay`` style key of each cell; a term is documented only when it
     # appears as a whole token in the structurally-detected Legend lines.
-    overlay_markers: List[str] = []
+    overlay_markers: list[str] = []
     for cell in cells.values():
         term = cell.style_map.get("overlay")
         if term:
             overlay_markers.append(term)
-    legend_overlay_terms: List[str] = []
+    legend_overlay_terms: list[str] = []
     if legend_lines is not None:
         # The ``Legend`` heading names the box; it documents nothing, so a marker
         # spelled ``legend`` must not count as covered by it.
@@ -561,18 +555,15 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         if body and body[0].strip().casefold() == _LEGEND_HEADING:
             body = body[1:]
         legend_tokens = {
-            tok.casefold()
-            for line in body
-            for tok in re.split(r"[^A-Za-z0-9_\-]+", line)
-            if tok
+            tok.casefold() for line in body for tok in re.split(r"[^A-Za-z0-9_\-]+", line) if tok
         }
         for term in set(overlay_markers):
             if term.casefold() in legend_tokens:
                 legend_overlay_terms.append(term)
     # overlay-rendered (1.14.0, RE-FB-001): which shaped overlay terms the
     # Legend defines, and which marked nodes lack their visible ring cell.
-    legend_declared_overlays: Optional[List[str]] = None
-    unrendered_overlays: List[str] = []
+    legend_declared_overlays: list[str] | None = None
+    unrendered_overlays: list[str] = []
     from rule_engine.constants import OVERLAY_RING_PREFIX as _RING
     from rule_engine.diagram_layout import OVERLAY_TERMS as _SHAPED
 
@@ -586,7 +577,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             if f"{_RING}{cid}" not in ring_ids:
                 unrendered_overlays.append(f"{cid}:{term}")
 
-    parse_errors: List[str] = []
+    parse_errors: list[str] = []
     if companion_parse_failed:
         parse_errors.append("companion-frontmatter")
 
@@ -596,7 +587,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # committed manifests. Flatten the per-cell mapping into one list; file-path
     # (``image``) and ``generic-shape`` refs are carried too but the rule only
     # resolves the manifest-backed kinds (the rest are the verifier's business).
-    icon_ref_list: List[Any] = []
+    icon_ref_list: list[Any] = []
     for cell_refs in _icon_refs.extract_refs(page).values():
         icon_ref_list.extend(cell_refs)
 
@@ -643,7 +634,7 @@ def _parse_markdown(path: str, text: str) -> Artifact:
     text regardless of kind (R3.5).
     """
     block, _body = _kb_validator.split_frontmatter(text)
-    frontmatter: Optional[Dict[str, Any]] = None
+    frontmatter: dict[str, Any] | None = None
     if block is not None:
         fm, _violations = _kb_validator.load_frontmatter(block)
         frontmatter = fm
@@ -678,7 +669,7 @@ def _parse_snapshot(path: str, text: str) -> Artifact:
     unparsable file that leaks a key must not slip through), so both findings
     coexist rather than the parse-error short-circuiting the secret scan.
     """
-    parse_errors: List[str] = []
+    parse_errors: list[str] = []
     try:
         json.loads(text)
     except json.JSONDecodeError as exc:
@@ -757,7 +748,7 @@ def _diagram_artifact_from_error(path: str, cause: str) -> Artifact:
     )
 
 
-def _parse_drawio_artifacts(path: str, text: str) -> List[Artifact]:
+def _parse_drawio_artifacts(path: str, text: str) -> list[Artifact]:
     """Turn a ``.drawio`` file into one Artifact per page (honest-gates R1.3).
 
     A :class:`DrawioParseError` from the parser yields a single diagram Artifact
@@ -775,7 +766,7 @@ def _parse_drawio_artifacts(path: str, text: str) -> List[Artifact]:
         return [artifact]
 
     multi = len(pages) > 1
-    artifacts: List[Artifact] = []
+    artifacts: list[Artifact] = []
     for page in pages:
         try:
             artifact = _parse_drawio_page(path, page, text)
@@ -783,9 +774,7 @@ def _parse_drawio_artifacts(path: str, text: str) -> List[Artifact]:
             artifact = _diagram_artifact_from_error(path, exc.cause)
             artifact.page = page.name
         except Exception as exc:  # geometry construction (R1.8)
-            artifact = _diagram_artifact_from_error(
-                path, f"geometry:{type(exc).__name__}:{exc}"
-            )
+            artifact = _diagram_artifact_from_error(path, f"geometry:{type(exc).__name__}:{exc}")
             artifact.page = page.name
         # Label findings ``<file>#<page>`` for a multi-page file, plain ``<file>``
         # for a single page (so existing output and tests keep their shape).
@@ -794,7 +783,7 @@ def _parse_drawio_artifacts(path: str, text: str) -> List[Artifact]:
     return artifacts
 
 
-def parse_artifacts(path: str) -> List[Artifact]:
+def parse_artifacts(path: str) -> list[Artifact]:
     """Parse a file at ``path`` into a list of :class:`Artifact` (R1.3).
 
     A ``.drawio`` file yields one Artifact per page (labelled ``<file>#<page>``
@@ -833,11 +822,7 @@ def parse_artifacts(path: str) -> List[Artifact]:
     # artifact (R3.5); a binary file there is a ``parse-error: not-text``. Read
     # such files strictly (no ``errors="replace"``) so a binary file is caught.
     in_inventory = _in_inventory_folder(path)
-    strict_text = (
-        source_format is not None
-        or in_inventory
-        or lower.endswith(".json")
-    )
+    strict_text = source_format is not None or in_inventory or lower.endswith(".json")
     if strict_text:
         with open(path, "rb") as fh:
             raw = fh.read()
@@ -858,7 +843,7 @@ def parse_artifacts(path: str) -> List[Artifact]:
             # fall back to lenient decoding so the routing below still applies.
             text = raw.decode("utf-8", errors="replace")
     else:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
 
     if source_format is not None:
@@ -1026,9 +1011,7 @@ def _is_snapshot_manifest(path: str) -> bool:
     ``examples/azure/00-MANIFEST.md``) is a normal KB document and is not
     matched here.
     """
-    return os.path.basename(path).lower() == "00-manifest.md" and _in_inventory_folder(
-        path
-    )
+    return os.path.basename(path).lower() == "00-manifest.md" and _in_inventory_folder(path)
 
 
 def _is_kb_document(path: str) -> bool:
@@ -1050,7 +1033,7 @@ def _json_is_normalized_resource(path: str) -> bool:
     snapshots and are skipped.
     """
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             data = json.loads(fh.read())
     except (OSError, json.JSONDecodeError):
         return False
@@ -1084,12 +1067,12 @@ def _is_snapshot_json(path: str) -> bool:
 # golden-example tests, and CI). Markers cover the common localized "copy"
 # suffixes and numeric duplicates.
 _SCRATCH_NAME_MARKERS = (
-    "копія",       # uk: "copy" (draw.io/Finder on a Ukrainian system)
-    "copy",        # en: "... copy" / "... - Copy"
-    "копия",       # ru
-    "kopie",       # de/nl
-    "copie",       # fr
-    "copia",       # es/it/pt
+    "копія",  # uk: "copy" (draw.io/Finder on a Ukrainian system)
+    "copy",  # en: "... copy" / "... - Copy"
+    "копия",  # ru
+    "kopie",  # de/nl
+    "copie",  # fr
+    "copia",  # es/it/pt
 )
 
 
@@ -1128,7 +1111,7 @@ def _is_reference_artifact(name: str) -> bool:
     return stem.endswith("-reference")
 
 
-def _load_lintignore(workspace_root: str) -> List[str]:
+def _load_lintignore(workspace_root: str) -> list[str]:
     """Read ``<workspace_root>/.lintignore`` (1.13.0): one glob per line.
 
     Globs are ``fnmatch`` patterns relative to the root in POSIX form; ``#``
@@ -1137,11 +1120,11 @@ def _load_lintignore(workspace_root: str) -> List[str]:
     """
     path = os.path.join(workspace_root, LINTIGNORE_NAME)
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             lines = fh.read().splitlines()
     except OSError:
         return []
-    patterns: List[str] = []
+    patterns: list[str] = []
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#"):
@@ -1168,7 +1151,7 @@ def _lintignored(rel: str, is_dir: bool, patterns: Sequence[str]) -> bool:
     return False
 
 
-def discover_artifacts(workspace_root: str) -> List[str]:
+def discover_artifacts(workspace_root: str) -> list[str]:
     """Return the sorted list of lintable ``.drawio``/Markdown/Snapshot files.
 
     Diagrams (``.drawio``), engine-generated Markdown, and inventory Snapshot
@@ -1179,7 +1162,7 @@ def discover_artifacts(workspace_root: str) -> List[str]:
     are preserved ``-reference`` snapshots (frozen comparison baselines that
     are neither linted nor regenerated).
     """
-    found: List[str] = []
+    found: list[str] = []
     ignore = _load_lintignore(workspace_root)
     for dirpath, dirnames, filenames in os.walk(workspace_root):
         rel_dir = os.path.relpath(dirpath, workspace_root)
@@ -1189,9 +1172,9 @@ def discover_artifacts(workspace_root: str) -> List[str]:
             return os.path.join(rel_dir, name) if rel_dir else name
 
         dirnames[:] = [
-            d for d in dirnames
-            if d not in _EXCLUDED_DIRS
-            and not (ignore and _lintignored(_rel(d), True, ignore))
+            d
+            for d in dirnames
+            if d not in _EXCLUDED_DIRS and not (ignore and _lintignored(_rel(d), True, ignore))
         ]
         for name in filenames:
             if _is_scratch_copy(name) or _is_reference_artifact(name):
@@ -1227,9 +1210,9 @@ def discover_artifacts(workspace_root: str) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def _parse_fail_on(raw: str) -> Tuple[Severity, ...]:
+def _parse_fail_on(raw: str) -> tuple[Severity, ...]:
     """Parse a comma-separated severity list into a tuple of :class:`Severity`."""
-    levels: List[Severity] = []
+    levels: list[Severity] = []
     for token in raw.split(","):
         token = token.strip().upper()
         if not token:
@@ -1238,13 +1221,12 @@ def _parse_fail_on(raw: str) -> Tuple[Severity, ...]:
             levels.append(Severity(token))
         except ValueError as exc:
             raise ValueError(
-                f"invalid --fail-on severity '{token}'; expected any of "
-                "CRITICAL, ERROR, WARNING"
+                f"invalid --fail-on severity '{token}'; expected any of CRITICAL, ERROR, WARNING"
             ) from exc
     return tuple(levels) if levels else _DEFAULT_FAIL_ON
 
 
-def _result_fails(result: Dict[str, Any], fail_on: Sequence[Severity]) -> bool:
+def _result_fails(result: dict[str, Any], fail_on: Sequence[Severity]) -> bool:
     """Return True when a lint result should fail the gate for ``fail_on``."""
     if result.get("error"):
         return True
@@ -1264,7 +1246,7 @@ def _format_offenders(offenders: Sequence[Any]) -> str:
     return "[" + ", ".join(str(o) for o in offenders) + "]"
 
 
-def _print_result(result: Dict[str, Any], label: str, failed: bool) -> None:
+def _print_result(result: dict[str, Any], label: str, failed: bool) -> None:
     """Print one lint result in the ``[BLOCKED]``/``[OK]`` human format (R1.13).
 
     A blocked artifact prints its summary line followed by one line per finding::
@@ -1274,9 +1256,7 @@ def _print_result(result: Dict[str, Any], label: str, failed: bool) -> None:
     """
     status = "BLOCKED" if failed else "OK"
     findings = result.get("findings", [])
-    summary = (
-        ", ".join(f"{f['rule']}({f['severity']})" for f in findings) or "no findings"
-    )
+    summary = ", ".join(f"{f['rule']}({f['severity']})" for f in findings) or "no findings"
     print(f"[{status}] {label}: {summary}")
     for f in findings:
         offenders = _format_offenders(f.get("offenders", ()))
@@ -1309,8 +1289,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fail-on",
         default="error,critical",
         metavar="LEVELS",
-        help="comma-separated severities that cause a non-zero exit "
-        "(default: error,critical)",
+        help="comma-separated severities that cause a non-zero exit (default: error,critical)",
     )
     parser.add_argument(
         "--workspace-root",
@@ -1328,7 +1307,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Console entry point for ``rule-engine-lint``.
 
     Returns a process exit code (see module docstring).
@@ -1353,8 +1332,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         require_ruleset(workspace_root=workspace_root)
     except RulesetUnavailableError as exc:
         print(
-            f"rule-engine-lint: {exc}. Every artifact is blocked from "
-            "publication.",
+            f"rule-engine-lint: {exc}. Every artifact is blocked from publication.",
             file=sys.stderr,
         )
         return EXIT_RULESET_UNAVAILABLE
@@ -1375,13 +1353,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         targets = discover_artifacts(workspace_root)
         if not targets:
             print(
-                "rule-engine-lint: no .drawio or Markdown artifacts found under "
-                f"{workspace_root}",
+                f"rule-engine-lint: no .drawio or Markdown artifacts found under {workspace_root}",
             )
             return EXIT_OK
 
     any_failed = False
-    json_results: List[Dict[str, Any]] = []
+    json_results: list[dict[str, Any]] = []
     for target in targets:
         try:
             artifacts = parse_artifacts(target)

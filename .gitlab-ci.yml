@@ -85,6 +85,21 @@ lint:
     - rule-engine-lint --all --fail-on error,critical
 
 # ---------------------------------------------------------------------------
+# Stage: lint (Python)
+#   Standard Python lint stack over src/ and scripts/: ruff (lint + format) and
+#   mypy (ratchet: modules that still fail are listed in pyproject.toml).
+# ---------------------------------------------------------------------------
+lint-python:
+  stage: lint
+  script:
+    - python --version
+    - pip install --upgrade pip
+    - pip install -e ".[dev]"
+    - ruff check src scripts
+    - ruff format --check src scripts
+    - mypy
+
+# ---------------------------------------------------------------------------
 # Stage: validate
 #   Validate the golden examples against the Inventory Schema, confirm the
 #   Inventory Schema is itself a valid JSON Schema, and confirm every

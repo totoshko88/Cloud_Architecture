@@ -24,14 +24,14 @@ building), keeping the deterministic layout hot-path untouched.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, List, Optional, Sequence, Tuple
 
 from .model import DiagramSpec
 
 
-class UncertaintyKind(str, Enum):
+class UncertaintyKind(str, Enum):  # noqa: UP042
     """The kinds of uncertainty the gate detects."""
 
     UNRESOLVED_ROLE = "unresolved_role"
@@ -40,7 +40,7 @@ class UncertaintyKind(str, Enum):
     GUESSED_DIRECTION = "guessed_direction"
 
 
-class ClarifyPolicy(str, Enum):
+class ClarifyPolicy(str, Enum):  # noqa: UP042
     ASK = "ask"
     AUTO = "auto"
     ERROR = "error"
@@ -51,20 +51,18 @@ class Assumption:
     """One uncertainty the engine would resolve by a default."""
 
     kind: UncertaintyKind
-    target_id: str          # node id or edge id the assumption is about
-    question: str           # owner-facing question
-    default: str            # what `auto` picks
-    rationale: str          # why that default is reasonable
+    target_id: str  # node id or edge id the assumption is about
+    question: str  # owner-facing question
+    default: str  # what `auto` picks
+    rationale: str  # why that default is reasonable
 
 
 class ClarifyRequired(Exception):
     """Raised under the ``ask`` policy when at least one assumption exists."""
 
     def __init__(self, assumptions: Sequence[Assumption]):
-        self.assumptions: Tuple[Assumption, ...] = tuple(assumptions)
-        super().__init__(
-            f"{len(self.assumptions)} assumption(s) need owner input before drawing"
-        )
+        self.assumptions: tuple[Assumption, ...] = tuple(assumptions)
+        super().__init__(f"{len(self.assumptions)} assumption(s) need owner input before drawing")
 
 
 #: A role resolver predicate: ``(role) -> bool`` is True when the role resolves
@@ -75,15 +73,14 @@ RoleResolver = Callable[[str], bool]
 
 def _region_has_leaf_container(spec: DiagramSpec, region: str) -> bool:
     """True when ``region`` has a vpc/az leaf a node could be a member of."""
-    return any(
-        c.region == region and c.kind in ("vpc", "az")
-        for c in spec.containers
-    )
+    return any(c.region == region and c.kind in ("vpc", "az") for c in spec.containers)
 
 
 def scan_uncertainties(
-    spec: DiagramSpec, *, role_resolves: Optional[RoleResolver] = None,
-) -> Tuple[Assumption, ...]:
+    spec: DiagramSpec,
+    *,
+    role_resolves: RoleResolver | None = None,
+) -> tuple[Assumption, ...]:
     """Return the assumptions ``spec`` would be built on, in deterministic order.
 
     Detectors (each mirrors the engine's real silent-default site):
@@ -98,30 +95,34 @@ def scan_uncertainties(
       region relationship (both endpoints account-level). Default: the geometric
       classifier's choice.
     """
-    out: List[Assumption] = []
+    out: list[Assumption] = []
     node_by_id = {n.id: n for n in spec.nodes}
 
     for n in sorted(spec.nodes, key=lambda x: x.id):
         if role_resolves is not None and not role_resolves(n.role):
-            out.append(Assumption(
-                kind=UncertaintyKind.UNRESOLVED_ROLE,
-                target_id=n.id,
-                question=f"Node {n.id!r} role {n.role!r} has no provider icon. "
-                         f"Which service icon should it use?",
-                default="boundary icon fallback",
-                rationale="the contract falls back to the enclosing boundary "
-                          "icon when a role does not resolve",
-            ))
+            out.append(
+                Assumption(
+                    kind=UncertaintyKind.UNRESOLVED_ROLE,
+                    target_id=n.id,
+                    question=f"Node {n.id!r} role {n.role!r} has no provider icon. "
+                    f"Which service icon should it use?",
+                    default="boundary icon fallback",
+                    rationale="the contract falls back to the enclosing boundary "
+                    "icon when a role does not resolve",
+                )
+            )
         if n.container is None and n.region and _region_has_leaf_container(spec, n.region):
-            out.append(Assumption(
-                kind=UncertaintyKind.MISSING_MEMBERSHIP,
-                target_id=n.id,
-                question=f"Node {n.id!r} declares no container but region "
-                         f"{n.region!r} has a VPC/AZ. Which does it belong to?",
-                default="geometric tier-band partition",
-                rationale="the engine assigns the node to the tier band its "
-                          "lane lands in when no container is declared",
-            ))
+            out.append(
+                Assumption(
+                    kind=UncertaintyKind.MISSING_MEMBERSHIP,
+                    target_id=n.id,
+                    question=f"Node {n.id!r} declares no container but region "
+                    f"{n.region!r} has a VPC/AZ. Which does it belong to?",
+                    default="geometric tier-band partition",
+                    rationale="the engine assigns the node to the tier band its "
+                    "lane lands in when no container is declared",
+                )
+            )
 
     for e in sorted(spec.edges, key=lambda x: x.id):
         s, t = node_by_id.get(e.source), node_by_id.get(e.target)
@@ -129,16 +130,18 @@ def scan_uncertainties(
             # ambiguous only when neither endpoint carries a region, so the
             # geometric classifier cannot tell same-region from cross-region.
             if not s.region and not t.region:
-                out.append(Assumption(
-                    kind=UncertaintyKind.AMBIGUOUS_EDGE_KIND,
-                    target_id=e.id,
-                    question=f"Edge {e.id!r} ({e.source}->{e.target}) has no "
-                             f"kind_hint and neither endpoint names a region. "
-                             f"Is it a straight / spine / cross-region hop?",
-                    default="geometric classifier",
-                    rationale="classify_edge derives the class from lane/region; "
-                              "with no region it defaults to the in-band class",
-                ))
+                out.append(
+                    Assumption(
+                        kind=UncertaintyKind.AMBIGUOUS_EDGE_KIND,
+                        target_id=e.id,
+                        question=f"Edge {e.id!r} ({e.source}->{e.target}) has no "
+                        f"kind_hint and neither endpoint names a region. "
+                        f"Is it a straight / spine / cross-region hop?",
+                        default="geometric classifier",
+                        rationale="classify_edge derives the class from lane/region; "
+                        "with no region it defaults to the in-band class",
+                    )
+                )
 
     return tuple(out)
 
@@ -147,9 +150,9 @@ def clarify_gate(
     spec: DiagramSpec,
     policy: ClarifyPolicy | str = ClarifyPolicy.AUTO,
     *,
-    role_resolves: Optional[RoleResolver] = None,
-    sink: Optional[List[Assumption]] = None,
-) -> Tuple[Assumption, ...]:
+    role_resolves: RoleResolver | None = None,
+    sink: list[Assumption] | None = None,
+) -> tuple[Assumption, ...]:
     """Run the gate under ``policy`` and return the assumptions found.
 
     * ``ask``   — raise :class:`ClarifyRequired` if any assumption exists.

@@ -19,9 +19,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -44,16 +44,16 @@ class ExampleSkin:
     """Everything a provider supplies on top of the coordinate-free spec."""
 
     spec: DiagramSpec
-    renderers: Dict[str, IconRenderer]        # spec node id -> icon renderer
-    labels: Dict[str, str]                    # spec node id -> display label
-    container_labels: Dict[str, str]          # spec container id -> caption
-    container_styles: Dict[str, str]          # spec container id -> style string
+    renderers: dict[str, IconRenderer]  # spec node id -> icon renderer
+    labels: dict[str, str]  # spec node id -> display label
+    container_labels: dict[str, str]  # spec container id -> caption
+    container_styles: dict[str, str]  # spec container id -> style string
     flow_lines: Sequence[str]
     title: str
     diagram_id: str
     #: Optional presentation skin (1.11.0 WS1). Default None reproduces the
     #: 1.10.12 byte output; a generator may opt into a badge/furniture/edge skin.
-    skin: Optional["object"] = None
+    skin: object | None = None
 
 
 def _edge_from_placed(pe) -> Edge:
@@ -68,9 +68,14 @@ def _edge_from_placed(pe) -> Edge:
     exit_pt, entry_pt = pe.exit, pe.entry
     pts = tuple((int(x), int(y)) for x, y in pe.points)
     return Edge(
-        id=pe.spec.id, source=pe.spec.source, target=pe.spec.target,
-        marker=pe.spec.marker, dashed=pe.spec.dashed,
-        exit=exit_pt, entry=entry_pt, points=pts,
+        id=pe.spec.id,
+        source=pe.spec.source,
+        target=pe.spec.target,
+        marker=pe.spec.marker,
+        dashed=pe.spec.dashed,
+        exit=exit_pt,
+        entry=entry_pt,
+        points=pts,
     )
 
 
@@ -87,28 +92,44 @@ def presented_spec(skin: ExampleSkin) -> DiagramSpec:
 def build(skin: ExampleSkin) -> str:
     """Lay out ``skin.spec`` and serialize the full ``.drawio`` XML."""
     placed = layout(presented_spec(skin), strict=True)
-    boundaries: List[Boundary] = []
+    boundaries: list[Boundary] = []
     for c in skin.spec.containers:
         b = placed.containers[c.id]
-        boundaries.append(Boundary(
-            id=f"boundary-{c.id}", label=skin.container_labels[c.id],
-            x=int(b.x), y=int(b.y), w=int(b.w), h=int(b.h),
-            style=skin.container_styles[c.id], kind=c.kind,
-        ))
+        boundaries.append(
+            Boundary(
+                id=f"boundary-{c.id}",
+                label=skin.container_labels[c.id],
+                x=int(b.x),
+                y=int(b.y),
+                w=int(b.w),
+                h=int(b.h),
+                style=skin.container_styles[c.id],
+                kind=c.kind,
+            )
+        )
     nodes = [
-        Node(id=n.id, label=skin.labels[n.id],
-             x=int(placed.nodes[n.id].x), y=int(placed.nodes[n.id].y),
-             render=skin.renderers[n.id])
+        Node(
+            id=n.id,
+            label=skin.labels[n.id],
+            x=int(placed.nodes[n.id].x),
+            y=int(placed.nodes[n.id].y),
+            render=skin.renderers[n.id],
+        )
         for n in skin.spec.nodes
     ]
     edges = [_edge_from_placed(pe) for pe in placed.edges]
     right = max(int(b.right) for b in placed.containers.values())
     bottom = max(int(b.bottom) for b in placed.containers.values())
     return build_diagram(
-        diagram_id=skin.diagram_id, diagram_name=skin.diagram_id,
-        title=skin.title, boundaries=boundaries, nodes=nodes, edges=edges,
+        diagram_id=skin.diagram_id,
+        diagram_name=skin.diagram_id,
+        title=skin.title,
+        boundaries=boundaries,
+        nodes=nodes,
+        edges=edges,
         flow_lines=list(skin.flow_lines),
-        legend_x=placed.legend_x, legend_w=placed.legend_w,
+        legend_x=placed.legend_x,
+        legend_w=placed.legend_w,
         page_w=max(right, placed.legend_x + placed.legend_w) + _PAGE_MARGIN,
         page_h=bottom + _PAGE_MARGIN,
         skin=skin.skin,
@@ -116,12 +137,14 @@ def build(skin: ExampleSkin) -> str:
     )
 
 
-def run_cli(skin_factory: Callable[[], ExampleSkin], out: Path, prog: str,
-            argv: Optional[Sequence[str]] = None) -> int:
+def run_cli(
+    skin_factory: Callable[[], ExampleSkin], out: Path, prog: str, argv: Sequence[str] | None = None
+) -> int:
     ap = argparse.ArgumentParser(prog=prog)
     ap.add_argument("--stdout", action="store_true")
-    ap.add_argument("--check", action="store_true",
-                    help="compare with the committed file; write nothing")
+    ap.add_argument(
+        "--check", action="store_true", help="compare with the committed file; write nothing"
+    )
     ap.add_argument("--out", default=str(out))
     args = ap.parse_args(argv)
     skin = skin_factory()

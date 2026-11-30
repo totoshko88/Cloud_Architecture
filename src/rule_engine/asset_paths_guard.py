@@ -43,12 +43,11 @@ from __future__ import annotations
 import argparse
 import glob
 import json
-import os
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence
 
 import yaml
 
@@ -94,22 +93,22 @@ EXIT_USAGE = 2
 class AssetRef:
     """One icon file path declared by a mapping."""
 
-    mapping: str          # mapping filename (e.g. "gcp-icons.yaml")
-    resource: str         # resource key (e.g. "object_store")
-    path: str             # declared path, relative to the repo root
-    exists: bool          # whether the file exists under the asset root
+    mapping: str  # mapping filename (e.g. "gcp-icons.yaml")
+    resource: str  # resource key (e.g. "object_store")
+    path: str  # declared path, relative to the repo root
+    exists: bool  # whether the file exists under the asset root
 
 
 @dataclass
 class StencilRef:
     """One OCI stencil slug declared by a mapping's ``stencil`` field."""
 
-    mapping: str          # mapping filename (e.g. "oci-icons.yaml")
-    resource: str         # resource key (e.g. "object_store")
-    manifest: str         # manifest path, relative to the repo root
-    slug: str             # stencil slug expected as a key in the manifest
-    manifest_exists: bool # whether the manifest JSON file exists
-    slug_present: bool    # whether the slug is a key in the manifest
+    mapping: str  # mapping filename (e.g. "oci-icons.yaml")
+    resource: str  # resource key (e.g. "object_store")
+    manifest: str  # manifest path, relative to the repo root
+    slug: str  # stencil slug expected as a key in the manifest
+    manifest_exists: bool  # whether the manifest JSON file exists
+    slug_present: bool  # whether the slug is a key in the manifest
 
 
 def _iter_style_images(entry: object):
@@ -137,9 +136,7 @@ def _is_checkable(path: str) -> bool:
     return not low.startswith(_SKIP_PREFIXES)
 
 
-def _effective_mappings(
-    mappings_dir: Path, overlays: Optional[Sequence[Path]]
-) -> List[tuple]:
+def _effective_mappings(mappings_dir: Path, overlays: Sequence[Path] | None) -> list[tuple]:
     """``[(mapping file name, effective mapping)]`` for the merged mapping tree.
 
     1.10.12: the guard checks the SAME tree the icon resolver renders from —
@@ -156,7 +153,7 @@ def _effective_mappings(
     names = {Path(p).name for p in glob.glob(str(mappings_dir / "*-icons.yaml"))}
     for d in dirs:
         names.update(p.name for p in d.glob("*-icons.yaml"))
-    out: List[tuple] = []
+    out: list[tuple] = []
     for name in sorted(names):
         base_path = mappings_dir / name
         data: dict = {}
@@ -185,8 +182,8 @@ def _effective_mappings(
 def check_mapping_assets(
     mappings_dir: str | Path,
     repo_root: str | Path = REPO_ROOT,
-    overlays: Optional[Sequence[Path]] = None,
-) -> List[AssetRef]:
+    overlays: Sequence[Path] | None = None,
+) -> list[AssetRef]:
     """Return an :class:`AssetRef` for every checkable icon path in the mappings.
 
     Scans the merged tree (``mappings_dir/*-icons.yaml`` plus the
@@ -198,7 +195,7 @@ def check_mapping_assets(
     """
     mappings_dir = Path(mappings_dir)
     repo_root = Path(repo_root)
-    refs: List[AssetRef] = []
+    refs: list[AssetRef] = []
     for map_name, data in _effective_mappings(mappings_dir, overlays):
         for section in ("resources", "containers"):
             table = data.get(section)
@@ -223,8 +220,8 @@ def check_mapping_assets(
 def check_mapping_stencils(
     mappings_dir: str | Path,
     repo_root: str | Path = REPO_ROOT,
-    overlays: Optional[Sequence[Path]] = None,
-) -> List[StencilRef]:
+    overlays: Sequence[Path] | None = None,
+) -> list[StencilRef]:
     """Return a :class:`StencilRef` for every ``stencil: <manifest>#<slug>`` entry.
 
     OCI resolves icons by embedding a decoded stencil (keyed by a title slug)
@@ -243,14 +240,12 @@ def check_mapping_stencils(
             mpath = repo_root / rel_manifest
             try:
                 data = json.loads(mpath.read_text(encoding="utf-8"))
-                manifest_cache[rel_manifest] = (
-                    set(data) if isinstance(data, dict) else None
-                )
+                manifest_cache[rel_manifest] = set(data) if isinstance(data, dict) else None
             except (OSError, ValueError):
                 manifest_cache[rel_manifest] = None
         return manifest_cache[rel_manifest]
 
-    refs: List[StencilRef] = []
+    refs: list[StencilRef] = []
     for map_name, data in _effective_mappings(mappings_dir, overlays):
         for section in ("resources", "containers"):
             table = data.get(section)
@@ -282,7 +277,7 @@ def asset_root_present(repo_root: str | Path = REPO_ROOT) -> bool:
     return (Path(repo_root) / "assets" / "vendor").is_dir()
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for the CI ``asset-paths`` check.
 
     Usage::
@@ -302,20 +297,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # 1.10.12: the default mapping tree is the one the icon resolver renders
     # from — the bundled mappings plus the mappings/local/ overlays — not the
     # workspace's own mappings/ copy (which resolution never reads).
-    parser.add_argument("--mappings", default=None,
-                        help="mappings dir to check (default: the bundled mappings "
-                        "merged with mappings/local/ overlays)")
+    parser.add_argument(
+        "--mappings",
+        default=None,
+        help="mappings dir to check (default: the bundled mappings "
+        "merged with mappings/local/ overlays)",
+    )
     # 1.13.0: ``--workspace-root`` is the flag name every gate accepts;
     # ``--repo-root`` stays as an alias.
-    parser.add_argument("--workspace-root", "--repo-root", dest="repo_root",
-                        default=str(default_root),
-                        help="workspace root (default: the current workspace); "
-                        "--repo-root is an alias")
+    parser.add_argument(
+        "--workspace-root",
+        "--repo-root",
+        dest="repo_root",
+        default=str(default_root),
+        help="workspace root (default: the current workspace); --repo-root is an alias",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    mappings_dir = (
-        Path(args.mappings) if args.mappings is not None else mapping_tree.bundled_dir()
-    )
+    mappings_dir = Path(args.mappings) if args.mappings is not None else mapping_tree.bundled_dir()
     if args.mappings is None:
         for warning in mapping_tree.no_effect_edits(
             Path(args.repo_root) / "mappings", mappings_dir
@@ -336,13 +335,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     missing = [r for r in refs if not r.exists]
     if missing:
-        print("BLOCKING: mapping icon file(s) not found under the asset root:",
-              file=sys.stderr)
+        print("BLOCKING: mapping icon file(s) not found under the asset root:", file=sys.stderr)
         for r in missing:
             print(f"    - {r.mapping} [{r.resource}] -> {r.path}", file=sys.stderr)
         print(
-            "Run scripts/fetch_assets.py to populate the pack, or fix the path in "
-            "the mapping.",
+            "Run scripts/fetch_assets.py to populate the pack, or fix the path in the mapping.",
             file=sys.stderr,
         )
         return EXIT_MISSING
@@ -353,15 +350,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # a missing manifest means fetch_assets has not decoded the library yet.
     present_manifest = [r for r in stencil_refs if r.manifest_exists]
     bad_slugs = [r for r in present_manifest if not r.slug_present]
-    skipped_manifests = sorted(
-        {r.manifest for r in stencil_refs if not r.manifest_exists}
-    )
+    skipped_manifests = sorted({r.manifest for r in stencil_refs if not r.manifest_exists})
     if bad_slugs:
-        print("BLOCKING: mapping stencil slug(s) not found in the decoded manifest:",
-              file=sys.stderr)
+        print(
+            "BLOCKING: mapping stencil slug(s) not found in the decoded manifest:", file=sys.stderr
+        )
         for r in bad_slugs:
-            print(f"    - {r.mapping} [{r.resource}] -> {r.manifest}#{r.slug}",
-                  file=sys.stderr)
+            print(f"    - {r.mapping} [{r.resource}] -> {r.manifest}#{r.slug}", file=sys.stderr)
         print(
             "Run scripts/fetch_assets.py to (re)decode the library, or fix the slug "
             "in the mapping.",
@@ -375,10 +370,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
 
     checked_slugs = len(present_manifest)
-    tail = (f"; all {checked_slugs} stencil slug(s) present"
-            if checked_slugs else "")
-    print(f"OK: all {checkable} mapping icon file path(s) exist under the asset "
-          f"root{tail}.")
+    tail = f"; all {checked_slugs} stencil slug(s) present" if checked_slugs else ""
+    print(f"OK: all {checkable} mapping icon file path(s) exist under the asset root{tail}.")
     return EXIT_OK
 
 

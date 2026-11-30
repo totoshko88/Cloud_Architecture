@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from rule_engine.diagram_layout import OciStencilIcon  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ha_multiregion_common import mapping_container_styles, ProviderSkin, run_cli  # noqa: E402
+from ha_multiregion_common import ProviderSkin, mapping_container_styles, run_cli  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,13 +66,11 @@ _OCI_SLUGS = {
     "sec": "vault",
     "cache": "autonomous-db",
 }
-RENDERERS = {
-    role: OciStencilIcon(_STENCILS, slug, "#F80000")
-    for role, slug in _OCI_SLUGS.items()
-}
+RENDERERS = {role: OciStencilIcon(_STENCILS, slug, "#F80000") for role, slug in _OCI_SLUGS.items()}
 CONTAINER_STYLES = mapping_container_styles("oci")
-SKIN = ProviderSkin("oci", RENDERERS, CONTAINER_STYLES,
-                    "Compartment acme-prod", "us-ashburn-1", "us-phoenix-1")
+SKIN = ProviderSkin(
+    "oci", RENDERERS, CONTAINER_STYLES, "Compartment acme-prod", "us-ashburn-1", "us-phoenix-1"
+)
 STEM = "02-oci-ha-multiregion"
 OUT_DIR = REPO_ROOT / "examples" / "oci"
 

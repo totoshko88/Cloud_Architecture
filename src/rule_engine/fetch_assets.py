@@ -41,8 +41,9 @@ import urllib.parse
 import urllib.request
 import zipfile
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 import yaml
 
@@ -81,9 +82,7 @@ class PackPinError(RuntimeError):
         self.provider = provider
         self.expected = expected
         self.actual = actual
-        super().__init__(
-            f"{provider}: pack pin mismatch: expected {expected}, got {actual}"
-        )
+        super().__init__(f"{provider}: pack pin mismatch: expected {expected}, got {actual}")
 
 
 class InsecureURLError(RuntimeError):
@@ -128,7 +127,7 @@ def default_opener() -> urllib.request.OpenerDirector:
 # ---------------------------------------------------------------------------
 
 
-def _pin_for(provider: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+def _pin_for(provider: str, spec: dict[str, Any]) -> dict[str, Any]:
     """Return the ``{sha256, size}`` Pack_Pin for a provider, or refuse.
 
     A provider whose ``sha256``/``size`` keys are absent or empty has no pin;
@@ -162,11 +161,11 @@ def _hash_file(path: Path) -> tuple[str, int]:
 
 def _download_verified(
     url: str,
-    pin: Dict[str, Any],
+    pin: dict[str, Any],
     cache_dir: Path,
     *,
     provider: str = "?",
-    opener: Optional[urllib.request.OpenerDirector] = None,
+    opener: urllib.request.OpenerDirector | None = None,
     timeout: int = 120,
 ) -> Path:
     """Download ``url``, verify against ``pin``, and land it at ``<sha256>.zip``.
@@ -197,12 +196,10 @@ def _download_verified(
         cached.unlink()
 
     op = opener or default_opener()
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "rule-engine-asset-fetcher"}
-    )
+    req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetcher"})
     h = hashlib.sha256()
     size = 0
-    tmp = tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False)
+    tmp = tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False)  # noqa: SIM115
     tmp_path = Path(tmp.name)
     try:
         with op.open(req, timeout=timeout) as resp:
@@ -235,7 +232,7 @@ def _download_no_pin(
     url: str,
     cache_dir: Path,
     *,
-    opener: Optional[urllib.request.OpenerDirector] = None,
+    opener: urllib.request.OpenerDirector | None = None,
     timeout: int = 120,
 ) -> Path:
     """Download ``url`` over HTTPS with **no** pin to verify against.
@@ -253,10 +250,8 @@ def _download_no_pin(
         raise InsecureURLError(url)
     cache_dir.mkdir(parents=True, exist_ok=True)
     op = opener or default_opener()
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "rule-engine-asset-fetcher"}
-    )
-    tmp = tempfile.NamedTemporaryFile(
+    req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetcher"})
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115
         dir=cache_dir, prefix="download-", suffix=".zip", delete=False
     )
     tmp_path = Path(tmp.name)
@@ -337,9 +332,7 @@ def _unpack(archive_path: Path, out_dir: Path) -> int:
         return _unpack_zip(archive_path, out_dir)
     if magic[:2] == b"\x1f\x8b":  # gzip (.tar.gz / .tgz)
         return _unpack_tar(archive_path, out_dir)
-    raise ValueError(
-        f"{archive_path}: not a ZIP or gzip tarball (magic {magic!r})"
-    )
+    raise ValueError(f"{archive_path}: not a ZIP or gzip tarball (magic {magic!r})")
 
 
 def _unpack_zip(zip_path: Path, out_dir: Path) -> int:
@@ -381,6 +374,7 @@ def _unpack_tar(tar_path: Path, out_dir: Path) -> int:
         # colorizer reads it at ``package/icons/<slug>.svg``, and the mappings
         # reference the colorized OUTPUT, not the raw tree.
         import re as _re
+
         file_names = [m.name for m in members if m.isfile()]
         strip_prefix = ""
         if file_names:
@@ -397,7 +391,11 @@ def _unpack_tar(tar_path: Path, out_dir: Path) -> int:
                 continue
             if "__MACOSX" in name or name.endswith(".DS_Store"):
                 continue
-            rel = name[len(strip_prefix):] if strip_prefix and name.startswith(strip_prefix) else name
+            rel = (
+                name[len(strip_prefix) :]
+                if strip_prefix and name.startswith(strip_prefix)
+                else name
+            )
             if not rel:
                 continue
             target = (out_dir / rel).resolve()
@@ -428,7 +426,7 @@ def _slugify(title: str) -> str:
     return core
 
 
-def extract_oci_stencils(library_xml: Path) -> Dict[str, Dict[str, Any]]:
+def extract_oci_stencils(library_xml: Path) -> dict[str, dict[str, Any]]:
     """Decode an OCI ``OCI Library.xml`` into ``slug -> {title, w, h, xml}``.
 
     ``xml`` is the decoded ``<mxGraphModel>`` group for the shape, ready to embed
@@ -439,7 +437,7 @@ def extract_oci_stencils(library_xml: Path) -> Dict[str, Dict[str, Any]]:
     if not m:
         raise ValueError(f"{library_xml} is not a draw.io <mxlibrary>")
     entries = json.loads(m.group(1))
-    out: Dict[str, Dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for entry in entries:
         title = entry.get("title") or ""
         payload = entry.get("xml")
@@ -452,12 +450,15 @@ def extract_oci_stencils(library_xml: Path) -> Dict[str, Dict[str, Any]]:
             decoded = _decode_drawio_payload(payload)
         except (ValueError, zlib.error, base64.binascii.Error):
             continue
-        out.setdefault(slug, {
-            "title": title,
-            "w": entry.get("w"),
-            "h": entry.get("h"),
-            "xml": decoded,
-        })
+        out.setdefault(
+            slug,
+            {
+                "title": title,
+                "w": entry.get("w"),
+                "h": entry.get("h"),
+                "xml": decoded,
+            },
+        )
     return out
 
 
@@ -467,8 +468,8 @@ _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 def colorize_opensource_icons(
     pack_root: Path,
     out_dir: Path,
-    curated: Sequence[Dict[str, Any]],
-) -> Dict[str, Dict[str, Any]]:
+    curated: Sequence[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
     """Colorize curated monochrome Simple Icons silhouettes to their brand hex.
 
     Simple Icons ships every brand as a **monochrome single-fill** silhouette
@@ -488,7 +489,7 @@ def colorize_opensource_icons(
     out_dir.mkdir(parents=True, exist_ok=True)
     # Simple Icons npm layout: icons/<slug>.svg (monochrome path, no fill attr).
     icons_dir = pack_root / "icons"
-    result: Dict[str, Dict[str, Any]] = {}
+    result: dict[str, dict[str, Any]] = {}
     for item in curated:
         slug = str(item.get("slug") or "").strip()
         hex_ = str(item.get("hex") or "").strip()
@@ -516,7 +517,7 @@ def colorize_opensource_icons(
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
-def load_sources(path: Path) -> Dict[str, Any]:
+def load_sources(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(f"asset sources config not found: {path}")
     with open(path, encoding="utf-8") as fh:
@@ -528,13 +529,13 @@ def load_sources(path: Path) -> Dict[str, Any]:
 
 def fetch_provider(
     key: str,
-    spec: Dict[str, Any],
+    spec: dict[str, Any],
     asset_root: Path,
     cache_dir: Path,
     *,
     force: bool = False,
-    opener: Optional[urllib.request.OpenerDirector] = None,
-) -> Dict[str, Any]:
+    opener: urllib.request.OpenerDirector | None = None,
+) -> dict[str, Any]:
     """Fetch and unpack one provider pack; extract OCI stencils when applicable.
 
     The pack is verified against its pinned ``sha256``/``size`` before it is
@@ -556,7 +557,7 @@ def fetch_provider(
     zip_path = _download_verified(url, pin, cache_dir, provider=key, opener=opener)
 
     n = _unpack_fresh(zip_path, out_dir)
-    result: Dict[str, Any] = {"provider": key, "files": n, "unpacked": str(out_dir)}
+    result: dict[str, Any] = {"provider": key, "files": n, "unpacked": str(out_dir)}
 
     if spec.get("kind") == "drawio-library":
         lib_rel = spec.get("library_xml")
@@ -593,12 +594,12 @@ def fetch_provider(
 def fetch_all(
     root: Path,
     *,
-    only: Optional[Sequence[str]] = None,
-    asset_root: Optional[Path] = None,
-    cache_dir: Optional[Path] = None,
+    only: Sequence[str] | None = None,
+    asset_root: Path | None = None,
+    cache_dir: Path | None = None,
     force: bool = False,
-    opener: Optional[urllib.request.OpenerDirector] = None,
-) -> List[str]:
+    opener: urllib.request.OpenerDirector | None = None,
+) -> list[str]:
     """Fetch every (or ``only``) provider pack into ``root``. Returns failed keys.
 
     ``root`` is the working workspace root that holds ``mappings/asset-sources.yaml``
@@ -618,32 +619,32 @@ def fetch_all(
         raise ValueError(f"unknown provider(s): {', '.join(unknown)}")
 
     print(f"Asset root: {a_root}")
-    failures: List[str] = []
+    failures: list[str] = []
     for key in keys:
         try:
-            fetch_provider(
-                key, providers[key], a_root, c_dir, force=force, opener=opener
-            )
+            fetch_provider(key, providers[key], a_root, c_dir, force=force, opener=opener)
         except Exception as exc:  # noqa: BLE001 - report and continue
             print(f"  [{key}] FAILED: {exc}", file=sys.stderr)
             failures.append(key)
     return failures
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rule-engine-fetch-assets",
         description="Download & unpack official provider icon packs "
         "(per mappings/asset-sources.yaml).",
     )
-    parser.add_argument("--workspace", default=".",
-                        help="workspace root holding mappings/asset-sources.yaml "
-                        "(default: current directory)")
-    parser.add_argument("--root", default=None,
-                        help="asset root (overrides config asset_root)")
+    parser.add_argument(
+        "--workspace",
+        default=".",
+        help="workspace root holding mappings/asset-sources.yaml (default: current directory)",
+    )
+    parser.add_argument("--root", default=None, help="asset root (overrides config asset_root)")
     parser.add_argument("--cache", default=None, help="ZIP cache directory")
-    parser.add_argument("--only", nargs="+", default=None, metavar="PROVIDER",
-                        help="fetch only these provider keys")
+    parser.add_argument(
+        "--only", nargs="+", default=None, metavar="PROVIDER", help="fetch only these provider keys"
+    )
     parser.add_argument("--force", action="store_true", help="re-download even if cached")
     args = parser.parse_args(argv)
 
@@ -661,8 +662,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_USAGE
 
     if failures:
-        print(f"rule-engine-fetch-assets: {len(failures)} provider(s) failed: "
-              f"{', '.join(failures)}", file=sys.stderr)
+        print(
+            f"rule-engine-fetch-assets: {len(failures)} provider(s) failed: {', '.join(failures)}",
+            file=sys.stderr,
+        )
         return EXIT_FAIL
     print("rule-engine-fetch-assets: done.")
     return EXIT_OK

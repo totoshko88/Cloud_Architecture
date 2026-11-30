@@ -32,9 +32,10 @@ Dependency: PyYAML (already a runtime dependency of the engine).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any
 
 import yaml
 
@@ -53,7 +54,7 @@ __all__ = [
 
 # The twelve required frontmatter keys (kb-frontmatter.md § Required Frontmatter
 # / Requirement 8 AC1). Kept identical to ``linter.REQUIRED_FRONTMATTER_KEYS``.
-REQUIRED_FRONTMATTER_KEYS: Tuple[str, ...] = (
+REQUIRED_FRONTMATTER_KEYS: tuple[str, ...] = (
     "id",
     "title",
     "kb_namespace",
@@ -118,7 +119,7 @@ class KbViolation:
     """
 
     constraint: str
-    key: Optional[str]
+    key: str | None
     detail: str
 
     def __str__(self) -> str:  # pragma: no cover - formatting only
@@ -144,16 +145,12 @@ class _KbLoader(yaml.SafeLoader):
 # Copy the resolver map so we do not mutate ``SafeLoader``'s shared class state,
 # then drop every implicit resolver that would produce a ``timestamp``.
 _KbLoader.yaml_implicit_resolvers = {
-    first_char: [
-        (tag, regexp)
-        for tag, regexp in resolvers
-        if tag != "tag:yaml.org,2002:timestamp"
-    ]
+    first_char: [(tag, regexp) for tag, regexp in resolvers if tag != "tag:yaml.org,2002:timestamp"]
     for first_char, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
 
 
-def split_frontmatter(text: str) -> Tuple[Optional[str], str]:
+def split_frontmatter(text: str) -> tuple[str | None, str]:
     """Split ``text`` into ``(frontmatter_block, body)``.
 
     Strips a leading UTF-8 BOM (Requirement 2.6) and matches a CRLF-tolerant
@@ -171,7 +168,7 @@ def split_frontmatter(text: str) -> Tuple[Optional[str], str]:
     return block, body
 
 
-def load_frontmatter(block: str) -> Tuple[Optional[dict], List[KbViolation]]:
+def load_frontmatter(block: str) -> tuple[dict | None, list[KbViolation]]:
     """Parse a frontmatter block with :class:`_KbLoader`.
 
     Returns ``(mapping, [])`` on success. A ``yaml.YAMLError`` or a document that
@@ -188,9 +185,7 @@ def load_frontmatter(block: str) -> Tuple[Optional[dict], List[KbViolation]]:
             detail += f" (line {mark.line + 1}, column {mark.column + 1})"
         return None, [KbViolation("yaml-parse", None, detail)]
     if loaded is None:
-        return None, [
-            KbViolation("yaml-parse", None, "frontmatter block is empty")
-        ]
+        return None, [KbViolation("yaml-parse", None, "frontmatter block is empty")]
     if not isinstance(loaded, Mapping):
         return None, [
             KbViolation(
@@ -221,26 +216,22 @@ def _is_empty_value(value: Any) -> bool:
     return False
 
 
-def validate_frontmatter(fm: Mapping) -> List[KbViolation]:
+def validate_frontmatter(fm: Mapping) -> list[KbViolation]:
     """Validate a parsed frontmatter mapping against the contract."""
-    violations: List[KbViolation] = []
+    violations: list[KbViolation] = []
 
     # Presence + non-empty (§ Required Frontmatter). ``related_docs: []`` is
     # allowed, so the empty check exempts an empty list.
     for key in REQUIRED_FRONTMATTER_KEYS:
         if key not in fm:
-            violations.append(
-                KbViolation("missing-key", key, f"required key {key!r} is absent")
-            )
+            violations.append(KbViolation("missing-key", key, f"required key {key!r} is absent"))
             continue
         value = fm[key]
         if key == "related_docs" and isinstance(value, list):
             # An empty related_docs list is allowed; count rule checks bounds.
             pass
         elif _is_empty_value(value):
-            violations.append(
-                KbViolation("empty-key", key, f"required key {key!r} is empty")
-            )
+            violations.append(KbViolation("empty-key", key, f"required key {key!r} is empty"))
 
     # status enumeration.
     if "status" in fm and not _is_empty_value(fm["status"]):
@@ -270,9 +261,7 @@ def validate_frontmatter(fm: Mapping) -> List[KbViolation]:
             )
 
     # List type + count for tags / related_docs.
-    violations.extend(
-        _validate_list(fm, "tags", _TAGS_BOUNDS, "tags-count")
-    )
+    violations.extend(_validate_list(fm, "tags", _TAGS_BOUNDS, "tags-count"))
     violations.extend(
         _validate_list(fm, "related_docs", _RELATED_DOCS_BOUNDS, "related_docs-count")
     )
@@ -285,7 +274,7 @@ def validate_frontmatter(fm: Mapping) -> List[KbViolation]:
     return violations
 
 
-def _validate_change_log(fm: Mapping) -> List[KbViolation]:
+def _validate_change_log(fm: Mapping) -> list[KbViolation]:
     """Validate the optional ``change_log`` key (Requirement 7.1, 7.2, 7.3).
 
     Absent: no finding. Present, it must be a list of ``{date, note}`` mappings,
@@ -304,7 +293,7 @@ def _validate_change_log(fm: Mapping) -> List[KbViolation]:
                 f"got {type(value).__name__}",
             )
         ]
-    violations: List[KbViolation] = []
+    violations: list[KbViolation] = []
     for index, entry in enumerate(value):
         if not isinstance(entry, Mapping):
             violations.append(
@@ -336,7 +325,7 @@ def _validate_change_log(fm: Mapping) -> List[KbViolation]:
     return violations
 
 
-def _validate_external_refs(fm: Mapping) -> List[KbViolation]:
+def _validate_external_refs(fm: Mapping) -> list[KbViolation]:
     """Validate the optional ``external_refs`` key (Requirement 7.1, 7.3).
 
     Absent: no finding. Present, it must be a list (of URLs or citations); a
@@ -370,8 +359,8 @@ def _valid_iso_date(value: Any) -> bool:
 
 
 def _validate_list(
-    fm: Mapping, key: str, bounds: Tuple[int, int], count_constraint: str
-) -> List[KbViolation]:
+    fm: Mapping, key: str, bounds: tuple[int, int], count_constraint: str
+) -> list[KbViolation]:
     """Validate that ``fm[key]`` is a list whose length is within ``bounds``."""
     if key not in fm:
         return []
@@ -414,7 +403,7 @@ _DELIM_CELL_RE = re.compile(r"^\s*:?-+:?\s*$")
 _LIST_ITEM_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<marker>[-*+]|\d+[.)])\s+\S")
 
 
-def _mask_fences(body: str) -> Tuple[List[str], bool]:
+def _mask_fences(body: str) -> tuple[list[str], bool]:
     """Return ``(lines_outside_fences, has_fenced_block)``.
 
     Lines inside a fenced code block are replaced with an empty string so
@@ -423,7 +412,7 @@ def _mask_fences(body: str) -> Tuple[List[str], bool]:
     body contained at least one fenced block (for ``anti-patterns-missing``).
     """
     lines = body.splitlines()
-    out: List[str] = []
+    out: list[str] = []
     in_fence = False
     fence_token = ""
     has_fence = False
@@ -445,9 +434,9 @@ def _mask_fences(body: str) -> Tuple[List[str], bool]:
     return out, has_fence
 
 
-def _iter_atx_headings(lines: List[str]) -> List[Tuple[int, int, str]]:
+def _iter_atx_headings(lines: list[str]) -> list[tuple[int, int, str]]:
     """Return ``(line_index, level, text)`` for every ATX heading."""
-    headings: List[Tuple[int, int, str]] = []
+    headings: list[tuple[int, int, str]] = []
     for i, line in enumerate(lines):
         m = _ATX_RE.match(line)
         if m:
@@ -455,10 +444,10 @@ def _iter_atx_headings(lines: List[str]) -> List[Tuple[int, int, str]]:
     return headings
 
 
-def _count_h1(lines: List[str]) -> int:
+def _count_h1(lines: list[str]) -> int:
     """Count H1 headings: ATX ``# `` and Setext ``===`` underlines."""
     count = 0
-    for i, level, _text in _iter_atx_headings(lines):
+    for _i, level, _text in _iter_atx_headings(lines):
         if level == 1:
             count += 1
     # Setext H1: a non-blank text line immediately followed by a line of ``=``.
@@ -475,7 +464,7 @@ def _words(text: str) -> int:
     return len(re.findall(r"\S+", text))
 
 
-def _all_headings(lines: List[str]) -> List[Tuple[int, int, str]]:
+def _all_headings(lines: list[str]) -> list[tuple[int, int, str]]:
     """Return ``(line_index, level, text)`` for ATX and Setext headings, in order."""
     headings = list(_iter_atx_headings(lines))
     atx_lines = {i for i, _l, _t in headings}
@@ -498,7 +487,7 @@ def _all_headings(lines: List[str]) -> List[Tuple[int, int, str]]:
     return headings
 
 
-def _section_word_counts(lines: List[str]) -> dict:
+def _section_word_counts(lines: list[str]) -> dict:
     """Map a heading's casefolded text to the word count of its section body.
 
     A section runs from just after its heading line to the next heading of the
@@ -517,11 +506,11 @@ def _section_word_counts(lines: List[str]) -> dict:
     return counts
 
 
-def _max_list_depth(lines: List[str]) -> int:
+def _max_list_depth(lines: list[str]) -> int:
     """Return the deepest list nesting level (1 = top-level item)."""
     # A stack of indentation widths; each new deeper indent is one more level.
     max_depth = 0
-    indent_stack: List[int] = []
+    indent_stack: list[int] = []
     for line in lines:
         m = _LIST_ITEM_RE.match(line)
         if not m:
@@ -542,9 +531,9 @@ def _max_list_depth(lines: List[str]) -> int:
     return max_depth
 
 
-def _table_violations(lines: List[str]) -> List[KbViolation]:
+def _table_violations(lines: list[str]) -> list[KbViolation]:
     """Detect GFM tables wider than five columns or with a merged (ragged) cell."""
-    violations: List[KbViolation] = []
+    violations: list[KbViolation] = []
     i = 0
     n = len(lines)
     seen_over_wide = False
@@ -593,7 +582,7 @@ def _is_delimiter_row(line: str) -> bool:
     return bool(cells) and all(_DELIM_CELL_RE.match(c) for c in cells)
 
 
-def _row_cells(line: str) -> List[str]:
+def _row_cells(line: str) -> list[str]:
     """Split a GFM table row into its cells, dropping the outer empty edges."""
     stripped = line.strip()
     if stripped.startswith("|"):
@@ -603,9 +592,9 @@ def _row_cells(line: str) -> List[str]:
     return [c.strip() for c in stripped.split("|")]
 
 
-def validate_structure(body: str) -> List[KbViolation]:
+def validate_structure(body: str) -> list[KbViolation]:
     """Validate the document body against the six structural rules (R2.4)."""
-    violations: List[KbViolation] = []
+    violations: list[KbViolation] = []
     lines, has_fence = _mask_fences(body)
 
     # doc-length: total words over prose outside fences.
@@ -689,7 +678,7 @@ def validate_structure(body: str) -> List[KbViolation]:
 # ---------------------------------------------------------------------------
 
 
-def validate_document(text: str) -> List[KbViolation]:
+def validate_document(text: str) -> list[KbViolation]:
     """Validate a whole KB document (frontmatter + structure).
 
     Returns every :class:`KbViolation`; an empty list means the document
@@ -699,13 +688,11 @@ def validate_document(text: str) -> List[KbViolation]:
     still run on the body).
     """
     block, body = split_frontmatter(text)
-    violations: List[KbViolation] = []
+    violations: list[KbViolation] = []
     if block is None:
         # No frontmatter at all: every required key is missing.
         for key in REQUIRED_FRONTMATTER_KEYS:
-            violations.append(
-                KbViolation("missing-key", key, f"required key {key!r} is absent")
-            )
+            violations.append(KbViolation("missing-key", key, f"required key {key!r} is absent"))
     else:
         fm, load_violations = load_frontmatter(block)
         if fm is None:

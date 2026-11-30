@@ -40,13 +40,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import html
 import urllib.parse
 import zlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Tuple
 from xml.parsers import expat
 
 __all__ = [
@@ -74,7 +75,7 @@ class DrawioParseError(ValueError):
     surface it as the reason of a ``parse-error`` finding.
     """
 
-    def __init__(self, cause: str, *, path: str = "", page: Optional[str] = None) -> None:
+    def __init__(self, cause: str, *, path: str = "", page: str | None = None) -> None:
         self.cause = cause
         self.path = path
         self.page = page
@@ -98,9 +99,9 @@ class Geom:
     w: float = 0.0
     h: float = 0.0
     relative: bool = False
-    points: Tuple[Tuple[float, float], ...] = ()  # only <Array as="points">
-    source_point: Optional[Tuple[float, float]] = None
-    target_point: Optional[Tuple[float, float]] = None
+    points: tuple[tuple[float, float], ...] = ()  # only <Array as="points">
+    source_point: tuple[float, float] | None = None
+    target_point: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -114,14 +115,14 @@ class Cell:
     style_map: Mapping[str, str]
     vertex: bool
     edge: bool
-    source: Optional[str]
-    target: Optional[str]
-    geom: Optional[Geom]
-    wrapper: Optional[str]  # "UserObject" | "object" | None
+    source: str | None
+    target: str | None
+    geom: Geom | None
+    wrapper: str | None  # "UserObject" | "object" | None
     wrapper_attrs: Mapping[str, str] = field(default_factory=dict)
 
     @property
-    def lines(self) -> Tuple[str, ...]:
+    def lines(self) -> tuple[str, ...]:
         """The label split into lines (empty tuple for an empty label)."""
         if not self.label:
             return ()
@@ -175,21 +176,21 @@ class _Node:
 
     def __init__(self, tag: str, attrs: Mapping[str, str]) -> None:
         self.tag = tag
-        self.attrs: Dict[str, str] = dict(attrs)
-        self.children: List["_Node"] = []
+        self.attrs: dict[str, str] = dict(attrs)
+        self.children: list[_Node] = []
         self.text: str = ""
 
-    def find_all(self, tag: str) -> List["_Node"]:
+    def find_all(self, tag: str) -> list[_Node]:
         return [c for c in self.children if c.tag == tag]
 
-    def find(self, tag: str) -> Optional["_Node"]:
+    def find(self, tag: str) -> _Node | None:
         for c in self.children:
             if c.tag == tag:
                 return c
         return None
 
 
-def _parse_xml(data: str, *, path: str, page: Optional[str]) -> _Node:
+def _parse_xml(data: str, *, path: str, page: str | None) -> _Node:
     """Parse ``data`` into a ``_Node`` tree with DTD/entity handlers that reject.
 
     Any DTD, internal entity declaration or external entity reference raises
@@ -205,13 +206,13 @@ def _parse_xml(data: str, *, path: str, page: Optional[str]) -> _Node:
     parser.EntityDeclHandler = _reject_dtd  # type: ignore[assignment]
     parser.ExternalEntityRefHandler = _reject_dtd  # type: ignore[assignment]
     parser.UnparsedEntityDeclHandler = _reject_dtd  # type: ignore[assignment]
-    try:
+    with contextlib.suppress(
+        AttributeError, expat.ExpatError
+    ):  # pragma: no cover - platform dependent
         parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
-    except (AttributeError, expat.ExpatError):  # pragma: no cover - platform dependent
-        pass
 
-    root_holder: List[_Node] = []
-    stack: List[_Node] = []
+    root_holder: list[_Node] = []
+    stack: list[_Node] = []
 
     def _start(tag: str, attrs: Mapping[str, str]) -> None:
         node = _Node(tag, attrs)
@@ -261,7 +262,7 @@ class _LabelStripper(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
-        self._parts: List[str] = []
+        self._parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: object) -> None:
         if tag.lower() in self._BREAK_START:
@@ -313,16 +314,16 @@ def _decode_label(raw: str, is_html: bool) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def _split_style(style: str) -> List[str]:
+def _split_style(style: str) -> list[str]:
     """Split a draw.io style on ``;``, but only outside parentheses.
 
     ``shape=stencil(...)`` values embed ``;`` inside the ``stencil(...)`` payload,
     so a naive ``split(";")`` would shred them. Depth-tracking on ``(`` / ``)``
     keeps such a value whole.
     """
-    tokens: List[str] = []
+    tokens: list[str] = []
     depth = 0
-    current: List[str] = []
+    current: list[str] = []
     for ch in style:
         if ch == "(":
             depth += 1
@@ -339,13 +340,13 @@ def _split_style(style: str) -> List[str]:
     return [t for t in tokens if t]
 
 
-def _parse_style(style: str) -> Dict[str, str]:
+def _parse_style(style: str) -> dict[str, str]:
     """Parse ``key=value;`` pairs; a bare leading token is stored as ``{token: ""}``.
 
     So ``"text" in style_map`` is a structural test rather than a substring match,
     and ``shape=stencil(...)`` is kept whole (split only outside parentheses).
     """
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for token in _split_style(style or ""):
         if "=" in token:
             key, _, value = token.partition("=")
@@ -360,26 +361,22 @@ def _parse_style(style: str) -> Dict[str, str]:
 # --------------------------------------------------------------------------- #
 
 
-def _num(value: Optional[str], *, path: str, page: Optional[str]) -> Optional[float]:
+def _num(value: str | None, *, path: str, page: str | None) -> float | None:
     if value is None:
         return None
     try:
         return float(value)
     except (TypeError, ValueError) as exc:
-        raise DrawioParseError(
-            f"non-numeric-geometry:{value!r}", path=path, page=page
-        ) from exc
+        raise DrawioParseError(f"non-numeric-geometry:{value!r}", path=path, page=page) from exc
 
 
-def _point(node: _Node, *, path: str, page: Optional[str]) -> Tuple[float, float]:
+def _point(node: _Node, *, path: str, page: str | None) -> tuple[float, float]:
     x = _num(node.attrs.get("x"), path=path, page=page) or 0.0
     y = _num(node.attrs.get("y"), path=path, page=page) or 0.0
     return (x, y)
 
 
-def _parse_geom(
-    cell_node: _Node, *, path: str, page: Optional[str]
-) -> Optional[Geom]:
+def _parse_geom(cell_node: _Node, *, path: str, page: str | None) -> Geom | None:
     geom_node = cell_node.find("mxGeometry")
     if geom_node is None:
         return None
@@ -389,9 +386,9 @@ def _parse_geom(
     h = _num(geom_node.attrs.get("height"), path=path, page=page) or 0.0
     relative = geom_node.attrs.get("relative") == "1"
 
-    points: List[Tuple[float, float]] = []
-    source_point: Optional[Tuple[float, float]] = None
-    target_point: Optional[Tuple[float, float]] = None
+    points: list[tuple[float, float]] = []
+    source_point: tuple[float, float] | None = None
+    target_point: tuple[float, float] | None = None
     for child in geom_node.children:
         if child.tag == "Array" and child.attrs.get("as") == "points":
             for pt in child.find_all("mxPoint"):
@@ -425,12 +422,12 @@ _WRAPPER_TAGS = ("UserObject", "object")
 def _build_cell(
     cell_node: _Node,
     *,
-    wrapper: Optional[str],
+    wrapper: str | None,
     wrapper_attrs: Mapping[str, str],
-    override_id: Optional[str],
-    override_label: Optional[str],
+    override_id: str | None,
+    override_label: str | None,
     path: str,
-    page: Optional[str],
+    page: str | None,
 ) -> Cell:
     attrs = cell_node.attrs
     cid = override_id if override_id is not None else attrs.get("id", "")
@@ -455,10 +452,8 @@ def _build_cell(
     )
 
 
-def _cells_from_root(
-    root_node: _Node, *, path: str, page: Optional[str]
-) -> Dict[str, Cell]:
-    cells: Dict[str, Cell] = {}
+def _cells_from_root(root_node: _Node, *, path: str, page: str | None) -> dict[str, Cell]:
+    cells: dict[str, Cell] = {}
     for child in root_node.children:
         if child.tag == "mxCell":
             cell = _build_cell(
@@ -479,9 +474,7 @@ def _cells_from_root(
                     path=path,
                     page=page,
                 )
-            wrapper_attrs = {
-                k: v for k, v in child.attrs.items() if k not in ("id", "label")
-            }
+            wrapper_attrs = {k: v for k, v in child.attrs.items() if k not in ("id", "label")}
             cell = _build_cell(
                 inner[0],
                 wrapper=child.tag,
@@ -495,7 +488,7 @@ def _cells_from_root(
     return cells
 
 
-def _grid_size(model_node: _Node, *, path: str, page: Optional[str]) -> int:
+def _grid_size(model_node: _Node, *, path: str, page: str | None) -> int:
     raw = model_node.attrs.get("gridSize")
     if raw is None:
         return 10
@@ -526,7 +519,7 @@ def _page_from_model(
     )
 
 
-def _dedupe(name: str, seen: Dict[str, int]) -> str:
+def _dedupe(name: str, seen: dict[str, int]) -> str:
     """Disambiguate duplicate page names as ``name``, ``name (2)``, …."""
     count = seen.get(name, 0) + 1
     seen[name] = count
@@ -540,7 +533,7 @@ def _dedupe(name: str, seen: Dict[str, int]) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def parse_drawio(data: "bytes | str", *, path: str) -> List[Page]:
+def parse_drawio(data: bytes | str, *, path: str) -> list[Page]:
     """Parse ``.drawio`` bytes/text into one :class:`Page` per ``<diagram>``.
 
     Roots accepted: ``<mxfile>`` with one or more ``<diagram>`` children, or a
@@ -556,19 +549,13 @@ def parse_drawio(data: "bytes | str", *, path: str) -> List[Page]:
     elif isinstance(data, str):
         text = data
     else:
-        raise DrawioParseError(
-            f"not-bytes-or-str:{type(data).__name__}", path=path
-        )
+        raise DrawioParseError(f"not-bytes-or-str:{type(data).__name__}", path=path)
 
     root = _parse_xml(text, path=path, page=None)
     stem = Path(path).stem or "diagram"
 
     if root.tag == "mxGraphModel":
-        return [
-            _page_from_model(
-                root, name=stem, page_id="", compressed=False, path=path
-            )
-        ]
+        return [_page_from_model(root, name=stem, page_id="", compressed=False, path=path)]
 
     if root.tag != "mxfile":
         raise DrawioParseError(f"unexpected-root:{root.tag}", path=path)
@@ -577,8 +564,8 @@ def parse_drawio(data: "bytes | str", *, path: str) -> List[Page]:
     if not diagrams:
         raise DrawioParseError("no-diagram", path=path)
 
-    pages: List[Page] = []
-    seen: Dict[str, int] = {}
+    pages: list[Page] = []
+    seen: dict[str, int] = {}
     for index, diagram in enumerate(diagrams):
         base_name = diagram.attrs.get("name") or f"Page-{index + 1}"
         name = _dedupe(base_name, seen)
@@ -597,14 +584,10 @@ def parse_drawio(data: "bytes | str", *, path: str) -> List[Page]:
                     f"decompress:{type(exc).__name__}:{exc}", path=path, page=name
                 ) from exc
             except UnicodeDecodeError as exc:
-                raise DrawioParseError(
-                    f"decompress-unicode:{exc}", path=path, page=name
-                ) from exc
+                raise DrawioParseError(f"decompress-unicode:{exc}", path=path, page=name) from exc
             inner_root = _parse_xml(inner, path=path, page=name)
             if inner_root.tag != "mxGraphModel":
-                raise DrawioParseError(
-                    f"decompressed-root:{inner_root.tag}", path=path, page=name
-                )
+                raise DrawioParseError(f"decompressed-root:{inner_root.tag}", path=path, page=name)
             model_node = inner_root
             compressed = True
 
@@ -627,7 +610,7 @@ def parse_drawio(data: "bytes | str", *, path: str) -> List[Page]:
 _ROOT_IDS = frozenset({"", "0", "1", None})
 
 
-def absolute_origin(page: Page, cell_id: str) -> Tuple[float, float]:
+def absolute_origin(page: Page, cell_id: str) -> tuple[float, float]:
     """Return the absolute ``(x, y)`` origin of ``cell_id`` in page coordinates.
 
     Walks the parent chain, summing each cell's geometry origin. A parent cycle
@@ -639,12 +622,10 @@ def absolute_origin(page: Page, cell_id: str) -> Tuple[float, float]:
     x = 0.0
     y = 0.0
     seen: set = set()
-    current: Optional[str] = cell_id
+    current: str | None = cell_id
     while current is not None and current not in _ROOT_IDS:
         if current in seen:
-            raise DrawioParseError(
-                f"parent-cycle:{current}", path="", page=page.name
-            )
+            raise DrawioParseError(f"parent-cycle:{current}", path="", page=page.name)
         seen.add(current)
         cell = page.cells.get(current)
         if cell is None:

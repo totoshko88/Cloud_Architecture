@@ -20,7 +20,6 @@ engine's output and *does* carry geometry.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 try:  # package-relative import when used as ``rule_engine.layout.model``
     from ..geometry import Box
@@ -34,10 +33,10 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
 
 #: A contact point is a unit-square fraction on a node face: ``(fx, fy)`` where
 #: ``fx`` grows to the right and ``fy`` grows downward (draw.io convention).
-Contact = Tuple[float, float]
+Contact = tuple[float, float]
 
 #: A waypoint is an absolute ``(x, y)`` model coordinate on a corridor line.
-Point = Tuple[float, float]
+Point = tuple[float, float]
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +67,7 @@ class NodeSpec:
     #: the geometric tier-band partition (preserving synthetic-spec behavior).
     #: Validated by :func:`_validate_spec` to name a real, region-matching leaf
     #: container.
-    container: Optional[str] = None
+    container: str | None = None
     #: Optional **overlay marker** term from the Overlay Vocabulary
     #: (diagram-standards), e.g. ``"standby"``. An overlay-marked node declares
     #: why it is drawn the way it is; in particular a ``standby`` passive peer is
@@ -76,7 +75,7 @@ class NodeSpec:
     #: dashed outline, a label token, and a Legend entry — states that it mirrors
     #: an active peer with its edges omitted for clarity. Coordinate-free: it
     #: names a vocabulary term, never geometry.
-    overlay: Optional[str] = None
+    overlay: str | None = None
     #: Optional **per-node scope override** (Theme 14). Normally a node's
     #: network/regional/global scope comes from its role (:data:`ROLE_SCOPE`),
     #: and a ``regional`` role (e.g. ``serverless_fn``) may not sit inside a
@@ -85,7 +84,7 @@ class NodeSpec:
     #: inside the Network Boundary, without changing the role's default for every
     #: other diagram. One of ``"network"`` / ``"regional"`` / ``"global"``;
     #: ``None`` means "use the role default". Coordinate-free.
-    scope: Optional[str] = None
+    scope: str | None = None
     #: 1.10.12 (WS4): an **explicit slot pin**. By default a node's ``slot`` is
     #: the author's *seed* order: the automatic flow-aware ordering
     #: (:mod:`rule_engine.layout.ordering`) may permute the slots of the nodes
@@ -101,7 +100,7 @@ class NodeSpec:
     #: blue inside an AWS diagram. Coordinate-free: it names a profile, never a
     #: coordinate. ``None`` (default) → the diagram's primary provider, so every
     #: existing spec is byte-identical.
-    provider: Optional[str] = None
+    provider: str | None = None
     #: 1.11.0 ITEM B (SEP audit E-02/E-03, correction R2-2): an explicit
     #: **external** flag. When ``True`` the node is forced OUTSIDE every cloud
     #: boundary — parented to the root layer / a disjoint external sibling
@@ -131,7 +130,7 @@ class NodeSpec:
     #: columnar placement, so every shipped golden is byte-identical. Only
     #: meaningful on a region-direct node of a North–South diagram; ignored
     #: otherwise. Coordinate-free: it names a placement class, never geometry.
-    band: Optional[str] = None
+    band: str | None = None
     #: 1.13.0 (regional-band): the 0-indexed band ROW a ``band``-placed node
     #: sits on before wrapping (its ``slot`` orders it left→right within the
     #: row). ``0`` (default) ⇒ the first band row. Coordinate-free: it names a
@@ -149,7 +148,7 @@ class NodeSpec:
     #: ``"right"`` → right-centre (the contract default, a no-op). An edge to an
     #: in-cloud target is UNAFFECTED, and ``None`` (default) is byte-identical to
     #: every pre-1.13.0 spec. Coordinate-free: it names a face, never geometry.
-    exit_face: Optional[str] = None
+    exit_face: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,7 +165,7 @@ class EdgeSpec:
     target: str
     marker: str
     dashed: bool = False
-    kind_hint: Optional[str] = None
+    kind_hint: str | None = None
     #: Theme 16 (1.10.10): a network-level PEERING relationship (VPC/VCN peering,
     #: a cross-cloud peering link) rather than a directional data-flow step. The
     #: skin renders it as a symmetric dashed line with no arrowhead on either end
@@ -188,7 +187,7 @@ class EdgeSpec:
     #: caption, so every existing spec is byte-identical. Presentation only: it
     #: names a caption, never a coordinate; ignored entirely when
     #: ``peering_as_node`` is off (the edge is drawn as a bare peering line).
-    peering_label: Optional[str] = None
+    peering_label: str | None = None
     #: 1.13.0 E-PCX: the raw ``pcx-…`` connection id surfaced on a SECOND
     #: caption line of the materialized ``vpc_peering`` resource node (line 1
     #: is :attr:`peering_label`, e.g. ``"Atlas peering"``; line 2 is this
@@ -199,13 +198,13 @@ class EdgeSpec:
     #: ``peering_as_node`` is off (the edge is a bare peering line). Surfaced
     #: on the placed spec via :attr:`DiagramSpec.peering_ids` /
     #: :func:`rule_engine.layout.peering.peering_id_for`.
-    peering_id: Optional[str] = None
+    peering_id: str | None = None
     #: Engine-derived (never authored): ``True`` when both endpoints belong to
     #: the same non-empty region, ``False`` for two different regions, ``None``
     #: when unknown. Set by ``layout()`` from the node declarations so the
     #: geometric classifier never calls an in-region hop ``cross-region`` just
     #: because it is long (1.10.3). Not a coordinate.
-    same_region: Optional[bool] = None
+    same_region: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -219,14 +218,14 @@ class ContainerSpec:
     id: str
     kind: str  # "account" | "region" | "vpc" | "az"
     region: str
-    parent: Optional[str]  # nesting: az.parent = vpc, vpc.parent = account
+    parent: str | None  # nesting: az.parent = vpc, vpc.parent = account
     label_key: str  # the skin fills the concrete label
     #: Optional **foreign-profile override** (1.11.0 WS3). Names a provider
     #: profile whose container style this box resolves against, so a Kubernetes
     #: deployment block can render as a k8s-blue boundary nested inside an AWS
     #: VPC. Coordinate-free. ``None`` (default) → the diagram's primary provider,
     #: so every existing spec is byte-identical.
-    provider: Optional[str] = None
+    provider: str | None = None
     #: Opt this peer container into **till-content** sizing (1.13.0 L6). By
     #: default a peer container (an AZ or VPC with a region-sibling of the same
     #: kind) is widened by ``_equalize_peer_widths`` to the WIDER peer's size so
@@ -248,10 +247,10 @@ class DiagramSpec:
     diagram_id: str
     diagram_name: str
     axis: str  # "north-south" | "left-right"
-    nodes: Tuple[NodeSpec, ...]
-    edges: Tuple[EdgeSpec, ...]
-    containers: Tuple[ContainerSpec, ...]
-    flow_lines: Tuple[str, ...]
+    nodes: tuple[NodeSpec, ...]
+    edges: tuple[EdgeSpec, ...]
+    containers: tuple[ContainerSpec, ...]
+    flow_lines: tuple[str, ...]
     title: str
     #: Compact the primary axis for a small flow diagram: place the *occupied*
     #: lanes at **consecutive** steps rather than at their absolute lane index,
@@ -269,8 +268,8 @@ class DiagramSpec:
     #: it, so ``edge-crosses-container-label`` is scored during layout instead of
     #: discovered afterwards. Absent → the oracle's stub caption (the id) and
     #: stub style, exactly as before.
-    container_captions: Tuple[Tuple[str, str], ...] = ()
-    container_styles: Tuple[Tuple[str, str], ...] = ()
+    container_captions: tuple[tuple[str, str], ...] = ()
+    container_styles: tuple[tuple[str, str], ...] = ()
     #: Reserve a corridor lane below the caption strip of every container whose
     #: first row is entered from the side (``layout.base._top_lane_containers``,
     #: 1.10.6). Off in a declaration; the scored placement loop tries it as the
@@ -291,7 +290,7 @@ class DiagramSpec:
     #: reports ``legend-placement`` ``overlaps-node-<id>`` (ERROR). Pass the same
     #: text given to ``diagram_layout.Node(label=…)``, e.g.
     #: ``node_labels=tuple({"users": "Quick users"}.items())``.
-    node_labels: Tuple[Tuple[str, str], ...] = ()
+    node_labels: tuple[tuple[str, str], ...] = ()
     #: Optional **per-spec grid-spacing override** (Theme 36). The lane/slot grid
     #: steps are canonical module constants — ``COL_STEP`` (220) along the
     #: secondary axis, ``ROW_STEP`` (160) along the primary, ``SUB_STEP`` (80) for
@@ -309,9 +308,9 @@ class DiagramSpec:
     #: :func:`~rule_engine.layout.base.resolve_spacing`, which raises
     #: :class:`ValueError` on a non-multiple or below-floor value. Not a
     #: coordinate: it names a *step size*, never an ``x``/``y``.
-    col_step: Optional[int] = None
-    row_step: Optional[int] = None
-    sub_step: Optional[int] = None
+    col_step: int | None = None
+    row_step: int | None = None
+    sub_step: int | None = None
     #: 1.10.12 (WS4): automatic flow-aware ordering. ``"auto"`` (the default)
     #: lets :func:`~rule_engine.layout.layout` reorder the *unpinned* slots of
     #: each lane/band by neighbour barycentre, re-lane a left→right sink that
@@ -352,7 +351,7 @@ class DiagramSpec:
     #: inferred: a group exists only when a spec declares it. ``()`` (default) ⇒
     #: no group boxes, byte-identical to 1.10.12. The semi-automatic authoring
     #: flow proposes a draft list the owner confirms before it is written here.
-    flow_groups: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+    flow_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: 1.11.0 WS2: where the numbered step descriptions render —
     #: ``"box"`` (default) the in-canvas Flow box (1.10.12 behaviour),
     #: ``"document"`` the companion ``.diagram.md`` only (no in-canvas box),
@@ -390,7 +389,7 @@ class DiagramSpec:
     #: :func:`rule_engine.layout.peering.peering_label_for`) to caption each pcx
     #: node. ``()`` (default) on an un-materialized spec, so every existing spec
     #: is byte-identical. Presentation only — never a coordinate.
-    peering_labels: Tuple[Tuple[str, str], ...] = ()
+    peering_labels: tuple[tuple[str, str], ...] = ()
     #: 1.13.0 E-PCX: engine-derived (never authored) ``(pcx_node_id,
     #: peering_id)`` pairs, stamped by
     #: :func:`rule_engine.layout.peering.materialize_peerings` parallel to
@@ -400,7 +399,7 @@ class DiagramSpec:
     #: (single-line fallback). Read via
     #: :func:`rule_engine.layout.peering.peering_id_for`. ``()`` (default) on
     #: an un-materialized spec, so every existing spec is byte-identical.
-    peering_ids: Tuple[Tuple[str, str], ...] = ()
+    peering_ids: tuple[tuple[str, str], ...] = ()
     #: 1.13.0 (regional-band): optional CAPTIONED GROUP CONTAINERS for the
     #: horizontal regional band — a tuple of ``(caption, (member_node_id, ...))``
     #: pairs. Each draws one boundary box enclosing its named band members, sized
@@ -414,9 +413,9 @@ class DiagramSpec:
     #: engine reads no coordinate from it. The ``(group_id, caption)`` and
     #: ``(group_id, style)`` presentation pairs are carried in
     #: :attr:`band_group_captions` / :attr:`band_group_styles`.
-    band_groups: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
-    band_group_captions: Tuple[Tuple[str, str], ...] = ()
-    band_group_styles: Tuple[Tuple[str, str], ...] = ()
+    band_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    band_group_captions: tuple[tuple[str, str], ...] = ()
+    band_group_styles: tuple[tuple[str, str], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -436,7 +435,7 @@ class PlacedEdge:
     spec: EdgeSpec
     exit: Contact
     entry: Contact
-    points: List[Point]
+    points: list[Point]
 
 
 @dataclass
@@ -450,16 +449,16 @@ class PlacedDiagram:
     a region's block) deterministically."""
 
     spec: DiagramSpec
-    nodes: Dict[str, Box]
-    containers: Dict[str, Box]
-    edges: List[PlacedEdge]
+    nodes: dict[str, Box]
+    containers: dict[str, Box]
+    edges: list[PlacedEdge]
     legend_x: int
     legend_w: int
     #: Blocking oracle findings the bounded repair loop could not clear
     #: (``"<rule>: <payload>"``, deterministic order), 1.10.7. Empty for an
     #: oracle-clean layout. A non-strict :func:`~rule_engine.layout.layout`
     #: returns its best candidate with these surfaced instead of raising.
-    layout_warnings: Tuple[str, ...] = ()
+    layout_warnings: tuple[str, ...] = ()
     #: ``True`` when the scored or the legacy finish of this candidate ended with
     #: residual findings — the case in which a strict layout would have raised
     #: (1.10.7). A golden builder lays out with ``strict=True`` so it never ships
@@ -468,4 +467,4 @@ class PlacedDiagram:
     #: 1.10.12 (WS4): what the automatic flow-aware ordering changed and why,
     #: one line per change plus a verdict line (``rule-engine-advise`` prints
     #: it). Empty when ``order="manual"`` or on the legacy path.
-    order_report: Tuple[str, ...] = ()
+    order_report: tuple[str, ...] = ()

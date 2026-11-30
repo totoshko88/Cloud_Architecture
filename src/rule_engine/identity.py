@@ -27,7 +27,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping, Optional, Tuple
+from collections.abc import Mapping
+from typing import Any
 
 from . import secret_safety
 
@@ -56,7 +57,7 @@ def flat(name: str) -> str:
 #: generic ``id`` last. azure uses the ARM ``id``; gcp prefers ``selfLink`` over
 #: ``id``; oci prefers ``id`` then ``ocid``; generic (Terraform state) uses
 #: ``id`` then ``address``.
-IDENTITY_KEYS: Mapping[str, Tuple[str, ...]] = {
+IDENTITY_KEYS: Mapping[str, tuple[str, ...]] = {
     "aws": (
         "arn",
         "functionarn",
@@ -81,7 +82,7 @@ IDENTITY_KEYS: Mapping[str, Tuple[str, ...]] = {
 }
 
 
-def native_identity(resource: Mapping[str, Any], provider: str) -> Optional[str]:
+def native_identity(resource: Mapping[str, Any], provider: str) -> str | None:
     """Return the resource's native identity, or ``None`` when it has none.
 
     Looks up each key in ``IDENTITY_KEYS[provider]`` in priority order, matching

@@ -57,9 +57,10 @@ module, so its presence changes no output (R1.6).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING
 
 try:  # package-relative import when used as ``rule_engine.layout.solver``
+    from ..drawio_model import parse_drawio
     from ..geometry import (
         Box,
         build_geometry,
@@ -67,13 +68,13 @@ try:  # package-relative import when used as ``rule_engine.layout.solver``
         orthogonalise_route,
         route_cost,
     )
-    from ..drawio_model import parse_drawio
-    from .model import Contact, DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge
-    from .corridors import CorridorAllocator, CorridorExhaustedError
-    from .routers import classify_edge, decide_return_bus_nesting, route_edge, _contact_point
-    from .repair import _serialize_candidate, place_legend, place_legend_for
     from . import variants as _variants
+    from .corridors import CorridorAllocator, CorridorExhaustedError
+    from .model import Contact, DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge  # noqa: F401
+    from .repair import _serialize_candidate, place_legend, place_legend_for  # noqa: F401
+    from .routers import _contact_point, classify_edge, decide_return_bus_nesting, route_edge
 except ImportError:  # pragma: no cover - fallback for flat-module execution
+    from drawio_model import parse_drawio  # type: ignore[no-redef]
     from geometry import (  # type: ignore[no-redef]
         Box,
         build_geometry,
@@ -81,12 +82,11 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         orthogonalise_route,
         route_cost,
     )
-    from drawio_model import parse_drawio  # type: ignore[no-redef]
-    from layout.model import Contact, DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge  # type: ignore[no-redef]
-    from layout.corridors import CorridorAllocator, CorridorExhaustedError  # type: ignore[no-redef]
-    from layout.routers import classify_edge, decide_return_bus_nesting, route_edge, _contact_point  # type: ignore[no-redef]
-    from layout.repair import _serialize_candidate, place_legend, place_legend_for  # type: ignore[no-redef]
     from layout import variants as _variants  # type: ignore[no-redef]
+    from layout.corridors import CorridorAllocator, CorridorExhaustedError  # type: ignore[no-redef]
+    from layout.model import DiagramSpec, EdgeSpec, PlacedDiagram, PlacedEdge  # type: ignore[no-redef]
+    from layout.repair import _serialize_candidate, place_legend_for  # type: ignore[no-redef]
+    from layout.routers import _contact_point, classify_edge, decide_return_bus_nesting, route_edge  # type: ignore[no-redef]
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..geometry import RouteCost  # noqa: F401
@@ -95,7 +95,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: The scored solver's return type: the routed edge set it commits, in the same
 #: shape the pipeline's rule-driven stage produces (a list of ``PlacedEdge``),
 #: so a caller can drop it straight into a :class:`PlacedDiagram`.
-RoutedEdges = List["PlacedEdge"]
+RoutedEdges = list["PlacedEdge"]
 
 
 class EmptyVariantListError(RuntimeError):
@@ -121,7 +121,8 @@ class EmptyVariantListError(RuntimeError):
 # Edge ordering — most-constrained-first (R3.5)
 # ---------------------------------------------------------------------------
 
-def _manhattan_span(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> float:
+
+def _manhattan_span(edge: EdgeSpec, placed: dict[str, Box]) -> float:
     """Return the Manhattan distance between the edge's source and target centres.
 
     A longer span is a less flexible run (an inflexible long-haul edge should
@@ -137,10 +138,10 @@ def _manhattan_span(edge: "EdgeSpec", placed: Dict[str, "Box"]) -> float:
 
 def most_constrained_first(
     edges,
-    placed: Dict[str, "Box"],
-    containers: Optional[Dict[str, "Box"]] = None,
-    seed_contacts: "Optional[dict]" = None,
-) -> List["EdgeSpec"]:
+    placed: dict[str, Box],
+    containers: dict[str, Box] | None = None,
+    seed_contacts: dict | None = None,
+) -> list[EdgeSpec]:
     """Order ``edges`` most-constrained-first — a pure function of the spec (R3.5).
 
     The order is (design.md §Component 3):
@@ -163,11 +164,10 @@ def most_constrained_first(
     edge_list = list(edges)
     declared = {e.id: i for i, e in enumerate(edge_list)}
 
-    def _key(edge: "EdgeSpec") -> Tuple[int, float, int]:
+    def _key(edge: EdgeSpec) -> tuple[int, float, int]:
         kind = classify_edge(edge, placed)
         n_variants = len(
-            _variants.generate(edge, placed, containers or {}, kind, seed_contacts,
-                               faces=False)
+            _variants.generate(edge, placed, containers or {}, kind, seed_contacts, faces=False)
         )
         return (n_variants, -_manhattan_span(edge, placed), declared[edge.id])
 
@@ -178,15 +178,16 @@ def most_constrained_first(
 # Laying a variant's waypoints on the real router
 # ---------------------------------------------------------------------------
 
+
 def _lay_variant(
-    edge: "EdgeSpec",
-    variant: "RouteVariant",
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-    alloc: "CorridorAllocator",
-    lane_side_override: "Optional[bool]" = None,
-    legacy_edge: "Optional[PlacedEdge]" = None,
-) -> "PlacedEdge":
+    edge: EdgeSpec,
+    variant: RouteVariant,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    alloc: CorridorAllocator,
+    lane_side_override: bool | None = None,
+    legacy_edge: PlacedEdge | None = None,
+) -> PlacedEdge:
     """Lay ``variant``'s waypoints with the shared per-edge router and return a
     :class:`PlacedEdge`.
 
@@ -254,9 +255,7 @@ def _lay_variant(
         contact_faces(*variant.exit),
         contact_faces(*variant.entry),
     )
-    return PlacedEdge(
-        spec=edge, exit=variant.exit, entry=variant.entry, points=list(pts)
-    )
+    return PlacedEdge(spec=edge, exit=variant.exit, entry=variant.entry, points=list(pts))
 
 
 #: 1.10.12 WS5: the return-bus plans and the bus side the router lays them on.
@@ -266,7 +265,7 @@ _BUS_SIDE = {
 }
 
 
-def _lane_above_for_plan(plan) -> Optional[bool]:
+def _lane_above_for_plan(plan) -> bool | None:
     """Map a :class:`~rule_engine.layout.variants.RoutePlan` to the router's
     ``lane_above`` argument.
 
@@ -288,15 +287,16 @@ def _lane_above_for_plan(plan) -> Optional[bool]:
 # Scoring — the shared graded route_cost over accepted ∪ {variant}
 # ---------------------------------------------------------------------------
 
+
 def _score(
-    accepted: List["PlacedEdge"],
-    trial: "PlacedEdge",
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-    spec: "DiagramSpec",
+    accepted: list[PlacedEdge],
+    trial: PlacedEdge,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
     legend_x: int,
     legend_w: int,
-) -> "RouteCost":
+) -> RouteCost:
     """Score ``accepted ∪ {trial}`` with the SHARED graded ``route_cost`` (D3).
 
     Assembles a :class:`PlacedDiagram` from the placed nodes/containers plus the
@@ -321,10 +321,10 @@ def _score(
 
 
 def _legend_for_scoring(
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-    spec: "DiagramSpec",
-) -> Tuple[int, int]:
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
+) -> tuple[int, int]:
     """Compute a right-margin ``(legend_x, legend_w)`` for the scoring diagram.
 
     Mirrors :func:`rule_engine.layout.pipeline._place_and_route` step 4 so the
@@ -340,7 +340,8 @@ def _legend_for_scoring(
 # Rule-based fallback (R3.12)
 # ---------------------------------------------------------------------------
 
-def _rule_based_variant(edge_variants: List["RouteVariant"]) -> "RouteVariant":
+
+def _rule_based_variant(edge_variants: list[RouteVariant]) -> RouteVariant:
     """Return the retained rule-based variant from ``edge_variants``.
 
     The rule-based route (:data:`~rule_engine.layout.variants.RoutePlan.RULE_BASED`,
@@ -362,13 +363,14 @@ def _rule_based_variant(edge_variants: List["RouteVariant"]) -> "RouteVariant":
 # The order-score-commit loop (R3.5–R3.8)
 # ---------------------------------------------------------------------------
 
+
 def solve(
-    placed: Dict[str, "Box"],
-    containers: Dict[str, "Box"],
-    spec: "DiagramSpec",
-    alloc: "CorridorAllocator",
-    global_contacts: "Optional[Tuple[dict, dict, dict]]" = None,
-    legacy_edges: "Optional[List[PlacedEdge]]" = None,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
+    alloc: CorridorAllocator,
+    global_contacts: tuple[dict, dict, dict] | None = None,
+    legacy_edges: list[PlacedEdge] | None = None,
 ) -> RoutedEdges:
     """Deterministic scored per-edge routing (design.md §Architecture).
 
@@ -407,10 +409,8 @@ def solve(
     # solver's argmin can never do worse than legacy (Property 4 / R3.10).
     if global_contacts is not None:
         g_exits, g_entries, g_lane_sides = global_contacts
-        seed_contacts: "Optional[dict]" = {
-            eid: (g_exits[eid], g_entries[eid])
-            for eid in g_exits
-            if eid in g_entries
+        seed_contacts: dict | None = {
+            eid: (g_exits[eid], g_entries[eid]) for eid in g_exits if eid in g_entries
         }
     else:
         g_lane_sides = {}
@@ -421,13 +421,13 @@ def solve(
     # per-edge in the solver's own (different) allocation order. Committing
     # rule-based for every edge then reproduces the legacy diagram exactly, which
     # is what makes ``route_cost(scored) <= route_cost(legacy)`` hold (Property 4).
-    legacy_by_id: Dict[str, "PlacedEdge"] = (
+    legacy_by_id: dict[str, PlacedEdge] = (
         {pe.spec.id: pe for pe in legacy_edges} if legacy_edges is not None else {}
     )
 
     order = most_constrained_first(spec.edges, placed, containers, seed_contacts)
-    committed: Dict[str, "PlacedEdge"] = {}
-    accepted: List["PlacedEdge"] = []
+    committed: dict[str, PlacedEdge] = {}
+    accepted: list[PlacedEdge] = []
 
     # 1.10.12 WS5 (review F1): replies leaving one source nest on the return bus
     # by rank (lane, rise column and exit band), not by routing order.
@@ -448,14 +448,14 @@ def solve(
         if not edge_variants:
             raise EmptyVariantListError(edge.id)
 
-        best_key: Optional[Tuple] = None
-        best_variant: Optional["RouteVariant"] = None
+        best_key: tuple | None = None
+        best_variant: RouteVariant | None = None
         # 1.10.12 WS3: face-swap variants are judged after the others and win
         # only on strictly fewer crossings (rule errors / warnings no worse),
         # never on rails, turns or ink: an entry face exists to remove a
         # crossing, and taking it for a shorter line moved SEP 03's routes
         # into crossings the later finishing passes could not undo.
-        face_trials: List[Tuple[Tuple, "RouteVariant"]] = []
+        face_trials: list[tuple[tuple, RouteVariant]] = []
         for variant in edge_variants:
             # Snapshot → tentatively lay → score (accepted ∪ {variant}) →
             # restore, so this trial's lanes never persist (R3.6, Property 2).
@@ -467,12 +467,15 @@ def solve(
             token = alloc.snapshot()
             try:
                 trial = _lay_variant(
-                    edge, variant, placed, containers, alloc,
-                    g_lane_sides.get(edge.id), legacy_by_id.get(edge.id),
+                    edge,
+                    variant,
+                    placed,
+                    containers,
+                    alloc,
+                    g_lane_sides.get(edge.id),
+                    legacy_by_id.get(edge.id),
                 )
-                cost = _score(
-                    accepted, trial, placed, containers, spec, legend_x, legend_w
-                )
+                cost = _score(accepted, trial, placed, containers, spec, legend_x, legend_w)
             except CorridorExhaustedError:
                 # Infeasible variant — exclude it from the argmin and try the next.
                 continue
@@ -507,8 +510,13 @@ def solve(
             # widen/re-centre repair loop — produces, exactly as the current
             # rule-driven pipeline does. So no diagram becomes unroutable (R3.12).
             winner = _lay_variant(
-                edge, _rule_based_variant(edge_variants), placed, containers, alloc,
-                g_lane_sides.get(edge.id), legacy_by_id.get(edge.id),
+                edge,
+                _rule_based_variant(edge_variants),
+                placed,
+                containers,
+                alloc,
+                g_lane_sides.get(edge.id),
+                legacy_by_id.get(edge.id),
             )
         else:
             # Commit the winner: re-lay it for real against the LIVE allocator so
@@ -519,8 +527,13 @@ def solve(
             # and that state is the accepted set's state on both the winning
             # trial and this commit.
             winner = _lay_variant(
-                edge, best_variant, placed, containers, alloc,
-                g_lane_sides.get(edge.id), legacy_by_id.get(edge.id),
+                edge,
+                best_variant,
+                placed,
+                containers,
+                alloc,
+                g_lane_sides.get(edge.id),
+                legacy_by_id.get(edge.id),
             )
         committed[edge.id] = winner
         accepted.append(winner)
@@ -546,7 +559,7 @@ def solve(
 # ===========================================================================
 
 
-def _placement_cost(placed: "PlacedDiagram") -> "RouteCost":
+def _placement_cost(placed: PlacedDiagram) -> RouteCost:
     """Score a FINISHED :class:`PlacedDiagram` with the SHARED graded
     ``route_cost`` (Decision D3, R5.6).
 
@@ -560,12 +573,10 @@ def _placement_cost(placed: "PlacedDiagram") -> "RouteCost":
     ``_finished_cost`` guard; kept here so :func:`solve_placement` has a
     self-contained scorer over finished candidates."""
     text = _serialize_candidate(placed)
-    return route_cost(
-        build_geometry(parse_drawio(text, path="<placement-trial>.drawio")[0])
-    )
+    return route_cost(build_geometry(parse_drawio(text, path="<placement-trial>.drawio")[0]))
 
 
-def solve_placement(spec: "DiagramSpec", *, strict: bool = False) -> "PlacedDiagram":
+def solve_placement(spec: DiagramSpec, *, strict: bool = False) -> PlacedDiagram:
     """Deterministic scored PLACEMENT loop (design.md §Component A2, R1.3/R1.4).
 
     The outer order-score-commit loop layered over the 1.8.0 routing machinery.
@@ -630,14 +641,16 @@ def solve_placement(spec: "DiagramSpec", *, strict: bool = False) -> "PlacedDiag
     # routing path, so importing ``layout`` here (only when a placement search is
     # requested) keeps the load-time graph one-directional.
     try:
-        from .pipeline import layout as _layout, LayoutError
+        from .pipeline import LayoutError
+        from .pipeline import layout as _layout
     except ImportError:  # pragma: no cover - flat-module execution fallback
-        from layout.pipeline import layout as _layout, LayoutError  # type: ignore[no-redef]
+        from layout.pipeline import LayoutError
+        from layout.pipeline import layout as _layout  # type: ignore[no-redef]
 
     variants = _variants.generate_placement_variants(spec)
 
-    best_key: Optional[Tuple] = None
-    best_placed: Optional["PlacedDiagram"] = None
+    best_key: tuple | None = None
+    best_placed: PlacedDiagram | None = None
 
     for variant in variants:
         moved = _variants.apply_placement_move(spec, variant)
@@ -662,8 +675,13 @@ def solve_placement(spec: "DiagramSpec", *, strict: bool = False) -> "PlacedDiag
         # function of the spec, and the rank-0 identity wins every tie it is part
         # of (R1.4, Property 2, Decision D4). Degraded / warning-carrying
         # candidates sort after every clean one (1.10.7).
-        key = (candidate.degraded, len(candidate.layout_warnings), cost.as_tuple(),
-               variant.rank, variant.id)
+        key = (
+            candidate.degraded,
+            len(candidate.layout_warnings),
+            cost.as_tuple(),
+            variant.rank,
+            variant.id,
+        )
         if best_key is None or key < best_key:
             best_key = key
             best_placed = candidate

@@ -59,9 +59,9 @@ import json
 import os
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
 
 try:  # package-relative import
     from .constants import PROVIDERS
@@ -128,19 +128,19 @@ class SnapshotReport:
     """The result of validating one snapshot folder."""
 
     path: str
-    findings: List[Finding] = field(default_factory=list)
-    domain_files: List[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    domain_files: list[str] = field(default_factory=list)
     resource_dirs: int = 0
     enumerated_resources: int = 0
     file_count_actual: int = 0
-    file_count_recorded: Optional[int] = None
+    file_count_recorded: int | None = None
 
     @property
-    def errors(self) -> List[Finding]:
+    def errors(self) -> list[Finding]:
         return [f for f in self.findings if f.severity == SEVERITY_ERROR]
 
     @property
-    def warnings(self) -> List[Finding]:
+    def warnings(self) -> list[Finding]:
         return [f for f in self.findings if f.severity == SEVERITY_WARNING]
 
     @property
@@ -156,14 +156,12 @@ class SnapshotReport:
 # ``| provider | aws |`` — the collector's Markdown table row.
 _TABLE_ROW_RE = re.compile(r"^\|\s*\**([A-Za-z_][A-Za-z0-9_]*)\**\s*\|\s*(.*?)\s*\|\s*$")
 # ``- **provider**: aws`` / ``* provider: aws`` — a bullet list.
-_BULLET_RE = re.compile(
-    r"^\s*[-*+]\s*\**`?([A-Za-z_][A-Za-z0-9_]*)`?\**\s*[:=]\s*(.*)$"
-)
+_BULLET_RE = re.compile(r"^\s*[-*+]\s*\**`?([A-Za-z_][A-Za-z0-9_]*)`?\**\s*[:=]\s*(.*)$")
 # ``provider: aws`` — a bare key/value line (also matches YAML frontmatter).
 _KV_RE = re.compile(r"^\s*\**`?([A-Za-z_][A-Za-z0-9_]*)`?\**\s*:\s*(.*)$")
 
 
-def parse_manifest_fields(text: str) -> Dict[str, str]:
+def parse_manifest_fields(text: str) -> dict[str, str]:
     """Return the manifest's recorded fields, whichever shape they are written in.
 
     A snapshot manifest may be rendered as a Markdown table (the collector), a
@@ -171,7 +169,7 @@ def parse_manifest_fields(text: str) -> Dict[str, str]:
     record the same contract, so all three are read. The first non-empty value
     wins, so a table row is not shadowed by a later mention of the same word.
     """
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for raw in (text or "").splitlines():
         line = raw.rstrip()
         for pattern in (_TABLE_ROW_RE, _BULLET_RE, _KV_RE):
@@ -261,9 +259,9 @@ def looks_like_snapshot_dir(path: str | Path) -> bool:
     return p.is_dir() and p.name.startswith("inventory-")
 
 
-def discover_snapshots(root: str | Path) -> List[str]:
+def discover_snapshots(root: str | Path) -> list[str]:
     """Return every snapshot folder under ``root`` (recursive), sorted."""
-    found: List[str] = []
+    found: list[str] = []
     for dirpath, dirnames, _files in os.walk(root):
         for name in list(dirnames):
             if name.startswith("inventory-"):
@@ -273,14 +271,13 @@ def discover_snapshots(root: str | Path) -> List[str]:
     return sorted(found)
 
 
-def _check_folder_name(name: str) -> Optional[Finding]:
+def _check_folder_name(name: str) -> Finding | None:
     m = _FOLDER_RE.match(name)
     if not m:
         return Finding(
             "folder-name",
             SEVERITY_ERROR,
-            f"{name!r} is not "
-            "inventory-<provider>-<boundary-id>-<region>-<YYYY-MM-DD_HHMM>",
+            f"{name!r} is not inventory-<provider>-<boundary-id>-<region>-<YYYY-MM-DD_HHMM>",
         )
     provider = m.group("provider")
     if provider not in PROVIDERS:
@@ -292,7 +289,8 @@ def _check_folder_name(name: str) -> Optional[Finding]:
     hhmm = m.group("time")
     if not (0 <= int(hhmm[:2]) <= 23 and 0 <= int(hhmm[2:]) <= 59):
         return Finding(
-            "folder-name", SEVERITY_ERROR,
+            "folder-name",
+            SEVERITY_ERROR,
             f"timestamp {hhmm!r} is not a valid UTC HHMM",
         )
     return None
@@ -312,31 +310,39 @@ def check_snapshot(snapshot_dir: str | Path) -> SnapshotReport:
 
     # Per-service-domain JSON files at the ROOT of the folder (§5).
     report.domain_files = sorted(
-        p.name for p in path.iterdir()
-        if p.is_file() and p.name.lower().endswith(".json")
+        p.name for p in path.iterdir() if p.is_file() and p.name.lower().endswith(".json")
     )
     if not report.domain_files:
-        report.findings.append(Finding(
-            "no-domain-json", SEVERITY_ERROR,
-            "no per-service-domain .json file at the snapshot root "
-            "(§5 requires exactly one per service domain)",
-        ))
+        report.findings.append(
+            Finding(
+                "no-domain-json",
+                SEVERITY_ERROR,
+                "no per-service-domain .json file at the snapshot root "
+                "(§5 requires exactly one per service domain)",
+            )
+        )
 
     # Manifest (§4).
     manifest = path / MANIFEST_NAME
     if not manifest.is_file():
-        report.findings.append(Finding(
-            "manifest-missing", SEVERITY_ERROR,
-            f"no {MANIFEST_NAME} at the snapshot root",
-        ))
+        report.findings.append(
+            Finding(
+                "manifest-missing",
+                SEVERITY_ERROR,
+                f"no {MANIFEST_NAME} at the snapshot root",
+            )
+        )
     else:
         fields = parse_manifest_fields(manifest.read_text(encoding="utf-8"))
         for key in REQUIRED_MANIFEST_FIELDS:
             if not fields.get(key):
-                report.findings.append(Finding(
-                    "manifest-field", SEVERITY_ERROR,
-                    f"{MANIFEST_NAME} records no non-empty {key!r}",
-                ))
+                report.findings.append(
+                    Finding(
+                        "manifest-field",
+                        SEVERITY_ERROR,
+                        f"{MANIFEST_NAME} records no non-empty {key!r}",
+                    )
+                )
         raw_count = fields.get("file_count", "")
         digits = re.search(r"\d+", raw_count)
         if digits:
@@ -346,20 +352,26 @@ def check_snapshot(snapshot_dir: str | Path) -> SnapshotReport:
     resources = path / RESOURCES_DIRNAME
     report.enumerated_resources = count_enumerated_resources(path)
     if not resources.is_dir():
-        report.findings.append(Finding(
-            "resources-missing", SEVERITY_ERROR,
-            f"no {RESOURCES_DIRNAME}/ folder (§5 requires one subfolder per "
-            "enumerated resource)",
-        ))
+        report.findings.append(
+            Finding(
+                "resources-missing",
+                SEVERITY_ERROR,
+                f"no {RESOURCES_DIRNAME}/ folder (§5 requires one subfolder per "
+                "enumerated resource)",
+            )
+        )
     else:
         report.resource_dirs = sum(1 for p in resources.iterdir() if p.is_dir())
         if report.resource_dirs == 0 and report.enumerated_resources > 0:
-            report.findings.append(Finding(
-                "resources-empty", SEVERITY_ERROR,
-                f"{RESOURCES_DIRNAME}/ holds no per-resource subfolder although "
-                f"the per-domain JSON enumerates {report.enumerated_resources} "
-                "item(s)",
-            ))
+            report.findings.append(
+                Finding(
+                    "resources-empty",
+                    SEVERITY_ERROR,
+                    f"{RESOURCES_DIRNAME}/ holds no per-resource subfolder although "
+                    f"the per-domain JSON enumerates {report.enumerated_resources} "
+                    "item(s)",
+                )
+            )
 
     # file_count accuracy (§4). A warning: the contract is that the field is
     # recorded and honest, and a stale count is a documentation defect rather
@@ -368,16 +380,19 @@ def check_snapshot(snapshot_dir: str | Path) -> SnapshotReport:
         report.file_count_recorded is not None
         and report.file_count_recorded != report.file_count_actual
     ):
-        report.findings.append(Finding(
-            "file-count", SEVERITY_WARNING,
-            f"{MANIFEST_NAME} records file_count={report.file_count_recorded} "
-            f"but the folder holds {report.file_count_actual} file(s)",
-        ))
+        report.findings.append(
+            Finding(
+                "file-count",
+                SEVERITY_WARNING,
+                f"{MANIFEST_NAME} records file_count={report.file_count_recorded} "
+                f"but the folder holds {report.file_count_actual} file(s)",
+            )
+        )
 
     return report
 
 
-def check_snapshots(root: str | Path) -> List[SnapshotReport]:
+def check_snapshots(root: str | Path) -> list[SnapshotReport]:
     """Validate every snapshot folder found under ``root``."""
     return [check_snapshot(p) for p in discover_snapshots(root)]
 
@@ -392,7 +407,7 @@ def _default_root() -> Path:
     return Path.cwd()
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for the snapshot gate.
 
     Usage::
@@ -414,19 +429,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ),
     )
     parser.add_argument(
-        "--root", "--workspace-root", dest="root", default=None,
+        "--root",
+        "--workspace-root",
+        dest="root",
+        default=None,
         help="directory to scan for inventory-* snapshot folders "
-             "(default: the current directory); --workspace-root is the "
-             "name every root-scanning gate accepts: lint, verify-icon, "
-             "check-rasters, check-snapshot, check-asset-paths (1.13.0)",
+        "(default: the current directory); --workspace-root is the "
+        "name every root-scanning gate accepts: lint, verify-icon, "
+        "check-rasters, check-snapshot, check-asset-paths (1.13.0)",
     )
     parser.add_argument(
-        "--snapshot", action="append", default=[],
-        help="validate this snapshot folder directly (repeatable); "
-             "skips discovery",
+        "--snapshot",
+        action="append",
+        default=[],
+        help="validate this snapshot folder directly (repeatable); skips discovery",
     )
     parser.add_argument(
-        "--strict", action="store_true",
+        "--strict",
+        action="store_true",
         help="treat warnings (e.g. a stale file_count) as failures too",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -445,10 +465,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_USAGE
         reports = check_snapshots(root)
         if not reports:
-            print(
-                f"rule-engine-check-snapshot: no inventory-* snapshot folder "
-                f"found under {root}."
-            )
+            print(f"rule-engine-check-snapshot: no inventory-* snapshot folder found under {root}.")
             return EXIT_OK
 
     failed = False

@@ -25,29 +25,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from rule_engine.diagram_layout import image_icon  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ha_multiregion_common import mapping_container_styles, ProviderSkin, run_cli  # noqa: E402
+from ha_multiregion_common import ProviderSkin, mapping_container_styles, run_cli  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 RENDERERS = {
-    "dns": image_icon("assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"),
-    "lb": image_icon("assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"),
+    "dns": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"
+    ),
+    "lb": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"
+    ),
     "k8s": image_icon("assets/vendor/gcp-core/Unique Icons/GKE/SVG/GKE-512-color.svg"),
     "sql": image_icon("assets/vendor/gcp-core/Unique Icons/Cloud SQL/SVG/CloudSQL-512-color.svg"),
-    "obj": image_icon("assets/vendor/gcp-core/Unique Icons/Cloud Storage/SVG/Cloud_Storage-512-color.svg"),
-    "fn": image_icon("assets/vendor/gcp-category/Category Icons/Serverless Computing/SVG/ServerlessComputing-512-color.svg"),
-    "queue": image_icon("assets/vendor/gcp-category/Category Icons/Integration Services/SVG/IntegrationServices-512-color.svg"),
-    "sec": image_icon("assets/vendor/gcp-category/Category Icons/Security Identity/SVG/SecurityIdentity-512-color.svg"),
-    "cache": image_icon("assets/vendor/gcp-category/Category Icons/Databases/SVG/Databases-512-color.svg"),
+    "obj": image_icon(
+        "assets/vendor/gcp-core/Unique Icons/Cloud Storage/SVG/Cloud_Storage-512-color.svg"
+    ),
+    "fn": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Serverless Computing/SVG/ServerlessComputing-512-color.svg"
+    ),
+    "queue": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Integration Services/SVG/IntegrationServices-512-color.svg"
+    ),
+    "sec": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Security Identity/SVG/SecurityIdentity-512-color.svg"
+    ),
+    "cache": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Databases/SVG/Databases-512-color.svg"
+    ),
     # Cloud CDN has no dedicated 2025 product icon: Google's docs represent it with
     # the Networking *category* icon (product-first, category-fallback). WAF (Cloud
     # Armor) uses the Security-Identity category. Both match the committed index.
-    "cdn": image_icon("assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"),
-    "waf": image_icon("assets/vendor/gcp-category/Category Icons/Security Identity/SVG/SecurityIdentity-512-color.svg"),
+    "cdn": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Networking/SVG/Networking-512-color-rgb.svg"
+    ),
+    "waf": image_icon(
+        "assets/vendor/gcp-category/Category Icons/Security Identity/SVG/SecurityIdentity-512-color.svg"
+    ),
 }
 CONTAINER_STYLES = mapping_container_styles("gcp")
-SKIN = ProviderSkin("gcp", RENDERERS, CONTAINER_STYLES,
-                    "Project acme-prod", "us-central1", "us-west1")
+SKIN = ProviderSkin(
+    "gcp", RENDERERS, CONTAINER_STYLES, "Project acme-prod", "us-central1", "us-west1"
+)
 STEM = "02-gcp-ha-multiregion"
 OUT_DIR = REPO_ROOT / "examples" / "gcp"
 

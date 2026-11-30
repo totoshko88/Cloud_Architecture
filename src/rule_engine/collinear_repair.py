@@ -34,10 +34,11 @@ pairs) cannot trade one defect for another.
 Pure and deterministic: candidates are enumerated in a fixed order, ties break
 on that order, and nothing depends on unordered iteration.
 """
+
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
-from typing import AbstractSet, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from rule_engine import caption_routing as _cr
 from rule_engine import crossing_repair as _xr
@@ -62,7 +63,7 @@ _MAX_PASSES = 4
 # --------------------------------------------------------------------------- #
 
 
-def collinear_pairs(geo: DiagramGeometry) -> List[Tuple[str, str]]:
+def collinear_pairs(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Every unrelated collinear edge pair (ids sorted), declared-order stable."""
     return sorted(collinear_edge_pairs(geo))
 
@@ -74,8 +75,7 @@ def collinear_pairs(geo: DiagramGeometry) -> List[Tuple[str, str]]:
 
 def _cross_source_pairs(geo: DiagramGeometry) -> int:
     """How many collinear pairs are a ``cross-source-overlap`` (an ERROR)."""
-    return sum(1 for _a, _b, k in collinear_edge_findings(geo)
-               if k == "cross-source-overlap")
+    return sum(1 for _a, _b, k in collinear_edge_findings(geo) if k == "cross-source-overlap")
 
 
 class _Base:
@@ -85,11 +85,11 @@ class _Base:
         self.geo = geo
         self.score = _cr._score(geo)
         errors, warnings = _cr._violations(geo)
-        self.findings: FrozenSet = frozenset(errors) | frozenset(warnings)
+        self.findings: frozenset = frozenset(errors) | frozenset(warnings)
         self.collinear_cap = collinear_cap
 
 
-def _accept(trial: DiagramGeometry, base: _Base) -> Optional[_cr._Score]:
+def _accept(trial: DiagramGeometry, base: _Base) -> _cr._Score | None:
     """The trial's score when it has fewer collinear pairs than ``base`` and
     adds nothing the oracle or the route-quality ratchet reports, else None."""
     sc = _cr._score(trial)
@@ -103,8 +103,14 @@ def _accept(trial: DiagramGeometry, base: _Base) -> Optional[_cr._Score]:
     allowed = b.crossings
     if removed and 2 * (sc.crossings) <= len(trial.edges):
         allowed = b.crossings + removed
-    if (sc.errors > b.errors or sc.warnings > b.warnings or sc.crossings > allowed
-            or sc.rails > b.rails or sc.own > b.own or sc.vis > b.vis):
+    if (
+        sc.errors > b.errors
+        or sc.warnings > b.warnings
+        or sc.crossings > allowed
+        or sc.rails > b.rails
+        or sc.own > b.own
+        or sc.vis > b.vis
+    ):
         return None
     errors, warnings = _cr._violations(trial)
     if (frozenset(errors) | frozenset(warnings)) - base.findings:
@@ -112,10 +118,10 @@ def _accept(trial: DiagramGeometry, base: _Base) -> Optional[_cr._Score]:
     return sc
 
 
-Move = Tuple[Dict[str, Route], Dict[str, Box], float, _cr._Score]
+Move = tuple[dict[str, Route], dict[str, Box], float, _cr._Score]
 
 
-def _try(geo: DiagramGeometry, eid: str, route: Route, grown, base: _Base) -> Optional[Move]:
+def _try(geo: DiagramGeometry, eid: str, route: Route, grown, base: _Base) -> Move | None:
     applied = _xr._apply(geo, [(eid, route)], grown)
     if applied is None:
         return None
@@ -126,7 +132,7 @@ def _try(geo: DiagramGeometry, eid: str, route: Route, grown, base: _Base) -> Op
     return {eid: route}, grown, dx, sc
 
 
-def _better(a: Optional[Move], b: Optional[Move]) -> Optional[Move]:
+def _better(a: Move | None, b: Move | None) -> Move | None:
     if b is None:
         return a
     if a is None:
@@ -139,7 +145,9 @@ def _better(a: Optional[Move], b: Optional[Move]) -> Optional[Move]:
 #: 1.14.0 (RE-FB-003): signed lane offsets (px, grid multiples) tried when a
 #: candidate keeps the colliding line: the same faces with the stub lane moved.
 _LANE_SHIFTS = (20, -20, 40, -40)
-def _lane_variants(route: Route) -> List[Route]:
+
+
+def _lane_variants(route: Route) -> list[Route]:
     """``route`` with its first / last corridor lane moved by each of
     :data:`_LANE_SHIFTS` (the same faces and contacts, so the directional
     contract is untouched). The first two (last two) interior points that share
@@ -148,7 +156,7 @@ def _lane_variants(route: Route) -> List[Route]:
     legal, so an illegal shift is simply rejected."""
     pf, qf, pts = route
     pts = tuple(pts)
-    out: List[Route] = []
+    out: list[Route] = []
     if len(pts) < 2:
         return out
     for lo, hi in ((0, 2), (len(pts) - 2, len(pts))):
@@ -163,14 +171,16 @@ def _lane_variants(route: Route) -> List[Route]:
             new = pts[:lo] + (na, nb) + pts[hi:]
             out.append((pf, qf, new))
     return out
-def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Optional[Move]:
+
+
+def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Move | None:
     """Re-route ``eid`` onto any admissible legal route (face swap, side
     corridor, return bus) that lowers the collinear-pair count the most. Since
     1.14.0 the best candidates are also tried with their corridor lane moved
     (:func:`_lane_variants`), the only fix when every face choice keeps the
     colliding stub lane (RE-FB-003)."""
     e = _xr._edge(geo, eid)
-    best: Optional[Move] = None
+    best: Move | None = None
     cands = _xr._ranked(geo, e)[:_ORACLE_BUDGET]
     for cand in cands:
         best = _better(best, _try(geo, eid, cand[1], cand[3], base))
@@ -187,23 +197,25 @@ def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Optional[Move]:
 
 
 def plan_collinear_shift_geo(
-    geo: DiagramGeometry, frozen: AbstractSet[str] = frozenset(),
-) -> Tuple[CaptionPlan, DiagramGeometry]:
+    geo: DiagramGeometry,
+    frozen: AbstractSet[str] = frozenset(),
+) -> tuple[CaptionPlan, DiagramGeometry]:
     """Plan re-routes so every collinear pair a legal single-edge re-route can
     separate — without adding any other finding — is separated. Returns the
     plan and the geometry it produces; ``geo`` is not modified.
 
     ``frozen`` (1.13.0): edge ids never moved (they remain obstacles)."""
     frozen = frozenset(frozen)
-    work = replace(geo, edges=list(geo.edges), containers=dict(geo.containers),
-                   text_boxes=dict(geo.text_boxes))
-    routes: Dict[str, Route] = {}
-    grown_all: Dict[str, Box] = {}
+    work = replace(
+        geo, edges=list(geo.edges), containers=dict(geo.containers), text_boxes=dict(geo.text_boxes)
+    )
+    routes: dict[str, Route] = {}
+    grown_all: dict[str, Box] = {}
     text_dx = 0.0
     _cr._RANK_CACHE.clear()
     cap = len(collinear_edge_pairs(geo))
     order = {e.id: i for i, e in enumerate(geo.edges)}
-    tried: Set[Tuple[str, str, int]] = set()
+    tried: set[tuple[str, str, int]] = set()
     for _ in range(_MAX_PASSES):
         pairs = collinear_pairs(work)
         if not pairs:
@@ -225,8 +237,10 @@ def plan_collinear_shift_geo(
             tried.add(key)
             base = _Base(work, cap)
             # Try moving either edge of the pair; keep the better result.
-            found = _better(None if a in frozen else _best_single(work, a, base),
-                            None if b in frozen else _best_single(work, b, base))
+            found = _better(
+                None if a in frozen else _best_single(work, a, base),
+                None if b in frozen else _best_single(work, b, base),
+            )
             if found is None:
                 continue
             moved, grown, _dx, _sc = found
