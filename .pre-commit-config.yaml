@@ -18,6 +18,26 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
 
+  # Python lint stack (ruff + mypy) over src/ and scripts/. Revs must match the
+  # pins in the `dev` extra of pyproject.toml. tests/ is a follow-up.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff-check
+        files: '^(src|scripts)/'
+      - id: ruff-format
+        files: '^(src|scripts)/'
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.4.1
+    hooks:
+      - id: mypy
+        # Config (files, ratchet overrides) lives in pyproject.toml [tool.mypy].
+        args: ["--config-file=pyproject.toml"]
+        pass_filenames: false
+        files: '^(src/.*\.py|pyproject\.toml)$'
+        additional_dependencies: ["types-PyYAML==6.0.12.20261103", "types-jsonschema==4.26.0.20261006"]
+
   - repo: local
     hooks:
       - id: rule-engine-lint

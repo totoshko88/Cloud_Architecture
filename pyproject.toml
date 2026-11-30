@@ -33,6 +33,13 @@ dev = [
     "hypothesis>=6.100",
     # 1.13.0: parallel test runs (`pytest -n auto`, `make test`).
     "pytest-xdist>=3.5",
+    # Python lint stack (`make lint-python`, pre-commit, CI `lint-python` job).
+    # Pinned exactly so the gate is reproducible; bump together with the
+    # pre-commit revs in .pre-commit-config.yaml.
+    "ruff==0.17.4",
+    "mypy==2.4.1",
+    "types-PyYAML==6.0.12.20261103",
+    "types-jsonschema==4.26.0.20261006",
 ]
 
 [project.scripts]
@@ -134,3 +141,66 @@ markers = [
     "slow: test longer than 60 s (deselect with -m 'not slow')",
     "sep: SEP regression fixtures (tests/fixtures/sep)",
 ]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
+ignore = [
+    "E501",    # line length is enforced by `ruff format`, long prose/strings are fine
+    "B023",    # closure-in-loop: reviewed, intentional in the layout engine
+    "SIM102",  # nested ifs are often clearer next to the rule text they mirror
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E", "B", "SIM"]
+"scripts/**" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# Ratchet: these modules still fail `mypy` and are excluded for now. Fix a module,
+# delete its line, and the gate then protects it. New modules are checked from day one.
+[[tool.mypy.overrides]]
+module = [
+    "rule_engine.advise_cli",
+    "rule_engine.asset_paths_guard",
+    "rule_engine.build_icon_sets_cli",
+    "rule_engine.caption_routing",
+    "rule_engine.crossing_repair",
+    "rule_engine.delta",
+    "rule_engine.diagram_layout",
+    "rule_engine.draw_cli",
+    "rule_engine.drawio_model",
+    "rule_engine.fetch_assets",
+    "rule_engine.genai_pipeline_spec",
+    "rule_engine.geometry",
+    "rule_engine.icon_refs",
+    "rule_engine.icon_resolver",
+    "rule_engine.init_workspace",
+    "rule_engine.layout.base",
+    "rule_engine.layout.ordering",
+    "rule_engine.layout.pipeline",
+    "rule_engine.layout.place",
+    "rule_engine.layout.repair",
+    "rule_engine.layout.routers",
+    "rule_engine.layout.solver",
+    "rule_engine.layout.variants",
+    "rule_engine.linter",
+    "rule_engine.orthogonalise",
+    "rule_engine.ruleset",
+    "rule_engine.verify_icon",
+    "rule_engine.version_guard",
+]
+ignore_errors = true
