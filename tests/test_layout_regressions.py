@@ -120,6 +120,7 @@ def test_quick_summary_lints_clean_with_a_tight_red_account(tmp_path):
         "thresholds or rewrite the spec to pass."
     ),
 )
+@pytest.mark.slow
 def test_conformant_landscape_meets_the_landscape_gates(tmp_path):
     summary = Q.render(Q.SUMMARY, Q.SUMMARY_LABELS, Q.SUMMARY_TITLE)
     _write_pair(tmp_path, "01-quick-partner-data-summary", summary, SUMMARY_MD)
@@ -154,6 +155,7 @@ def _intersects(a, b) -> bool:
     return a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["summary", "landscape", "conformant"])
 def test_flow_and_legend_clear_every_node(name):
     g = _geometry(Q.render(*_RENDER[name]))
@@ -169,6 +171,7 @@ def test_flow_and_legend_clear_every_node(name):
             assert not _intersects(box, caption), f"{cid} is drawn over the {nid} caption"
 
 
+@pytest.mark.slow
 def test_quick_summary_has_no_edge_crossing_legend(tmp_path):
     xml = Q.render(Q.SUMMARY, Q.SUMMARY_LABELS, Q.SUMMARY_TITLE)
     path = _write_pair(tmp_path, "01-quick-partner-data-summary", xml, SUMMARY_MD)

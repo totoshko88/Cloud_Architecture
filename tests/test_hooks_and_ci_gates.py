@@ -120,10 +120,17 @@ def test_ci_icon_index_check_is_blocking():
 
 
 def test_ci_test_matrix_covers_311_through_314():
-    """R11.2: the tests run on every minor Python from the 3.11 floor to 3.14."""
+    """R11.2: the tests run on every minor Python from the 3.11 floor to 3.14.
+
+    Since 1.14.1 the ``test`` matrix runs the fast subset on 3.11-3.13 and the
+    ``test-full`` job runs the whole suite on the newest version."""
     ci = _load_yaml(".github/workflows/ci.yml")
-    matrix = ci["jobs"]["test"]["strategy"]["matrix"]["python-version"]
-    assert [str(v) for v in matrix] == ["3.11", "3.12", "3.13", "3.14"]
+    matrix = [str(v) for v in ci["jobs"]["test"]["strategy"]["matrix"]["python-version"]]
+    full = ci["jobs"]["test-full"]["steps"]
+    full_python = [
+        str(s["with"]["python-version"]) for s in full if "setup-python" in s.get("uses", "")
+    ]
+    assert matrix + full_python == ["3.11", "3.12", "3.13", "3.14"]
 
 
 def test_ci_runs_the_icon_verifier_strict():

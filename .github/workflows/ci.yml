@@ -34,16 +34,17 @@ concurrency:
 
 jobs:
   test:
-    name: test (py${{ matrix.python-version }})
+    name: test (py${{ matrix.python-version }}, fast)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # R11.2: run the tests on every minor Python version from the lower
-        # bound (3.11, the pyproject requires-python floor per decision D6) up
-        # to 3.14. Add newer versions here as they are released to catch
-        # forward-incompat early.
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # bound (3.11, the pyproject requires-python floor per decision D6).
+        # 3.14, the newest version, runs the FULL suite in `test-full` below,
+        # so this matrix skips the slow and SEP-fixture tests (1.14.1: the
+        # serial full suite on four versions was the main CI cost).
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python ${{ matrix.python-version }}
@@ -54,8 +55,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-      - name: Run tests (unit + property-based)
-        run: pytest -q
+      - name: Run tests (unit + property-based, fast subset)
+        run: pytest -q -n auto -m "not slow and not sep"
+
+  test-full:
+    name: test (py3.14, full suite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install (with dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run the full suite (slow and SEP-fixture tests included)
+        run: pytest -q -n auto
 
   lint:
     name: lint (diagrams + documents)

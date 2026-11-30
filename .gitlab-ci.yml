@@ -248,7 +248,7 @@ test:
     - pip install --upgrade pip
     - pip install -e ".[dev]"
   script:
-    - pytest -q
+    - pytest -q -n auto
 
 # ---------------------------------------------------------------------------
 # Stage: version-guard
