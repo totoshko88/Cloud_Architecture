@@ -253,7 +253,9 @@ def entry_face_suggestions(placed) -> list[dict]:
         if e is None:
             continue
         # The edge's entry face from its pinned entry contact.
-        ex, ey = e.entry if getattr(e, "entry", None) else (0.0, 0.5)
+        entry_x, entry_y = e.entry
+        ex = 0.0 if entry_x is None else entry_x
+        ey = 0.5 if entry_y is None else entry_y
         if ey <= 0.0:
             cur, alt = "top", "left"
         elif ex <= 0.0:
@@ -298,7 +300,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    records = []
+    records: list[dict[str, Any]] = []
     for arg in args.specs:
         try:
             specs = load_specs(arg)
@@ -306,6 +308,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"error: {arg}: {exc}", file=sys.stderr)
             return 2
         for spec in specs:
+            rec: dict[str, Any]
             if args.flow_groups:
                 rec = {"diagram_id": spec.diagram_id, "flow_groups": propose_flow_groups(spec)}
             else:

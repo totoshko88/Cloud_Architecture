@@ -7,11 +7,9 @@ that mode for every generator in the shared table
 ``python scripts/regen_examples.py`` uses to regenerate the examples, so the list
 of checked generators and the list of regenerated ones cannot drift.
 
-Coverage: eleven generators, fifteen Generated_Examples. The four HA generators
-each write a summary + landscape pair (8); seven single-example generators write
-one each (aws infra, gcp, oci, generic, cross-cloud, aws agent-platform, azure
-openai-rag). aws/01 and azure/01 were hand-authored (restyle-only) until they
-became engine-generated flow examples in this release.
+Coverage: every generator in the table, however many there are (the counts
+used to be written into this prose and rotted). The HA generators each write a
+summary + landscape pair; the others write one example each.
 
 Each generator runs as a subprocess with ``sys.executable`` (the venv running
 pytest), so its imports resolve exactly as in CI. A generator that exits 2
@@ -55,12 +53,11 @@ from regen_examples import (  # noqa: E402
 
 
 def test_generator_table_is_complete():
-    """Twelve generators own seventeen distinct examples, one owner each
-    (fifteen cloud goldens + the 1.10.11 kubernetes summary/landscape pair)."""
-    assert len(GENERATORS) == 12
+    """Every generator owns at least one example, and no example has two owners."""
+    assert GENERATORS
+    assert all(gen.examples for gen in GENERATORS)
     owned = [ex for gen in GENERATORS for ex in gen.examples]
-    assert len(owned) == 17
-    assert len(set(owned)) == 17, "an example has more than one generator"
+    assert len(set(owned)) == len(owned), "an example has more than one generator"
 
 
 def test_every_builder_script_is_in_the_table():

@@ -42,6 +42,7 @@ import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from rule_engine.constants import PROVIDERS, resolve_bundled_dir  # single source of truth
 from rule_engine.mapping_tree import load_roles
@@ -837,7 +838,7 @@ def build_icon_index(
     roles_path: Path | None = None,
     full_packs: bool = False,
     pack_pins: dict[str, str] | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """Build the committed icon-index payload: ``packs`` + ``roles`` layers.
 
     ``pack_roots`` maps a pack key (``aws``/``azure``/``gcp-core``/``gcp-category``

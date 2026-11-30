@@ -174,9 +174,7 @@ warn_redundant_casts = true
 # delete its line, and the gate then protects it. New modules are checked from day one.
 [[tool.mypy.overrides]]
 module = [
-    "rule_engine.advise_cli",
     "rule_engine.asset_paths_guard",
-    "rule_engine.build_icon_sets_cli",
     "rule_engine.caption_routing",
     "rule_engine.crossing_repair",
     "rule_engine.delta",
@@ -190,7 +188,6 @@ module = [
     "rule_engine.icon_resolver",
     "rule_engine.init_workspace",
     "rule_engine.layout.base",
-    "rule_engine.layout.ordering",
     "rule_engine.layout.pipeline",
     "rule_engine.layout.place",
     "rule_engine.layout.repair",
@@ -198,7 +195,6 @@ module = [
     "rule_engine.layout.solver",
     "rule_engine.layout.variants",
     "rule_engine.linter",
-    "rule_engine.orthogonalise",
     "rule_engine.ruleset",
     "rule_engine.verify_icon",
     "rule_engine.version_guard",

@@ -58,7 +58,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 from collections.abc import Callable, Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 try:  # package-relative import when used as ``rule_engine.layout.ordering``
     from ..geometry import GRID, Box, segment_crosses_box, segments_cross
@@ -136,7 +136,7 @@ def is_pinned(node: NodeSpec) -> bool:
     return bool(getattr(node, "pinned", False)) or node.sub != 0
 
 
-def _with_nodes(spec: DiagramSpec, changes: dict[str, dict[str, object]]) -> DiagramSpec:
+def _with_nodes(spec: DiagramSpec, changes: dict[str, dict[str, Any]]) -> DiagramSpec:
     nodes = tuple(
         dataclasses.replace(n, **changes[n.id]) if n.id in changes else n for n in spec.nodes
     )
@@ -167,7 +167,7 @@ def _groups(spec: DiagramSpec) -> list[_Group]:
 
     def cont_key(n: NodeSpec) -> tuple:
         kind = kind_of.get(n.container) if n.container else None
-        if kind == "az":
+        if kind == "az" and n.container:
             return ("az", az_ord.get(n.container, 0))
         if kind in ("vpc", "region"):
             return (kind, "")
@@ -283,9 +283,9 @@ def proxy_key(spec: DiagramSpec, boxes: dict[str, Box]) -> ProxyKey:
         if _proper_cross(g1, g2):
             cross += 1
     through = 0
-    for s, t, (a, b) in segs:
-        for nid, box in boxes.items():
-            if nid not in (s, t) and segment_crosses_box(a, b, box):
+    for src_id, tgt_id, (p, q) in segs:
+        for nid, node_box in boxes.items():
+            if nid not in (src_id, tgt_id) and segment_crosses_box(p, q, node_box):
                 through += 1
     return (back, up, through, cross, length)
 

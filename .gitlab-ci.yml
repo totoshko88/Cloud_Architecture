@@ -181,14 +181,13 @@ validate:
     # fails on an *unverified* service vertex or a file with service vertices and
     # zero verified refs (a `skipped` ref counts as not-verified).
     - rule-engine-verify-icon --all --strict
-    - echo "Verifying every Generated_Example is fresh (generator --check, all eleven)"
-    # R8.1: every Example_Generator has a --check mode; CI runs it for all ELEVEN
-    # Generated_Examples (seven generators: four HA pairs = 8, plus three single
-    # examples). tests/test_generators_fresh.py enumerates every generator and
+    - echo "Verifying every Generated_Example is fresh (generator --check, every generator)"
+    # R8.1: every Example_Generator has a --check mode; CI runs it for every
+    # generator in scripts/regen_examples.GENERATORS. tests/test_generators_fresh.py enumerates every generator and
     # subprocess-runs its --check. KNOWN-STALE (expected): the two OCI generators
     # report STALE until the OCI examples are regenerated in task 22.7 (they
     # predate the ociSlug= marker from task 5.2); the test xfails those two so
-    # the step still RUNS the --check for all eleven per R8.1 without blocking.
+    # the step still RUNS the --check for every generator per R8.1 without blocking.
     - pip install -e ".[dev]"
     - pytest -q tests/test_generators_fresh.py
     - echo "Enforcing the class-aware exported .drawio.png budget (flow <=1600px/<500KB, landscape <=3600px/<2MB)"

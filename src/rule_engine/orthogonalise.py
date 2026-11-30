@@ -116,11 +116,13 @@ def orthogonalise_text(text: str) -> tuple[str, list[str]]:
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
         if src is None or tgt is None:
             return match.group(0)
-        if e.exit[0] is None or e.exit[1] is None or e.entry[0] is None or e.entry[1] is None:
+        ex, ey = e.exit
+        nx, ny = e.entry
+        if ex is None or ey is None or nx is None or ny is None:
             return match.group(0)  # a floating contact is edge-float's problem
 
-        exit_abs, exit_frac = grid_resolve_contact(src, e.exit)
-        entry_abs, entry_frac = grid_resolve_contact(tgt, e.entry)
+        exit_abs, exit_frac = grid_resolve_contact(src, (ex, ey))
+        entry_abs, entry_frac = grid_resolve_contact(tgt, (nx, ny))
         pts = orthogonalise_route(
             exit_abs,
             e.points,
@@ -130,10 +132,10 @@ def orthogonalise_text(text: str) -> tuple[str, list[str]]:
         )
         if (
             [(round(x), round(y)) for x, y in pts] == [(round(x), round(y)) for x, y in e.points]
-            and abs(exit_frac[0] - e.exit[0]) < 1e-6
-            and abs(exit_frac[1] - e.exit[1]) < 1e-6
-            and abs(entry_frac[0] - e.entry[0]) < 1e-6
-            and abs(entry_frac[1] - e.entry[1]) < 1e-6
+            and abs(exit_frac[0] - ex) < 1e-6
+            and abs(exit_frac[1] - ey) < 1e-6
+            and abs(entry_frac[0] - nx) < 1e-6
+            and abs(entry_frac[1] - ny) < 1e-6
         ):
             return match.group(0)  # already aligned — leave byte-identical
 
@@ -372,12 +374,14 @@ def report(path: Path) -> list[str]:
     out: list[str] = []
     for e in geo.edges:
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
-        if src is None or tgt is None or None in e.exit or None in e.entry:
+        ex, ey = e.exit
+        nx, ny = e.entry
+        if src is None or tgt is None or ex is None or ey is None or nx is None or ny is None:
             continue
         poly = (
-            [(src.x + e.exit[0] * src.w, src.y + e.exit[1] * src.h)]
+            [(src.x + ex * src.w, src.y + ey * src.h)]
             + [(x, y) for x, y in e.points]
-            + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
+            + [(tgt.x + nx * tgt.w, tgt.y + ny * tgt.h)]
         )
         legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         want_first = required_leg_axis(contact_faces(*e.exit))

@@ -198,11 +198,11 @@ jobs:
         # row (| 1.10.x | ✅ |). That row rotted to 1.4.x while shipping 1.10.x —
         # the same single-source-of-truth drift G5/G9 fixed, now gated.
         run: python -m rule_engine.version_guard --security-doc .
-      - name: Verify every Generated_Example is fresh (generator --check, all fifteen)
+      - name: Verify every Generated_Example is fresh (generator --check, every generator)
         # R8.1: every Example_Generator has a --check mode that regenerates in
         # memory and compares with the committed file. The generator table lives
-        # in scripts/regen_examples.py (GENERATORS: ten generators, fifteen
-        # examples) and tests/test_generators_fresh.py imports it, so the set
+        # in scripts/regen_examples.py (GENERATORS; the count is not repeated here
+        # so it cannot rot) and tests/test_generators_fresh.py imports it, so the set
         # regenerated locally and the set checked here are the same list. A new
         # build_*_example.py that is not registered fails the test too.
         #

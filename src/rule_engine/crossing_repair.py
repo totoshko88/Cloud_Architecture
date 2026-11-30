@@ -56,6 +56,7 @@ from dataclasses import replace
 from rule_engine import caption_routing as _cr
 from rule_engine.caption_routing import CaptionPlan, Route
 from rule_engine.geometry import (
+    _FACE_NORMAL,
     AXIS_EPS,
     GRID,
     Box,
@@ -85,9 +86,6 @@ _ORACLE_BUDGET = 16
 _JOINT_POOL = 80
 #: Passes over the crossing pairs (a later move can free a face for an earlier one).
 _MAX_PASSES = 4
-
-_FACE_NORMAL = {"right": (1, 0), "bottom": (0, 1), "left": (-1, 0), "top": (0, -1)}
-
 
 # --------------------------------------------------------------------------- #
 # Crossings
