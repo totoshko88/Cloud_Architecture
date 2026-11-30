@@ -12,14 +12,13 @@ no-worse guard that replaced the G33 node-count gate.
   ``rule_violations`` errors, crossings or ``container-overlap`` findings than
   before; otherwise it tries crossing + collinear alone, else keeps the
   ``layout()`` geometry.
-* **timing** — the SEP 02 flow fixture (11 nodes; 95 s+ before) builds in
-  under 15 s.
+* **budget in a fixture** — the SEP 02 flow fixture (11 nodes; 95 s+ before)
+  spends under three planning-run budgets of admissibility tests.
 """
 from __future__ import annotations
 
 import importlib.util
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -179,16 +178,31 @@ def test_explicit_caption_plan_is_still_honoured(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# Timing: the SEP 02 flow fixture
+# Work budget: the SEP 02 flow fixture
 # --------------------------------------------------------------------------- #
+#: The whole build may spend at most this many admissibility tests: three full
+#: planning-run budgets (caption-safe, crossing repair, collinear shift). The
+#: measured spend is ~112k; the pre-FEAT-004 behaviour was 1.6M+.
+_SEP_02_ADMISSIBLE_CEILING = 3 * cr._ADMISSIBLE_BUDGET
+
+
 @pytest.mark.sep
-def test_sep_02_summary_builds_under_15s():
+def test_sep_02_summary_stays_inside_the_admissibility_budget(monkeypatch):
     """SEP 02 (9 nodes, layout() + build_diagram) took 95-260 s in 1.13.0
     before FEAT-004 (1.6M+ ``_admissible`` calls, all on the overloaded
-    Lambda-core face). Measured as process CPU time, so a parallel test run
-    sharing the machine does not count against it."""
+    Lambda-core face). The guard counts those calls instead of reading a clock,
+    so a slow runner or a coverage run cannot flake it, while a regression that
+    re-opens the unbounded search still blows the ceiling by a wide margin."""
     from rule_engine.icon_resolver import _load_mapping_cached
 
+    calls = [0]
+    real = cr._admissible
+
+    def counting(*args, **kwargs):
+        calls[0] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cr, "_admissible", counting)
     path = _FIXTURES / "build_02_sep_summary.py"
     cwd = os.getcwd()
     os.chdir(_FIXTURES.parent)
@@ -197,12 +211,13 @@ def test_sep_02_summary_builds_under_15s():
         spec = importlib.util.spec_from_file_location("build_02_sep_summary_feat004", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        wall0, cpu0 = time.perf_counter(), time.process_time()
         text = module.build()
-        wall, cpu = time.perf_counter() - wall0, time.process_time() - cpu0
     finally:
         os.chdir(cwd)
         _load_mapping_cached.cache_clear()
-    assert cpu < 15.0, f"SEP 02 build took {cpu:.1f}s CPU ({wall:.1f}s wall)"
+    assert 0 < calls[0] <= _SEP_02_ADMISSIBLE_CEILING, (
+        f"SEP 02 build spent {calls[0]} admissibility tests "
+        f"(ceiling {_SEP_02_ADMISSIBLE_CEILING})"
+    )
     g = _geo(text)
     assert geo.rule_violations(g)[0] == ()
