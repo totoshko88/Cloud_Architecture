@@ -68,3 +68,4 @@ asset-index.json
 # draw.io backup files (e.g. examples/aws/.$01-...drawio.bkp)
 *.bkp
 .$*.drawio.bkp
+coverage.xml

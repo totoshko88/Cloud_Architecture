@@ -3,6 +3,7 @@
 #
 #   make test                  full pytest suite (parallel, pytest-xdist)
 #   make test-fast             suite without the slow and SEP-fixture tests
+#   make coverage              full suite with line+branch coverage and the floor
 #   make test-sep              only the SEP regression-fixture tests
 #   make lint-python           ruff check + ruff format --check + mypy (src, scripts)
 #   make gates                 every CI gate except the test suite
@@ -15,7 +16,7 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 export PYTHONPATH := src
 
-.PHONY: lint-python test test-fast test-sep gates preflight examples examples-check bump bump-dry publish publish-dry
+.PHONY: lint-python test test-fast test-sep coverage gates preflight examples examples-check bump bump-dry publish publish-dry
 
 lint-python:
 	$(PYTHON) -m ruff check src scripts
@@ -27,6 +28,9 @@ test:
 
 test-fast:
 	$(PYTHON) -m pytest -q -n auto -m "not slow and not sep"
+
+coverage:
+	$(PYTHON) -m pytest -q -n auto --cov --cov-report=term-missing:skip-covered
 
 test-sep:
 	$(PYTHON) -m pytest -q -n auto -m sep
