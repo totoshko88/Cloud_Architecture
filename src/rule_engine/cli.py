@@ -52,7 +52,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -166,13 +166,13 @@ def _legend_defined_terms(legend_lines: Sequence[str], terms) -> list[str]:
         parts = str(line).split("=")
         if len(parts) < 2:
             continue
-        for left, right in zip(parts, parts[1:]):
+        for left, right in zip(parts, parts[1:], strict=False):
             # The term must be the WHOLE side: ``standby = passive peer`` or
             # ``Dashed red = spec-required-not-deployed (L-19)``. A term used as
             # a word inside a description (``callout = unconfirmed path``) is
             # not a definition.
             lt = _TERM_TOKENS.findall(left)
-            rt = _TERM_TOKENS.findall(re.split(r"[(;,]", right, 1)[0])
+            rt = _TERM_TOKENS.findall(re.split(r"[(;,]", right, maxsplit=1)[0])
             for side in (lt, rt):
                 t = side[0].casefold() if len(side) == 1 else ""
                 if t in wanted and t not in out:
@@ -180,7 +180,7 @@ def _legend_defined_terms(legend_lines: Sequence[str], terms) -> list[str]:
     return out
 
 
-def _indistinguishable_roles(cells: dict[str, Any], title: str) -> list[str]:
+def _indistinguishable_roles(cells: Mapping[str, Any], title: str) -> list[str]:
     """Look-alike glyph groups a reader cannot tell apart (1.14.0, RE-FB-002).
 
     Nodes carry ``role=<name>`` (emitted by ``build_diagram`` for a role whose
