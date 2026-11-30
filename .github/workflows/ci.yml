@@ -73,6 +73,39 @@ jobs:
       - name: Run the full suite (slow and SEP-fixture tests included)
         run: pytest -q -n auto
 
+  determinism:
+    name: determinism (py${{ matrix.python-version }}, PYTHONHASHSEED 0/1/random)
+    # 1.14.1: nothing varied PYTHONHASHSEED or the Python minor before. The
+    # generated examples embed icon bytes from the vendor packs, so this job
+    # fetches them (like `validate`) and regenerates every Generated_Example in
+    # memory under three hash seeds. Any set/dict-order dependence in the engine
+    # shows up as a STALE example.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Fetch official icon packs (pinned, HTTPS only)
+        run: python scripts/fetch_assets.py --only gcp_category gcp_core azure aws oci kubernetes opensource
+      - name: Regenerate every example under PYTHONHASHSEED 0, 1 and random
+        run: |
+          rc=0
+          for seed in 0 1 random; do
+            echo "::group::PYTHONHASHSEED=$seed"
+            PYTHONHASHSEED=$seed python scripts/regen_examples.py --check || rc=1
+            echo "::endgroup::"
+          done
+          [ "$rc" -eq 0 ] || { echo "BLOCKING: an example differs under some hash seed"; exit 1; }
+
   lint:
     name: lint (diagrams + documents)
     runs-on: ubuntu-latest
