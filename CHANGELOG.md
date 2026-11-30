@@ -16,6 +16,7 @@ All notable changes to the Rule Engine are recorded here, per released version, 
 - **`rule_engine.__version__`** reads the installed package metadata and falls back to `_SOURCE_VERSION`, a new `version_pins` entry, so `release.py bump` keeps it correct. It was a hard-coded `0.0.0`. `init_workspace._engine_version` returns it instead of its three-step fallback.
 ### Fixed
 - **Two wall-clock tests no longer flake under load.** `test_sep_02_summary_builds_under_15s` (process time) is now `test_sep_02_summary_stays_inside_the_admissibility_budget`, counting `caption_routing._admissible` calls against three planning-run budgets (measured 111,506; the pre-FEAT-004 behaviour was 1.6M+). `test_dense_landscape_layout_returns_fast` (wall time) is now `test_dense_landscape_takes_the_finishing_budget_fast_path` and keeps its `order_report` budget-line assertion.
+- **Generator `--check` subprocess guard is 600 s** (was 120 s) in `tests/test_layout_split_properties.py`. The `test-full` job traces subprocesses for coverage, and `build_aws_ha_example.py --check` timed out at 120 s there twice. The timeout only guards against a hang.
 - **Dead code and drift.** Removed the two unused `_region_*` re-imports in `layout/place.py` and the duplicate `_FACE_NORMAL` in `crossing_repair.py` (it uses `geometry._FACE_NORMAL`). Generator counts are no longer written into `tests/test_generators_fresh.py`, `ci.yml` or `.gitlab-ci.yml`, where they had drifted.
 
 ## [1.14.0] - 2026-11-25
