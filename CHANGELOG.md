@@ -2,6 +2,22 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [1.14.1] - 2026-11-30
+**Theme: CI health and hygiene (code audit 2026-11-30).** No engine behaviour change: every shipped example regenerates byte-identically (`scripts/regen_examples.py --check` fresh under `PYTHONHASHSEED` 0, 1 and random).
+### Added
+- **Hash-seed determinism gate.** A `determinism` CI job (Python 3.11 and 3.14) fetches the pinned icon packs and runs `scripts/regen_examples.py --check` under `PYTHONHASHSEED` 0, 1 and `random`. Before this nothing varied the seed or the Python minor against the examples.
+- **Coverage in CI.** `pytest-cov` and `coverage` are pinned in the `dev` extra. `[tool.coverage]` sets `branch = true`, `patch = ["subprocess"]` (the CLIs run as subprocesses are measured) and `fail_under = 88`. The `test-full` job runs the full suite with `--cov` and uploads `coverage.xml`; `make coverage` does the same locally. Measured on this release without the vendor packs (as CI runs): 89.93% line + branch.
+- **`test-full` CI job.** Full suite (slow and SEP-fixture tests included) on Python 3.14.
+### Changed
+- **CI runs tests in parallel.** The `test` matrix (3.11, 3.12, 3.13) runs `pytest -n auto -m "not slow and not sep"`; the GitLab `test` job uses `-n auto`. `tests/test_hooks_and_ci_gates.py` now reads the version list from `test` plus `test-full`.
+- **Five more tests carry the `slow` marker** (`test_layout_regressions.py`: `test_flow_and_legend_clear_every_node` x3, `test_conformant_landscape_meets_the_landscape_gates`, `test_quick_summary_has_no_edge_crossing_legend`), the ones above about 55 s in a full run that had no marker.
+- **`scripts/release.py publish`** polls 60 x 10 s (was 18 x 10 s) for the PR's checks to be registered.
+- **mypy ratchet.** `advise_cli`, `orthogonalise`, `layout.ordering` and `build_icon_sets_cli` leave the `ignore_errors` list; their 20 errors are fixed with narrowing and annotations, no `type: ignore`. `asset_index.build_icon_index` returns `dict[str, Any]`.
+- **`rule_engine.__version__`** reads the installed package metadata and falls back to `_SOURCE_VERSION`, a new `version_pins` entry, so `release.py bump` keeps it correct. It was a hard-coded `0.0.0`. `init_workspace._engine_version` returns it instead of its three-step fallback.
+### Fixed
+- **Two wall-clock tests no longer flake under load.** `test_sep_02_summary_builds_under_15s` (process time) is now `test_sep_02_summary_stays_inside_the_admissibility_budget`, counting `caption_routing._admissible` calls against three planning-run budgets (measured 111,506; the pre-FEAT-004 behaviour was 1.6M+). `test_dense_landscape_layout_returns_fast` (wall time) is now `test_dense_landscape_takes_the_finishing_budget_fast_path` and keeps its `order_report` budget-line assertion.
+- **Dead code and drift.** Removed the two unused `_region_*` re-imports in `layout/place.py` and the duplicate `_FACE_NORMAL` in `crossing_repair.py` (it uses `geometry._FACE_NORMAL`). Generator counts are no longer written into `tests/test_generators_fresh.py`, `ci.yml` or `.gitlab-ci.yml`, where they had drifted.
+
 ## [1.14.0] - 2026-11-25
 **Theme: diagram-generation feedback (FIUB audit-2026-11-25).** Three engine defects found while reviewing generated diagrams, each fixed in the engine with a lint gate so the class cannot pass silently again. Two shipped goldens change: `kubernetes/01-kubernetes-architecture-summary` (its Legend defined a `supporting` overlay that no node carried, which the new `overlay-rendered` rule caught) and `oci/01-oci-genai-stack` (the collinear-shift pass now finds a lane with less ink; same findings and crossings).
 ### Added
@@ -1265,4 +1281,3 @@ First public release of the Diagram & Inventory Rule Engine — a cloud-agnostic
 
 - Rebuilt every golden-example diagram to the current diagram standards: resolvable provider stencils, numbered flow markers, orthogonal non-overlapping edge routing, and a right-side Flow legend. Set the reference date across all examples and the add-a-provider runbook to `2026-09-22`.
 - Extended `diagram-standards.md` (Numbered Flow Legend, Edge Routing) and `diagram-lint.md` (the `flow-legend` and `edge-routing` rules).
-
