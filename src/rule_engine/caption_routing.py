@@ -56,6 +56,7 @@ on that order, and nothing depends on dict iteration of unordered sets.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -105,6 +106,7 @@ from rule_engine.geometry import (
     with_long_markers_pinned,
     wrap_caption,
 )
+from rule_engine.plan_context import MOVE_EVAL_BUDGET, current, ensure_scope
 
 Point = tuple[float, float]
 #: ``(exit fraction, entry fraction, interior waypoints)``.
@@ -127,7 +129,6 @@ _CORRIDOR_STEPS = 6
 #: (diagram-standards: step out at least one grid step before the first turn)
 #: — a nearer corridor can fit where the default one is taken, but planned
 #: first it would crowd the corridors other edges need.
-_CORRIDOR_START = [2 * GRID]
 _LANE_STEPS = 3
 _SHIFT_STEPS = 12
 #: Candidates per edge that reach the full oracle (the rest are pre-filtered).
@@ -160,7 +161,9 @@ _TEXT_CLEARANCE = 0.0
 #: side-corridor route keeps the pipeline's distinct-thirds spread and is masked
 #: by its caption, instead of being pushed to a corner. Flip to ``True`` to
 #: restore the pre-1.11.0 corner-exit behaviour.
-_CORNER_EXIT_FALLBACK = [False]
+#: R1 switch (1.11.0 ENG-R1): see the note above. Since 1.15.0 a plain module
+#: constant (never mutated by the planners; ``PlanContext`` holds only run state).
+_CORNER_EXIT_FALLBACK = False
 #: Clearance kept between a run and a container caption's text.
 _TEXT_CLEARANCE_C = 4.0
 #: Joint search: partners tried, and candidates kept per edge in a combination.
@@ -182,10 +185,9 @@ _JOINT_SEEDS = 30
 #: Measured worst returning spend (full ``layout()``, local 3.15): the SEP 08
 #: landscape fixture issues on the order of a few hundred ``_find_move`` calls
 #: across its planning passes; 20000 is ~40x above that.
-_MOVE_EVAL_BUDGET = 20000
-#: Remaining move-search budget for the current ``_plan_once`` run (reset at the
-#: start of each run). A list so the counter is mutable across helper calls.
-_MOVE_EVAL_LEFT = [_MOVE_EVAL_BUDGET]
+_MOVE_EVAL_BUDGET = MOVE_EVAL_BUDGET
+#: The remaining move-search budget lives on the plan context
+#: (``PlanContext.move_eval_left``, reset at the start of each ``_plan_once``).
 #: FEAT-004 (1.13.0) work budget: the number of candidate-route admissibility
 #: tests (:func:`_admissible`, the inner loop of every finishing search) one
 #: planning run may spend. ``_MOVE_EVAL_BUDGET`` counts ``_find_move`` calls,
@@ -205,15 +207,15 @@ _ADMISSIBLE_BUDGET = 250000
 #: produced a move, so the search is kept but bounded. Only while
 #: ``_CORNER_EXIT_FALLBACK`` is off (:func:`_overloaded_cap`).
 _OVERLOADED_BUDGET = 2000
-#: Remaining admissibility tests of the current planning run, or None outside
-#: a budgeted run (lint and metrics callers of :func:`_admissible` are never
-#: budgeted). Set by :func:`_plan_once` and :func:`admissible_budget`.
-_ADMISSIBLE_LEFT: list[int | None] = [None]
+#: The remaining admissibility tests live on the plan context
+#: (``PlanContext.admissible_left``): None outside a budgeted run (lint and
+#: metrics callers of :func:`_admissible` are never budgeted). Set by
+#: :func:`_plan_once` and :func:`admissible_budget`.
 
 
 def admissible_budget_spent() -> bool:
     """True inside a budgeted planning run whose admissibility budget is spent."""
-    left = _ADMISSIBLE_LEFT[0]
+    left = current().admissible_left
     return left is not None and left <= 0
 
 
@@ -221,12 +223,13 @@ def admissible_budget_spent() -> bool:
 def admissible_budget(units: int | None = None):
     """Run a finishing planner (crossing repair, collinear shift) under its own
     fresh :data:`_ADMISSIBLE_BUDGET`; the previous counter is restored after."""
-    prev = _ADMISSIBLE_LEFT[0]
-    _ADMISSIBLE_LEFT[0] = _ADMISSIBLE_BUDGET if units is None else units
-    try:
-        yield
-    finally:
-        _ADMISSIBLE_LEFT[0] = prev
+    with ensure_scope() as ctx:
+        prev = ctx.admissible_left
+        ctx.admissible_left = _ADMISSIBLE_BUDGET if units is None else units
+        try:
+            yield
+        finally:
+            ctx.admissible_left = prev
 
 
 def _overloaded_cap() -> int | None:
@@ -234,29 +237,28 @@ def _overloaded_cap() -> int | None:
     while the corner-exit fallback is off (the default, R1: such a face keeps
     its masked residual); unbounded when the fallback is on, since the corner
     exit and the caption wrap can then fix it."""
-    return None if _CORNER_EXIT_FALLBACK[0] else _OVERLOADED_BUDGET
+    return None if _CORNER_EXIT_FALLBACK else _OVERLOADED_BUDGET
 
 
 @contextmanager
 def _sub_budget(units: int | None):
     """Cap the admissibility tests of one search at ``units`` (None: no cap)
     inside a budgeted run; what the search spends is charged to the run."""
-    outer = _ADMISSIBLE_LEFT[0]
+    outer = current().admissible_left
     if units is None or outer is None:
         yield
         return
     cap = min(outer, units)
-    _ADMISSIBLE_LEFT[0] = cap
+    current().admissible_left = cap
     try:
         yield
     finally:
-        _ADMISSIBLE_LEFT[0] = outer - (cap - max(_ADMISSIBLE_LEFT[0], 0))
+        current().admissible_left = outer - (cap - max(current().admissible_left, 0))
 
 
 #: Edges the current plan must never move (1.13.0, ``build_diagram(
-#: respect_pins=True)``): hand-pinned routes stay as given, but remain
-#: obstacles. Set by :func:`plan_caption_safe_geo`; empty by default.
-_FROZEN: list[frozenset] = [frozenset()]
+#: respect_pins=True)``) are ``PlanContext.frozen``: hand-pinned routes stay as
+#: given, but remain obstacles. Set by :func:`plan_caption_safe_geo`.
 
 
 @dataclass(frozen=True)
@@ -577,7 +579,7 @@ def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[int]:
     the first turn)."""
     s = geo.nodes[e.source]
     cap = _caption(geo, e.source)
-    lo = max(s.right + _CORRIDOR_START[0], (cap.right + GRID) if cap else 0.0)
+    lo = max(s.right + current().corridor_start, (cap.right + GRID) if cap else 0.0)
     x0 = _ceil_grid(lo)
     return [x0 + k * GRID for k in range(_CORRIDOR_STEPS + 1)]
 
@@ -945,11 +947,11 @@ def _admissible(
     that hold both endpoints by more than they may grow.
     Inside a budgeted planning run (FEAT-004, :data:`_ADMISSIBLE_BUDGET`) each
     call spends one unit; once the budget is spent every candidate is rejected."""
-    left = _ADMISSIBLE_LEFT[0]
+    left = current().admissible_left
     if left is not None:
         if left <= 0:
             return None
-        _ADMISSIBLE_LEFT[0] = left - 1
+        current().admissible_left = left - 1
     legs = list(zip(poly, poly[1:], strict=False))
     if not legs or any(leg_axis(p, q) not in ("H", "V") for p, q in legs):
         return None
@@ -1120,13 +1122,11 @@ def _without(geo: DiagramGeometry, eids: Iterable[str]) -> DiagramGeometry:
 Cand = tuple[tuple, Route, list[Point], dict[str, Box]]
 
 
-#: Collinear pairs of the diagram when the current plan started (see
-#: :meth:`_Score.no_worse`); set by :func:`plan_caption_safe`.
-_COLLINEAR_CAP = [0]
-
-#: ``_ranked`` memo for the current plan: ``(id(geo), edge, free, corner)`` ->
-#: ``(geo, full list)``; the geo is kept so its id cannot be reused.
-_RANK_CACHE: dict[tuple, tuple[DiagramGeometry, list[Cand]]] = {}
+#: Collinear pairs of the diagram when the current plan started
+#: (``PlanContext.collinear_cap``, see :meth:`_Score.no_worse`); set by
+#: :func:`plan_caption_safe`. The ``_ranked`` memo is ``PlanContext.rank_cache``:
+#: ``(id(geo), edge, free, corner, corridor_start)`` -> ``(geo, full list)``; the
+#: geo is kept so its id cannot be reused, and the dict dies with the context.
 
 
 def _ranked(
@@ -1136,14 +1136,15 @@ def _ranked(
     limit: int = _ORACLE_BUDGET,
     corner: bool = False,
 ) -> list[Cand]:
-    key = (id(geo), e.id, tuple(sorted(free)), corner, _CORRIDOR_START[0])
-    hit = _RANK_CACHE.get(key)
+    ctx = current()
+    key = (id(geo), e.id, tuple(sorted(free)), corner, ctx.corridor_start)
+    hit = ctx.rank_cache.get(key)
     if hit is None or hit[0] is not geo:
         hit = (geo, _ranked_uncached(geo, e, free, corner))
         # FEAT-004: a ranking cut short by a spent budget is not cached, so a
         # later search (with budget left) never reuses the truncated list.
         if not admissible_budget_spent():
-            _RANK_CACHE[key] = hit
+            ctx.rank_cache[key] = hit
     return hit[1][:limit] if limit else list(hit[1])
 
 
@@ -1253,7 +1254,7 @@ def _accept(
     elif eid in {x for x, _ in check_edge_crosses_own_label(trial)}:
         return None
     sc = _score(trial)
-    if not sc.no_worse(base, _COLLINEAR_CAP[0]):
+    if not sc.no_worse(base, current().collinear_cap):
         return None
     if (sc.own, sc.vis) >= (base.own, base.vis):
         return None
@@ -1316,19 +1317,15 @@ def _best_single(geo: DiagramGeometry, e: EdgeGeom, base: _Score, corner: bool) 
     return best
 
 
-_QUOTED = None
+_QUOTED = re.compile(r"'([^']+)'")  # pure constant
 
 
 def _partners(geo: DiagramGeometry, e: EdgeGeom, corner: bool) -> list[EdgeGeom]:
     """Edges worth re-routing with ``e``: the ones the oracle names in the
     findings its best single candidates add, or that those candidates cross,
     then the edges sharing an endpoint with ``e``. Most frequent first."""
-    import re
     from collections import Counter
 
-    global _QUOTED
-    if _QUOTED is None:
-        _QUOTED = re.compile(r"'([^']+)'")
     by_id = {o.id: o for o in geo.edges}
     _, base_w = _violations(geo)
     base_e, _ = rule_violations(geo)
@@ -1572,12 +1569,12 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Move | None:
     per-plan work budget is exhausted the search stops and returns None, so the
     edge keeps its current route and the greedy plan degrades gracefully rather
     than running unbounded."""
-    frozen = _FROZEN[0]
+    frozen = current().frozen
     if e.id in frozen:
         return None
-    if _MOVE_EVAL_LEFT[0] <= 0 or admissible_budget_spent():
+    if current().move_eval_left <= 0 or admissible_budget_spent():
         return None
-    _MOVE_EVAL_LEFT[0] -= 1
+    current().move_eval_left -= 1
 
     def ok(m: Move | None) -> Move | None:
         # 1.13.0: a joint move that would re-route a frozen (hand-pinned)
@@ -1590,7 +1587,7 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Move | None:
     overloaded = _overloaded(work, e)
     with _sub_budget(_overloaded_cap() if overloaded else None):
         for start in (2 * GRID, GRID):
-            _CORRIDOR_START[0] = start
+            current().corridor_start = start
             found = (
                 ok(_best_single(work, e, base, False))
                 or ok(_best_joint(work, e, base, False, 2))
@@ -1598,9 +1595,9 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Move | None:
             )
             if found is not None:
                 break
-        _CORRIDOR_START[0] = 2 * GRID
+        current().corridor_start = 2 * GRID
     strikes_text = e.id in {x for x, _ in check_edge_strikes_own_text(work)}
-    if found is None and _CORNER_EXIT_FALLBACK[0] and _overloaded(work, e) and strikes_text:
+    if found is None and _CORNER_EXIT_FALLBACK and _overloaded(work, e) and strikes_text:
         found = ok(_best_single(work, e, base, True)) or ok(_best_joint(work, e, base, True, 2))
     # 1.13.0 phase 3 (item 10): a post-solver Variant A fix-up for a LONE
     # straight bottom drop that strikes its own caption (03 e10 lambda->bedrock
@@ -1693,7 +1690,7 @@ def _wrap_move(
     if not routes:
         return None
     final = _score(trial)
-    if not final.no_worse(base, _COLLINEAR_CAP[0]) or (final.own, final.vis) >= (
+    if not final.no_worse(base, current().collinear_cap) or (final.own, final.vis) >= (
         base.own,
         base.vis,
     ):
@@ -1706,9 +1703,9 @@ def _wrap_move(
 def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, DiagramGeometry]:
     """One greedy planning run over the offending edges in declared (or
     reverse) order; returns the plan and the geometry it produces."""
-    _RANK_CACHE.clear()
-    _MOVE_EVAL_LEFT[0] = _MOVE_EVAL_BUDGET  # G21: reset the per-plan work budget
-    _ADMISSIBLE_LEFT[0] = _ADMISSIBLE_BUDGET  # FEAT-004: and the admissibility budget
+    current().rank_cache.clear()
+    current().move_eval_left = _MOVE_EVAL_BUDGET  # G21: reset the per-plan work budget
+    current().admissible_left = _ADMISSIBLE_BUDGET  # FEAT-004: and the admissibility budget
     work = replace(
         geo, edges=list(geo.edges), containers=dict(geo.containers), text_boxes=dict(geo.text_boxes)
     )
@@ -1723,7 +1720,7 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, Diagra
             break
         progressed = False
         for eid in cut:
-            if eid in _FROZEN[0]:
+            if eid in current().frozen:
                 continue  # 1.13.0: a hand-pinned route is kept as given
             e = next(o for o in work.edges if o.id == eid)
             if e.source not in work.nodes or e.target not in work.nodes:
@@ -1758,7 +1755,7 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, Diagra
             progressed = True
         if not progressed:
             break
-    _RANK_CACHE.clear()
+    current().rank_cache.clear()
     return CaptionPlan(routes, grown_all, text_dx, wraps), work
 
 
@@ -1797,17 +1794,18 @@ def plan_caption_safe_geo(
     crossing repair, :mod:`rule_engine.crossing_repair`) plans on the result.
 
     ``frozen`` (1.13.0): edge ids the plan never moves (they stay obstacles)."""
-    _FROZEN[0] = frozenset(frozen)
-    prev = _ADMISSIBLE_LEFT[0]
-    try:
-        return _plan_caption_safe_geo(geo)
-    finally:
-        _FROZEN[0] = frozenset()
-        _ADMISSIBLE_LEFT[0] = prev
+    with ensure_scope() as ctx:
+        ctx.frozen = frozenset(frozen)
+        prev = ctx.admissible_left
+        try:
+            return _plan_caption_safe_geo(geo)
+        finally:
+            ctx.frozen = frozenset()
+            ctx.admissible_left = prev
 
 
 def _plan_caption_safe_geo(geo: DiagramGeometry) -> tuple[CaptionPlan, DiagramGeometry]:
-    _COLLINEAR_CAP[0] = len(collinear_edge_pairs(geo))
+    current().collinear_cap = len(collinear_edge_pairs(geo))
     if not check_edge_crosses_own_label(geo):
         return CaptionPlan({}, {}, 0.0), geo
 

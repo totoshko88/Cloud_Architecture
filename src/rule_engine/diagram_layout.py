@@ -41,6 +41,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
+from rule_engine.plan_context import fresh_scoped
 from rule_engine.text_metrics import FURNITURE_CHAR_W
 
 # ---------------------------------------------------------------------------
@@ -2182,6 +2183,7 @@ def theme43_legend_placement(
     return legend_x, legend_y_flow, legend_mode, page_w, page_h
 
 
+@fresh_scoped
 def build_diagram(
     *,
     diagram_id: str,

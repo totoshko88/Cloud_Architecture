@@ -50,6 +50,7 @@ from rule_engine.geometry import (
     collinear_edge_pairs,
     is_node_edge,
 )
+from rule_engine.plan_context import current, joined_scoped
 
 #: Candidates per edge (fewest crossings first) that reach the full oracle.
 _ORACLE_BUDGET = 24
@@ -196,6 +197,7 @@ def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Move | None:
 # --------------------------------------------------------------------------- #
 
 
+@joined_scoped
 def plan_collinear_shift_geo(
     geo: DiagramGeometry,
     frozen: AbstractSet[str] = frozenset(),
@@ -212,7 +214,7 @@ def plan_collinear_shift_geo(
     routes: dict[str, Route] = {}
     grown_all: dict[str, Box] = {}
     text_dx = 0.0
-    _cr._RANK_CACHE.clear()
+    current().rank_cache.clear()
     cap = len(collinear_edge_pairs(geo))
     order = {e.id: i for i, e in enumerate(geo.edges)}
     tried: set[tuple[str, str, int]] = set()
@@ -256,7 +258,7 @@ def plan_collinear_shift_geo(
             progressed = True
         if not progressed:
             break
-    _cr._RANK_CACHE.clear()
+    current().rank_cache.clear()
     return CaptionPlan(routes, grown_all, text_dx), work
 
 

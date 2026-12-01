@@ -1062,6 +1062,9 @@ def _workspace_root_for(path: str | None):
 # the loaded :class:`IconSources` per workspace root so linting a whole tree does
 # not re-read the manifests for every page. Keyed by the resolved root (or
 # ``None`` for the bundled fallback).
+# Linter-side, not planner state (1.15.0 audit): it caches files of a workspace
+# root, never a layout input, and is read-only after load; it is registered in
+# ``tests/test_plan_context.py`` as an intentionally process-wide cache.
 _ICON_SOURCES_CACHE: dict[Any, Any] = {}
 
 

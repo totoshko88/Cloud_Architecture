@@ -73,6 +73,7 @@ from rule_engine.geometry import (
     leg_axis,
     segments_cross,
 )
+from rule_engine.plan_context import current, ensure_scope, joined_scoped
 
 Point = tuple[float, float]
 
@@ -237,9 +238,8 @@ def _route_of(e: EdgeGeom) -> Route:
 
 #: Rankings memoised for the duration of one planning run (FEAT-004): the
 #: joint search ranks the same member against the same geometry several times
-#: (SEP 02: 204 rankings, 137 distinct). None outside a run; a ranking cut
-#: short by a spent work budget is never stored.
-_RANK_MEMO: list[dict[tuple, tuple[DiagramGeometry, list[_cr.Cand]]] | None] = [None]
+#: (SEP 02: 204 rankings, 137 distinct). The memo is ``PlanContext.rank_memo``:
+#: None outside a run; a ranking cut short by a spent work budget is never stored.
 
 
 def _ranked(
@@ -252,10 +252,11 @@ def _ranked(
     ``free`` edges are re-routed together with ``e``: they reserve no face slot
     and are not obstacles (the joint search counts them itself). ``side`` adds
     the WS2 side-corridor shapes to the face-swap family."""
-    memo = _RANK_MEMO[0]
+    ctx = current()
+    memo = ctx.rank_memo
     if memo is None:
         return _ranked_uncached(geo, e, free, side)
-    key = (id(geo), e.id, tuple(sorted(free)), side, _cr._CORRIDOR_START[0])
+    key = (id(geo), e.id, tuple(sorted(free)), side, ctx.corridor_start)
     hit = memo.get(key)
     if hit is None or hit[0] is not geo:
         hit = (geo, _ranked_uncached(geo, e, free, side))
@@ -268,12 +269,13 @@ def _ranked(
 def ranking_memo():
     """Memoise :func:`_ranked` for one planning run (the previous memo, if
     any, is restored after)."""
-    prev = _RANK_MEMO[0]
-    _RANK_MEMO[0] = {}
-    try:
-        yield
-    finally:
-        _RANK_MEMO[0] = prev
+    with ensure_scope() as ctx:
+        prev = ctx.rank_memo
+        ctx.rank_memo = {}
+        try:
+            yield
+        finally:
+            ctx.rank_memo = prev
 
 
 def _ranked_uncached(
@@ -756,7 +758,7 @@ def _plan_crossing_repair_geo(
     routes: dict[str, Route] = {}
     grown_all: dict[str, Box] = {}
     text_dx = 0.0
-    _cr._RANK_CACHE.clear()
+    current().rank_cache.clear()
     cap = len(collinear_edge_pairs(geo))
     order = {e.id: i for i, e in enumerate(geo.edges)}
     tried: set[tuple[str, str, int]] = set()
@@ -812,7 +814,7 @@ def _plan_crossing_repair_geo(
             progressed = True
         if not progressed:
             break
-    _cr._RANK_CACHE.clear()
+    current().rank_cache.clear()
     return CaptionPlan(routes, grown_all, text_dx), work
 
 
@@ -826,6 +828,7 @@ def plan_crossing_repair(geo: DiagramGeometry) -> CaptionPlan:
 # --------------------------------------------------------------------------- #
 
 
+@joined_scoped
 def avoidable_crossings(geo: DiagramGeometry) -> tuple[int, list[str]]:
     """How many crossings a greedy sequence of single-edge legal face swaps
     removes, and the swaps (``"<edge> <exit>-><entry> -<gain>"``).
@@ -892,7 +895,7 @@ def avoidable_crossings(geo: DiagramGeometry) -> tuple[int, list[str]]:
         polys[eid] = list(cand[2])
         swapped.add(eid)
         applied.append(f"{eid} {tag} -{gain}")
-    _cr._RANK_CACHE.clear()
+    current().rank_cache.clear()
     return t0 - total(polys), applied
 
 
