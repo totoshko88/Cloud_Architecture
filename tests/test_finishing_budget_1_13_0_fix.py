@@ -28,6 +28,7 @@ from rule_engine import crossing_repair as xr
 from rule_engine import diagram_layout as dl
 from rule_engine import geometry as geo
 from rule_engine.drawio_model import parse_drawio
+from rule_engine.plan_context import current
 
 _ICON = dl.builtin_icon(
     "shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;"
@@ -79,7 +80,7 @@ def _dense_case():
 # The work budget
 # --------------------------------------------------------------------------- #
 def test_admissible_is_unbudgeted_outside_a_planning_run():
-    assert cr._ADMISSIBLE_LEFT[0] is None
+    assert current().admissible_left is None
     assert not cr.admissible_budget_spent()
 
 
@@ -94,23 +95,23 @@ def test_admissible_budget_rejects_once_spent(monkeypatch):
         assert cr._admissible(g, e, poly, e.exit, e.entry, ctx) == unbudgeted
         assert cr.admissible_budget_spent()
         assert cr._admissible(g, e, poly, e.exit, e.entry, ctx) is None
-    assert cr._ADMISSIBLE_LEFT[0] is None          # restored after the run
+    assert current().admissible_left is None          # restored after the run
     assert cr._admissible(g, e, poly, e.exit, e.entry, ctx) == unbudgeted
 
 
 def test_sub_budget_charges_the_run():
     with cr.admissible_budget(100):
         with cr._sub_budget(10):
-            assert cr._ADMISSIBLE_LEFT[0] == 10
-            cr._ADMISSIBLE_LEFT[0] -= 4             # the search spends 4
-        assert cr._ADMISSIBLE_LEFT[0] == 96
+            assert current().admissible_left == 10
+            current().admissible_left -= 4             # the search spends 4
+        assert current().admissible_left == 96
         with cr._sub_budget(None):                  # no cap: the run's budget
-            assert cr._ADMISSIBLE_LEFT[0] == 96
+            assert current().admissible_left == 96
 
 
 def test_overloaded_cap_follows_the_corner_fallback(monkeypatch):
     assert cr._overloaded_cap() == cr._OVERLOADED_BUDGET
-    monkeypatch.setattr(cr, "_CORNER_EXIT_FALLBACK", [True])
+    monkeypatch.setattr(cr, "_CORNER_EXIT_FALLBACK", True)
     assert cr._overloaded_cap() is None
 
 

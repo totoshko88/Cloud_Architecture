@@ -26,6 +26,7 @@ byte-identical to the pre-split output (R1.1, R1.2).
 from __future__ import annotations
 
 import contextvars as _contextvars
+import functools as _functools
 
 try:  # package-relative import when used as ``rule_engine.layout.base``
     from ..diagram_layout import (
@@ -186,32 +187,33 @@ VPC_EDGE_ROLES: frozenset = frozenset(
         "egress_only_igw",
     }
 )
-_PROVIDER_SCOPE_CACHE: dict[str, dict[str, str]] | None = None
 
 
+@_functools.cache
 def _provider_scope_table() -> dict[str, dict[str, str]]:
     """``{provider: {role: 'network' | 'outside_vpc'}}`` from
     ``profiles/service-scope.yaml`` (1.13.0), loaded once. A missing file yields
-    an empty table (no node is judged by role)."""
-    global _PROVIDER_SCOPE_CACHE
-    if _PROVIDER_SCOPE_CACHE is None:
-        import yaml
+    an empty table (no node is judged by role).
 
-        from rule_engine.constants import resolve_profile_file
+    Process-wide memo kept on purpose (1.15.0): the table is a static bundled
+    profile file that no diagram, spec or planner budget influences, so it
+    cannot leak state between ``layout()`` calls. Callers only read it."""
+    import yaml
 
-        table: dict[str, dict[str, str]] = {}
-        path = resolve_profile_file("service-scope.yaml")
-        if path.is_file():
-            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            for provider in sorted(raw):
-                rows = raw[provider] or {}
-                per: dict[str, str] = {}
-                for scope in ("network", "outside_vpc"):
-                    for role in rows.get(scope) or ():
-                        per[str(role)] = scope
-                table[str(provider)] = per
-        _PROVIDER_SCOPE_CACHE = table
-    return _PROVIDER_SCOPE_CACHE
+    from rule_engine.constants import resolve_profile_file
+
+    table: dict[str, dict[str, str]] = {}
+    path = resolve_profile_file("service-scope.yaml")
+    if path.is_file():
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for provider in sorted(raw):
+            rows = raw[provider] or {}
+            per: dict[str, str] = {}
+            for scope in ("network", "outside_vpc"):
+                for role in rows.get(scope) or ():
+                    per[str(role)] = scope
+            table[str(provider)] = per
+    return table
 
 
 def provider_role_scope(role: str, provider: str) -> str | None:

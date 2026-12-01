@@ -36,12 +36,12 @@ def _corner_exit_fallback():
     masked by its caption (ENG-R2) instead of being pushed into a corner. The
     two legacy-behaviour tests below opt the fallback back ON to pin that the
     corner-band / caption-wrap machinery still works when enabled."""
-    prev = _cr._CORNER_EXIT_FALLBACK[0]
-    _cr._CORNER_EXIT_FALLBACK[0] = True
+    prev = _cr._CORNER_EXIT_FALLBACK
+    _cr._CORNER_EXIT_FALLBACK = True
     try:
         yield
     finally:
-        _cr._CORNER_EXIT_FALLBACK[0] = prev
+        _cr._CORNER_EXIT_FALLBACK = prev
 
 _ICON = dl.builtin_icon(
     "shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;"

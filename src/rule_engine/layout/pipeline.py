@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 try:  # package-relative import when used as ``rule_engine.layout.pipeline``
     from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE  # noqa: F401
     from ..geometry import LABEL_BAND, Box, contact_faces, orthogonalise_route  # noqa: F401
+    from ..plan_context import fresh_scoped
     from .base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing
     from .contacts import (
         _LOWER_QUARTER,
@@ -156,6 +157,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         route_edge,
     )
     from layout.solver import solve as _solve  # type: ignore[no-redef]
+    from plan_context import fresh_scoped  # type: ignore[no-redef]
 
 
 def _global_contacts(
@@ -1196,6 +1198,7 @@ def _normalise_origin(
     )
 
 
+@fresh_scoped
 def layout(
     spec: DiagramSpec,
     legacy: bool = False,

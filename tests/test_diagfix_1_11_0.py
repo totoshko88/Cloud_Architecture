@@ -75,7 +75,7 @@ def test_r1_codirectional_bottom_exits_leave_distinct_thirds():
 
 
 def test_r1_corner_exit_fallback_is_off_by_default():
-    assert cr._CORNER_EXIT_FALLBACK[0] is False
+    assert cr._CORNER_EXIT_FALLBACK is False
 
 
 # --------------------------------------------------------------------------- #
