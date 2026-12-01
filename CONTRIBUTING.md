@@ -98,11 +98,24 @@ The release is scripted in `scripts/release.py`; the `Makefile` wraps it.
    first. If there was no `[Unreleased]` section, fill in the placeholder the
    bump inserts; `publish` refuses to run while it is still there.
 4. `make preflight` runs every CI gate and the test suite locally.
-5. Commit the release on the branch.
-6. `make publish` pushes the branch, opens the PR, waits for its checks, merges,
-   then tags `v1.10.2` **on the merge commit** and pushes the tag. The tag push
+5. Run `pip install -e .` in the repo `.venv` so the installed metadata matches
+   the bumped version (otherwise `test_package_version_matches_pyproject` fails).
+6. Commit the release on the branch.
+7. `make publish` pushes the branch, opens the PR (or reuses the open one), waits
+   for the checks of the PR's current head, asks for confirmation, merges, then
+   tags `v1.10.2` **on the merge commit** and pushes the tag. The tag push
    triggers `.github/workflows/release.yml`, which refuses a tag that is not on
-   `main`. Run `make publish-dry` to print the commands without running them.
+   `main`. `make publish-dry` prints the commands without running them.
+8. `make release-status` (read-only) shows the branch, PR, checks, merge commit,
+   tags, the `release.yml` run and the next command.
+
+`publish` is idempotent: after any failure (branch push, PR, red check, merge,
+tag), fix the cause and run it again. It resumes at the first step not yet done
+and never re-creates a PR, re-merges, or moves an existing tag. It restages the
+git-ignored `src/rule_engine/_bootstrap` itself; a failed check is reported with
+its run URL, so rerun it with `gh run rerun <id> --failed` and publish again.
+`--skip-preflight` skips the local gate suite, which `publish` already skips when
+CI is green on the PR head.
 
 If `git push` over SSH fails because no key is loaded, `publish` retries over
 HTTPS through `gh auth git-credential`. To make plain `git push` work over HTTPS

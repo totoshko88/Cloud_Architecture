@@ -2,6 +2,12 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Changed
+- **`scripts/release.py publish` is idempotent and resumable.** It reads the real state and resumes at the first step not done (`push -> pr -> checks -> merge -> tag -> push-tag -> main`): an open PR for the branch is reused instead of re-created, a merged-but-untagged PR goes straight to tagging, an existing tag is pushed rather than re-created, and a tag on the wrong commit blocks instead of moving. It waits on the checks of the PR's current head only (`statusCheckRollup`), reports a failed check with its run URL and `gh run rerun <id> --failed`, and skips the local preflight when CI is already green on that head. It restages the git-ignored `src/rule_engine/_bootstrap` before the pin checks and blocks, with the exact command, on a wrong interpreter or a stale editable install. BLOCKING messages name the next command (for example `git checkout X.Y.Z`). The release notes file moved from `.git/` to the temp directory, since `.git` is a file in a worktree.
+### Added
+- **`scripts/release.py status`** (read-only; `make release-status`): branch, version, PR number and state, check summary for the head, merge commit, local and origin tag, the `release.yml` run for the tag, which steps are done, and the next command. Tests: `tests/test_release_publish.py` (git and gh stubbed, no network).
+
 ## [1.14.1] - 2026-11-30
 **Theme: CI health and hygiene (code audit 2026-11-30).** No engine behaviour change: every shipped example regenerates byte-identically (`scripts/regen_examples.py --check` fresh under `PYTHONHASHSEED` 0, 1 and random).
 ### Added
