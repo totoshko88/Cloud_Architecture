@@ -124,32 +124,10 @@ _BUNDLE_MAP = {
 
 
 def _engine_version() -> str:
-    """Return the installed engine version from the package.
+    """Return the engine version: installed metadata, else the source tree's."""
+    from rule_engine import __version__
 
-    Prefer the package metadata (authoritative for an installed wheel); fall
-    back to ``rule_engine.__version__`` and finally to a repo ``pyproject.toml``
-    so a dev checkout still records a real version in the lock file.
-    """
-    try:
-        from importlib import metadata as _md
-
-        return _md.version("rule-engine")
-    except Exception:  # noqa: BLE001 — not installed as a dist; fall through
-        pass
-    try:
-        from rule_engine import __version__ as _v
-
-        if _v and _v != "0.0.0":
-            return _v
-    except Exception:  # noqa: BLE001
-        pass
-    pyproject = _REPO_ROOT / "pyproject.toml"
-    if pyproject.is_file():
-        for line in pyproject.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped.startswith("version") and "=" in stripped:
-                return stripped.split("=", 1)[1].strip().strip('"').strip("'")
-    return "0.0.0"
+    return __version__
 
 
 def _version_tuple(v: str) -> tuple[int, ...]:

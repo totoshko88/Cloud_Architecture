@@ -377,8 +377,8 @@ def _git_remote(run: Runner, *args: str) -> None:
     raise SystemExit(f"git {' '.join(args)} failed:\n{err}")
 
 
-def _wait_for_checks(run: Runner, branch: str, attempts: int = 18, delay: float = 10.0) -> None:
-    """Wait until GitHub has registered the PR's checks (up to ~3 minutes).
+def _wait_for_checks(run: Runner, branch: str, attempts: int = 60, delay: float = 10.0) -> None:
+    """Wait until GitHub has registered the PR's checks (up to ~10 minutes).
 
     Right after ``gh pr create`` the checks may not exist yet, and
     ``gh pr checks --watch`` then exits with "no checks reported" instead of

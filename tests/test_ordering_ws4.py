@@ -349,20 +349,19 @@ def test_marker_on_own_caption_slides_clear():
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.sep
-def test_dense_landscape_layout_returns_fast():
-    """G21 timing guard: ``layout()`` on the ~27-node / ~26-edge / 8-container
+def test_dense_landscape_takes_the_finishing_budget_fast_path():
+    """G21 budget guard: ``layout()`` on the ~27-node / ~26-edge / 8-container
     SEP 09 cross-cloud landscape must return promptly via the size-scoped
     fast path, not hang in the per-candidate caption-finishing search.
 
     Reuses the in-repo SEP 09 fixture by file path so the test tracks the real
     shape (no duplicated spec). Before the fix ``layout()`` did not return
-    (>45 s watchdog); the fast path returns in a few seconds on local 3.15, so
-    a 60 s bound is ~10x headroom yet far under the hang — generous enough that
-    a slow CI runner (py3.11–3.14) does not flake, while still catching a
-    regression that silently re-enables per-candidate finishing on this shape.
+    (>45 s watchdog). The guard asserts on the work counter (the
+    ``order_report`` budget line), not on seconds, so a slow runner or a
+    coverage run cannot flake it, while a regression that silently re-enables
+    per-candidate finishing on this shape still drops the line and fails.
     """
     import importlib.util
-    import time
     from pathlib import Path
 
     fixture = (Path(__file__).resolve().parents[1]
@@ -376,11 +375,8 @@ def test_dense_landscape_layout_returns_fast():
     assert len(spec.nodes) >= 20
     assert spec.order == "auto"  # the fast path must honour the auto path
 
-    t0 = time.perf_counter()
     placed = layout(spec)
-    elapsed = time.perf_counter() - t0
 
-    assert elapsed < 60.0, f"layout() took {elapsed:.1f}s (fast path should be seconds)"
     assert "apigw" in placed.nodes
     assert len(placed.nodes) >= 20
     # The fast-path report proves per-candidate finishing was skipped; a future

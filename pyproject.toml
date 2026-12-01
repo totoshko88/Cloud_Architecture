@@ -9,7 +9,7 @@ backend-path = ["."]
 
 [project]
 name = "rule-engine"
-version = "1.14.0"
+version = "1.14.1"
 description = "Diagram & Inventory Rule Engine — a cloud-agnostic Kiro project for deterministic diagram and inventory generation."
 readme = "README.md"
 # The engine supports Python 3.11 through 3.14 (the CI test matrix, task 21.5).
@@ -33,6 +33,10 @@ dev = [
     "hypothesis>=6.100",
     # 1.13.0: parallel test runs (`pytest -n auto`, `make test`).
     "pytest-xdist>=3.5",
+    # 1.14.1: line + branch coverage in CI (`make coverage`, CI `test-full`).
+    # `coverage` is pinned because `patch = ["subprocess"]` below needs >= 7.10.
+    "pytest-cov==7.1.0",
+    "coverage==7.18.0",
     # Python lint stack (`make lint-python`, pre-commit, CI `lint-python` job).
     # Pinned exactly so the gate is reproducible; bump together with the
     # pre-commit revs in .pre-commit-config.yaml.
@@ -142,6 +146,28 @@ markers = [
     "sep: SEP regression fixtures (tests/fixtures/sep)",
 ]
 
+[tool.coverage.run]
+source = ["src/rule_engine"]
+branch = true
+# The CLIs are exercised through subprocess calls (validate_schema_cli,
+# asset_index_cli, orthogonalise, ...); `patch` makes coverage follow them, so
+# they are not reported as untested. Needs coverage >= 7.10.
+patch = ["subprocess"]
+parallel = true
+omit = ["*/_bootstrap/*"]
+
+[tool.coverage.report]
+# 1.14.1 baseline: 89.5% line+branch on the full suite (audit 2026-11-30).
+# The floor sits 1.5 points below so CI noise (skipped asset tests) does not
+# fail it; raise it as coverage grows.
+fail_under = 88
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
@@ -174,9 +200,7 @@ warn_redundant_casts = true
 # delete its line, and the gate then protects it. New modules are checked from day one.
 [[tool.mypy.overrides]]
 module = [
-    "rule_engine.advise_cli",
     "rule_engine.asset_paths_guard",
-    "rule_engine.build_icon_sets_cli",
     "rule_engine.caption_routing",
     "rule_engine.crossing_repair",
     "rule_engine.delta",
@@ -190,7 +214,6 @@ module = [
     "rule_engine.icon_resolver",
     "rule_engine.init_workspace",
     "rule_engine.layout.base",
-    "rule_engine.layout.ordering",
     "rule_engine.layout.pipeline",
     "rule_engine.layout.place",
     "rule_engine.layout.repair",
@@ -198,7 +221,6 @@ module = [
     "rule_engine.layout.solver",
     "rule_engine.layout.variants",
     "rule_engine.linter",
-    "rule_engine.orthogonalise",
     "rule_engine.ruleset",
     "rule_engine.verify_icon",
     "rule_engine.version_guard",

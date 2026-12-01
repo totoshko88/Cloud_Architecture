@@ -233,13 +233,18 @@ def _run_check(script: str) -> subprocess.CompletedProcess:
 
     ``sys.executable`` is the venv interpreter running pytest, exactly the
     environment CI uses, so the generator's ``rule_engine`` / ``mappings`` imports
-    resolve identically."""
+    resolve identically.
+
+    The timeout is a hang guard, not a speed budget. Under coverage with
+    ``patch = ["subprocess"]`` the child is traced too, and the HA generators
+    took over 120 s on the CI ``test-full`` runner (1.14.1), so the guard is
+    600 s."""
     return subprocess.run(
         [sys.executable, str(_SCRIPTS / script), "--check"],
         cwd=_REPO,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=600,
     )
 
 

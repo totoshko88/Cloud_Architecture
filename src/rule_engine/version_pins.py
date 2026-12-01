@@ -49,6 +49,7 @@ PINS: tuple[Pin, ...] = (
         "powers/rule-engine-artifacts/skills/rule-engine-artifacts/scripts/bootstrap.sh",
         r'^RULE_ENGINE_VERSION="\$\{RULE_ENGINE_VERSION:-(\d+\.\d+\.\d+)\}"$',
     ),
+    Pin("src/rule_engine/__init__.py", r'^_SOURCE_VERSION = "(\d+\.\d+\.\d+)"$'),
     Pin(".kiro/hooks/check-workspace-init.json", r"Cloud_Architecture\.git@v(\d+\.\d+\.\d+)"),
     # Generated / git-ignored copies, kept consistent when present.
     Pin("VERSION", r"^(\d+\.\d+\.\d+)$", required=False),

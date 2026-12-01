@@ -222,3 +222,29 @@ def test_bootstrap_does_not_reinstall_an_up_to_date_engine(stub_env):
 def test_bootstrap_script_is_valid_bash():
     result = subprocess.run(["bash", "-n", str(_BOOTSTRAP)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_package_version_matches_pyproject():
+    """``rule_engine.__version__`` used to be a hard-coded ``0.0.0``."""
+    import rule_engine
+
+    assert rule_engine.__version__ == _engine_version()
+    assert rule_engine._SOURCE_VERSION == _engine_version()
+
+
+def test_package_version_falls_back_to_the_source_pin_when_not_installed(monkeypatch):
+    import importlib
+    from importlib import metadata
+
+    import rule_engine
+
+    def missing(name):
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", missing)
+    try:
+        reloaded = importlib.reload(rule_engine)
+        assert reloaded.__version__ == reloaded._SOURCE_VERSION
+    finally:
+        monkeypatch.undo()
+        importlib.reload(rule_engine)

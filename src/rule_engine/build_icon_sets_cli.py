@@ -590,7 +590,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if oci_digests_text is not None:
         oci_digests_path.parent.mkdir(parents=True, exist_ok=True)
         oci_digests_path.write_text(oci_digests_text, encoding="utf-8")
-        print(f"Wrote {_shown(oci_digests_path)} — {len(oci_digests)} OCI stencil digests.")
+        print(f"Wrote {_shown(oci_digests_path)} — {len(oci_digests or {})} OCI stencil digests.")
 
     # Refresh the Azure azure2 shape manifest when a local draw.io app.asar is
     # available (the azure2 shapes ship inside draw.io, not in a fetched pack).

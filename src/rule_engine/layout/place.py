@@ -50,8 +50,6 @@ try:  # package-relative import when used as ``rule_engine.layout.place``
         _grid_ceil,
         _place_base,
         _region_band_offsets,
-        _region_primary_rebase,  # noqa: F401
-        _region_secondary_offset,  # noqa: F401
         _secondary_axis,
         _size_account,
         _snap,
