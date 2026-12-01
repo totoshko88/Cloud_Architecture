@@ -131,8 +131,14 @@ def test_release_reconcile_pairs_still_pass(monkeypatch):
     monkeypatch.chdir(REPO)
     import importlib.util
 
+    import sys
+
     spec = importlib.util.spec_from_file_location("_release", REPO / "scripts/release.py")
     release = importlib.util.module_from_spec(spec)
+    # release.py defines dataclasses under `from __future__ import annotations`;
+    # before Python 3.14 the dataclass machinery looks the class's module up in
+    # sys.modules, so an unregistered module fails with AttributeError.
+    monkeypatch.setitem(sys.modules, spec.name, release)
     spec.loader.exec_module(release)
     for provider, snap, diagram in release.RECONCILE_PAIRS:
         report = rc.reconcile(REPO / snap, REPO / diagram, provider)
