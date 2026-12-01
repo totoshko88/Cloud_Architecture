@@ -1,0 +1,404 @@
+"""``scripts/release.py publish`` / ``status``: idempotent resume, no network.
+
+Every git/gh read goes through ``release._capture`` and every mutation through
+``release.Runner``; both are replaced by a small in-memory model of GitHub and
+the local repo (``World``), so each resume point is exercised without a network.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+_REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO / "scripts"))
+
+import release  # noqa: E402
+
+VERSION = release.read_pyproject_version(_REPO)
+TAG = f"v{VERSION}"
+HEAD = "a" * 40
+MERGE = "b" * 40
+RUN_URL = "https://github.com/o/r/actions/runs/123/job/9"
+
+
+def _ok(sha_state: str = "SUCCESS") -> dict[str, Any]:
+    return {
+        "name": "test",
+        "status": "COMPLETED",
+        "conclusion": sha_state,
+        "detailsUrl": RUN_URL,
+        "startedAt": "2026-11-30T10:00:00Z",
+    }
+
+
+class World:
+    """In-memory git + GitHub, driven by the commands the script issues."""
+
+    def __init__(self, branch: str = VERSION) -> None:
+        self.branch = branch
+        self.remote_branch: str | None = None
+        self.prs: list[dict[str, Any]] = []
+        self.rollup: list[dict[str, Any]] = [_ok()]
+        self.rollups: list[list[dict[str, Any]]] = []  # consumed one per poll, then self.rollup
+        self.tag_local: str | None = None
+        self.tag_remote: str | None = None
+        self.on_main = False
+        self.runs: list[dict[str, Any]] = []
+        self.mutations: list[list[str]] = []
+
+    # -- state helpers -------------------------------------------------- #
+    def open_pr(self, state: str = "OPEN", head: str = HEAD) -> None:
+        pr: dict[str, Any] = {"number": 7, "state": state, "url": "u", "headRefOid": head}
+        pr["mergeCommit"] = {"oid": MERGE} if state == "MERGED" else None
+        self.prs.append(pr)
+
+    # -- read-only seam ------------------------------------------------- #
+    def capture(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        def out(text: str = "", rc: int = 0) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, rc, text, "")
+
+        c = " ".join(cmd)
+        if c == "git branch --show-current":
+            return out(self.branch)
+        if c == "git status --porcelain":
+            return out("")
+        if c == "git rev-parse HEAD":
+            return out(HEAD)
+        if c.startswith("git rev-parse --verify -q refs/heads/"):
+            return out(HEAD)
+        if c.startswith("git ls-remote --heads"):
+            return out(f"{self.remote_branch}\trefs/heads/x" if self.remote_branch else "")
+        if c.startswith("git rev-parse -q --verify refs/tags/"):
+            return out(self.tag_local or "", 0 if self.tag_local else 1)
+        if c.startswith("git ls-remote origin refs/tags/"):
+            return out(f"{self.tag_remote}\trefs/tags/{TAG}^{{}}" if self.tag_remote else "")
+        if c.startswith("git merge-base --is-ancestor"):
+            return out("", 0 if self.on_main else 1)
+        if c.startswith("gh pr list"):
+            return out(json.dumps(self.prs))
+        if c.startswith("gh pr view"):
+            roll = self.rollups.pop(0) if self.rollups else self.rollup
+            head = self.prs[-1]["headRefOid"]
+            return out(json.dumps({"headRefOid": head, "statusCheckRollup": roll}))
+        if c.startswith("gh run list"):
+            return out(json.dumps(self.runs))
+        raise AssertionError(f"unexpected read-only command: {c}")
+
+    # -- mutations (applied by _Callable below) ------------------------ #
+    def _apply(self, cmd: list[str]) -> None:
+        c = " ".join(cmd)
+        if c.startswith("git push -u"):
+            self.remote_branch = HEAD
+        elif c.startswith("gh pr create"):
+            self.open_pr()
+        elif c.startswith("gh pr merge"):
+            self.prs[-1]["state"] = "MERGED"
+            self.prs[-1]["mergeCommit"] = {"oid": MERGE}
+        elif c.startswith("git tag -a"):
+            self.tag_local = MERGE
+        elif c == f"git push origin {TAG}":
+            self.tag_remote = MERGE
+        elif c.startswith("git merge --ff-only"):
+            self.on_main = True
+
+    def commands(self) -> list[str]:
+        return [" ".join(m) for m in self.mutations if m[:2] != ["git", "fetch"]]
+
+
+class _Callable:
+    def __init__(self, world: World, dry_run: bool) -> None:
+        self.world, self.dry_run = world, dry_run
+
+    def __call__(self, cmd: list[str], *, capture: bool = False, check: bool = True):
+        self.world.mutations.append(list(cmd))
+        if not self.dry_run:
+            self.world._apply(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    w = World()
+    monkeypatch.setattr(release, "_capture", w.capture)
+    monkeypatch.setattr(release, "Runner", lambda dry_run: _Callable(w, dry_run))
+    monkeypatch.setattr(release, "restage_bootstrap", lambda: None)
+    monkeypatch.setattr(release, "pin_problems", lambda root=release.REPO: [])
+    monkeypatch.setattr(release, "environment_problems", lambda *a, **k: [])
+    monkeypatch.setattr(release.time, "sleep", lambda s: None)
+    monkeypatch.setattr(
+        release,
+        "cmd_preflight",
+        lambda args: pytest.fail("preflight must not run here"),
+    )
+    return w
+
+
+def publish(*flags: str) -> int:
+    args = SimpleNamespace(dry_run=False, yes=True, skip_preflight=False)
+    for f in flags:
+        setattr(args, f, True)
+    return release.cmd_publish(args)
+
+
+# --------------------------------------------------------------------------- #
+# resume points
+# --------------------------------------------------------------------------- #
+
+
+def test_fresh_release_runs_every_step_in_order(world, capsys):
+    assert publish("skip_preflight") == 0
+    cmds = world.commands()
+    assert [c.split()[1] if c.startswith("git") else " ".join(c.split()[:3]) for c in cmds] == [
+        "push",
+        "gh pr create",
+        "gh pr merge",
+        "tag",
+        "push",
+        "checkout",
+        "merge",
+    ]
+    assert world.tag_remote == MERGE and world.on_main
+
+
+def test_existing_open_pr_is_reused_not_recreated(world):
+    world.remote_branch = HEAD
+    world.open_pr()
+    assert publish() == 0  # preflight is skipped: CI is green on the current head
+    cmds = world.commands()
+    assert not any(c.startswith("gh pr create") for c in cmds)
+    assert not any(c.startswith("git push -u") for c in cmds)
+    assert "gh pr merge 7 --merge" in cmds
+
+
+def test_branch_pushed_but_no_pr_creates_only_the_pr(world):
+    world.remote_branch = HEAD
+    publish("skip_preflight")
+    cmds = world.commands()
+    assert not any(c.startswith("git push -u") for c in cmds)
+    assert any(c.startswith("gh pr create") for c in cmds)
+
+
+def test_merged_but_untagged_resumes_at_tag(world):
+    world.open_pr("MERGED")
+    assert publish() == 0
+    cmds = world.commands()
+    assert cmds[0].startswith(f"git tag -a {TAG} {MERGE}")
+    assert f"git push origin {TAG}" in cmds
+    assert not any("gh pr" in c for c in cmds)
+
+
+def test_tag_pushed_but_main_not_updated_resumes_at_main(world):
+    world.open_pr("MERGED")
+    world.tag_local = world.tag_remote = MERGE
+    assert publish() == 0
+    assert world.commands() == ["git checkout main", "git merge --ff-only FETCH_HEAD"]
+
+
+def test_local_tag_only_pushes_the_tag(world):
+    world.open_pr("MERGED")
+    world.tag_local = MERGE
+    publish()
+    cmds = world.commands()
+    assert not any(c.startswith("git tag") for c in cmds)
+    assert f"git push origin {TAG}" in cmds
+
+
+def test_everything_done_is_a_no_op(world, capsys):
+    world.open_pr("MERGED")
+    world.tag_local = world.tag_remote = MERGE
+    world.on_main = True
+    assert publish() == 0
+    assert world.mutations == []
+    assert "already released" in capsys.readouterr().out
+
+
+def test_rerun_after_a_complete_publish_is_a_no_op(world):
+    publish("skip_preflight")
+    world.mutations.clear()
+    assert publish() == 0
+    assert world.mutations == []
+
+
+# --------------------------------------------------------------------------- #
+# checks
+# --------------------------------------------------------------------------- #
+
+
+def test_failed_check_blocks_with_run_url_and_rerun_command(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr()
+    world.rollup = [_ok("FAILURE")]
+    assert publish("skip_preflight") == 1
+    out = capsys.readouterr().out
+    assert "BLOCKING" in out and RUN_URL in out and "gh run rerun 123 --failed" in out
+    assert not any(c.startswith("gh pr merge") for c in world.commands())
+
+
+def test_pending_checks_are_polled_until_green(world):
+    world.remote_branch = HEAD
+    world.open_pr()
+    pending = {**_ok(), "status": "IN_PROGRESS", "conclusion": ""}
+    world.rollups = [[], [pending]]  # not registered yet, then running; then green
+    assert publish("skip_preflight") == 0
+
+
+def test_pr_head_that_differs_from_local_head_blocks(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr(head="c" * 40)
+    assert publish("skip_preflight") == 1
+    assert "head" in capsys.readouterr().out
+    assert not any(c.startswith("gh pr merge") for c in world.commands())
+
+
+def test_newest_run_per_check_name_wins():
+    old_fail = {**_ok("FAILURE"), "startedAt": "2026-11-30T09:00:00Z"}
+    new_pass = {**_ok("SUCCESS"), "startedAt": "2026-11-30T10:00:00Z"}
+    checks = release.parse_checks([old_fail, new_pass])
+    assert [(c.name, c.state) for c in checks] == [("test", "pass")]
+    assert (
+        release.parse_checks([new_pass, {**old_fail, "startedAt": "2026-11-30T11:00:00Z"}])[0].state
+        == "fail"
+    )
+
+
+def test_status_context_and_skipped_conclusions():
+    checks = release.parse_checks(
+        [
+            {"__typename": "StatusContext", "context": "ci", "state": "PENDING"},
+            {"name": "opt", "status": "COMPLETED", "conclusion": "SKIPPED"},
+        ]
+    )
+    assert {c.name: c.state for c in checks} == {"ci": "pending", "opt": "pass"}
+
+
+def test_green_ci_skips_preflight_but_red_or_missing_ci_runs_it(world, monkeypatch):
+    calls: list[bool] = []
+    monkeypatch.setattr(release, "cmd_preflight", lambda a: calls.append(a.fast) or 0)
+    world.remote_branch = HEAD
+    world.open_pr()
+    publish()
+    assert calls == []
+    w2 = World()
+    monkeypatch.setattr(release, "_capture", w2.capture)
+    monkeypatch.setattr(release, "Runner", lambda dry_run: _Callable(w2, dry_run))
+    publish()
+    assert calls == [False]
+
+
+# --------------------------------------------------------------------------- #
+# blocking messages and dry run
+# --------------------------------------------------------------------------- #
+
+
+def test_wrong_branch_blocks_with_the_checkout_command(world, capsys):
+    world.branch = "main"
+    assert publish() == 1
+    assert f"git checkout {VERSION}" in capsys.readouterr().out
+    assert world.mutations == []
+
+
+def test_tag_on_the_wrong_commit_is_never_moved(world, capsys):
+    world.open_pr("MERGED")
+    world.tag_remote = "d" * 40
+    assert publish() == 1
+    assert "never moved" in capsys.readouterr().out
+    assert world.mutations == []
+
+
+def test_dry_run_prints_every_step_and_changes_nothing(world, capsys):
+    assert publish("dry_run") == 0
+    assert [c.split()[0] for c in world.commands()] == ["git"] + ["gh"] * 2 + ["git"] * 4
+    assert world.remote_branch is None and world.tag_local is None
+    out = capsys.readouterr().out
+    assert "[ ] push" in out and "[ ] main" in out
+
+
+def test_dry_run_marks_done_steps_and_skips_their_commands(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr()
+    publish("dry_run")
+    assert "[x] push" in capsys.readouterr().out
+    assert not any(c.startswith("git push -u") for c in world.commands())
+
+
+# --------------------------------------------------------------------------- #
+# status
+# --------------------------------------------------------------------------- #
+
+
+def _status(capsys) -> str:
+    assert release.cmd_status(SimpleNamespace()) == 0
+    return capsys.readouterr().out
+
+
+def test_status_before_anything_points_at_publish(world, capsys):
+    out = _status(capsys)
+    assert "PR             none" in out
+    assert "scripts/release.py publish" in out.splitlines()[-1]
+    assert world.mutations == []
+
+
+def test_status_reports_failed_check_and_rerun_command(world, capsys):
+    world.open_pr()
+    world.rollup = [_ok("FAILURE")]
+    out = _status(capsys)
+    assert "checks (head)  fail" in out and RUN_URL in out
+    assert out.splitlines()[-1] == "next           gh run rerun 123 --failed"
+
+
+def test_status_after_release(world, capsys):
+    world.open_pr("MERGED")
+    world.tag_local = world.tag_remote = MERGE
+    world.on_main = True
+    world.runs = [{"databaseId": 5, "status": "completed", "conclusion": "success", "url": "ru"}]
+    out = _status(capsys)
+    assert f"merge commit   {MERGE}" in out
+    assert "completed/success" in out and "nothing: released" in out
+
+
+def test_status_is_read_only_off_the_release_branch(world, capsys):
+    world.branch = "somewhere"
+    out = _status(capsys)
+    assert f"git checkout {VERSION}" in out
+
+
+# --------------------------------------------------------------------------- #
+# environment
+# --------------------------------------------------------------------------- #
+
+
+def test_wrong_interpreter_and_stale_install_are_actionable(tmp_path, monkeypatch):
+    (tmp_path / ".venv").mkdir()
+    monkeypatch.setattr(release.importlib.metadata, "version", lambda name: "0.0.1")
+    problems = release.environment_problems(tmp_path, prefix="/usr", expected="9.9.9")
+    text = "\n".join(problems)
+    assert "not the repo venv" in text and "scripts/release.py" in text
+    assert "0.0.1" in text and "pip install -e ." in text
+
+
+def test_matching_install_in_the_repo_venv_is_clean(tmp_path, monkeypatch):
+    (tmp_path / ".venv").mkdir()
+    monkeypatch.setattr(release.importlib.metadata, "version", lambda name: "9.9.9")
+    monkeypatch.delitem(sys.modules, "rule_engine", raising=False)
+    assert release.environment_problems(tmp_path, str(tmp_path / ".venv"), "9.9.9") == []
+
+
+def test_restage_failure_names_the_manual_command(monkeypatch):
+    def boom(name: str):
+        raise ImportError("no setuptools")
+
+    monkeypatch.setattr(release.importlib, "import_module", boom)
+    message = release.restage_bootstrap()
+    assert message and "_stage_bootstrap()" in message and "no setuptools" in message
+
+
+def test_restage_rebuilds_the_bootstrap_tree():
+    assert release.restage_bootstrap() is None
+    assert (_REPO / "src" / "rule_engine" / "_bootstrap" / "__init__.py").is_file()

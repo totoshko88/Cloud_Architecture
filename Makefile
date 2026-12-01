@@ -16,7 +16,7 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 export PYTHONPATH := src
 
-.PHONY: lint-python test test-fast test-sep coverage gates preflight examples examples-check bump bump-dry publish publish-dry
+.PHONY: lint-python test test-fast test-sep coverage gates preflight examples examples-check bump bump-dry publish publish-dry release-status
 
 lint-python:
 	$(PYTHON) -m ruff check src scripts
@@ -60,3 +60,6 @@ publish:
 
 publish-dry:
 	$(PYTHON) scripts/release.py publish --dry-run
+
+release-status:
+	$(PYTHON) scripts/release.py status
