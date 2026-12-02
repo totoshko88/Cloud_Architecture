@@ -1497,10 +1497,8 @@ def marker_geometries(
         exit_pt = (a.right, a.y + 0.5 * a.h)
         entry_pt = (b.x, b.y + 0.5 * b.h)
         mid_x = float(draw(st.integers(min_value=int(a.right // 10) + 1, max_value=int(b.x // 10) - 1)) * 10)
-        # A stair between two nodes on one row would put two equal points on the
-        # route; ``marker_anchor`` mishandles that zero-length leg (strict xfail
-        # in test_geometry_marker_properties), so a same-row edge stays straight.
-        stair = draw(st.booleans()) and exit_pt[1] != entry_pt[1]
+        # A same-row stair repeats a point on the route (a zero-length leg).
+        stair = draw(st.booleans())
         pts = [(mid_x, exit_pt[1]), (mid_x, entry_pt[1])] if stair else []
         pos = draw(st.one_of(st.none(), st.sampled_from([-0.8, -0.4, -0.2, 0.0, 0.2, 0.4, 0.8])))
         edges.append(

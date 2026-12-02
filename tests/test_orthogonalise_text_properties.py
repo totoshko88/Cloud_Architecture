@@ -103,13 +103,6 @@ def test_contacts_land_on_the_grid_along_their_face(doc):
     assert abs(poly[-1][1] - round(poly[-1][1], -1)) < 0.01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="orthogonalise_text is not idempotent in one pass: the first pass leaves "
-    "the entry approach 10px long and the second stretches it to a 30px stair. "
-    "Found by the 1.15.0 geometry properties; remove this marker if the rewrite "
-    "is made single-pass.",
-)
 def test_one_pass_is_a_fixed_point_minimal_example():
     doc = _doc(0.25, 0.25, [(90, 0), (91, -6)], sx=0, sy=0, tx=240, ty=0)
     once, _ = orthogonalise_text(doc)
@@ -118,17 +111,14 @@ def test_one_pass_is_a_fixed_point_minimal_example():
 
 
 @given(doc=documents())
-def test_rewrite_reaches_a_fixed_point_within_five_passes(doc):
-    # Found with seed 16: a route can need THREE passes to settle (the second
-    # pass still stretches or collapses what the first left), so the bound is a
-    # generous 5, not the 2 or 3 an idempotence argument would suggest.
-    cur = doc
-    for _ in range(5):
-        nxt, _changed = orthogonalise_text(cur)
-        if nxt == cur:
-            return
-        cur = nxt
-    pytest.fail("orthogonalise_text still rewriting after 5 passes")
+def test_rewrite_reaches_a_fixed_point_within_two_passes(doc):
+    # The stretch-on-snapped-coordinates fix made the common case single-pass;
+    # what is left is a snapped backtrack (see the strict xfail below), which a
+    # second pass settles.
+    once, _ = orthogonalise_text(doc)
+    twice, _ = orthogonalise_text(once)
+    thrice, _ = orthogonalise_text(twice)
+    assert thrice == twice
 
 
 @given(doc=documents())
@@ -156,3 +146,17 @@ def test_a_floating_contact_is_left_untouched(ey):
     doc = _doc(ey, 0.5, [(300, 40), (300, 300)]).replace(f"exitX=1;exitY={ey};", "")
     out, changed = orthogonalise_text(doc)
     assert out == doc and changed == []
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Follow-up: grid snapping can turn a backtrack into a duplicate waypoint "
+    "that only a second pass removes. Collapsing after the snap fixes it but moves "
+    "two waypoints (10px, y 1090 -> 1080) in the kubernetes landscape golden, so it "
+    "needs a deliberate golden regeneration.",
+)
+def test_one_pass_is_a_fixed_point_after_a_snapped_backtrack():
+    doc = _doc(0.5, 0.5, [(193, -50), (300, 99), (444, -57), (450, 225)], 10, 70, 470, 60)
+    once, _ = orthogonalise_text(doc)
+    twice, _ = orthogonalise_text(once)
+    assert twice == once

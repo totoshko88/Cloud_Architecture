@@ -327,8 +327,9 @@ def test_rewritten_waypoints_lie_on_the_grid(pair):
 
 @given(pair=_routed_pair())
 def test_rewrite_is_idempotent_once_no_redundant_point_is_left(pair):
-    # One pass can leave a waypoint that snapping made collinear (observation
-    # in the 07 deliverable); when it has not, a second pass changes nothing.
+    # One pass can leave a waypoint that snapping made collinear (see the strict
+    # xfail in test_orthogonalise_text_properties); when it has not, a second
+    # pass changes nothing.
     _s, _t, exit_abs, _ef, entry_abs, _nf, _w = pair
     once = _route(pair)
     assume(_no_redundant_points(exit_abs, once, entry_abs))
@@ -336,14 +337,14 @@ def test_rewrite_is_idempotent_once_no_redundant_point_is_left(pair):
 
 
 @given(pair=_routed_pair())
-def test_rewrite_reaches_a_fixed_point_within_five_passes(pair):
+def test_rewrite_reaches_a_fixed_point_within_three_passes(pair):
     cur = _route(pair)
-    for _ in range(5):
+    for _ in range(3):
         nxt = _again(pair, cur)
         if nxt == cur:
             return
         cur = nxt
-    pytest.fail("orthogonalise_route still rewriting after 5 passes")
+    pytest.fail("orthogonalise_route still rewriting after 3 passes")
 
 
 @given(pair=_routed_pair())
