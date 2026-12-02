@@ -3903,10 +3903,13 @@ def orthogonalise_route(
         )
     pts = insert_orthogonal_corners(pts, required_leg_axis(exit_faces))
     pts = collapse_collinear(pts)
-    # shortcut: snapping can still leave a coincident/collinear waypoint that a
-    # second pass removes; collapsing after the snap changes the kubernetes
-    # landscape golden (2 waypoints, 10px), so it waits for a deliberate regen.
-    return [(snap(x, grid), snap(y, grid)) for x, y in pts[1:-1]]
+    # Snapping can turn a backtrack into a duplicate or collinear waypoint, so
+    # collapse once more after the snap: the rewrite is then a one-pass fixed point.
+    snapped = [pts[0]] + [(snap(x, grid), snap(y, grid)) for x, y in pts[1:-1]] + [pts[-1]]
+    # A backtrack collapses to a duplicate point that one more sweep removes.
+    while len(collapsed := collapse_collinear(snapped)) < len(snapped):
+        snapped = collapsed
+    return collapsed[1:-1]
 
 
 def pin_is_legal(

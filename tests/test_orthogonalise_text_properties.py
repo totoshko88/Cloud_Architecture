@@ -8,7 +8,8 @@ The Hypothesis profile is the shared ``honest-gates`` one; no seed is fixed.
 
 from __future__ import annotations
 
-import pytest
+import re
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -112,9 +113,6 @@ def test_one_pass_is_a_fixed_point_minimal_example():
 
 @given(doc=documents())
 def test_rewrite_reaches_a_fixed_point_within_two_passes(doc):
-    # The stretch-on-snapped-coordinates fix made the common case single-pass;
-    # what is left is a snapped backtrack (see the strict xfail below), which a
-    # second pass settles.
     once, _ = orthogonalise_text(doc)
     twice, _ = orthogonalise_text(once)
     thrice, _ = orthogonalise_text(twice)
@@ -148,15 +146,15 @@ def test_a_floating_contact_is_left_untouched(ey):
     assert out == doc and changed == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Follow-up: grid snapping can turn a backtrack into a duplicate waypoint "
-    "that only a second pass removes. Collapsing after the snap fixes it but moves "
-    "two waypoints (10px, y 1090 -> 1080) in the kubernetes landscape golden, so it "
-    "needs a deliberate golden regeneration.",
-)
 def test_one_pass_is_a_fixed_point_after_a_snapped_backtrack():
     doc = _doc(0.5, 0.5, [(193, -50), (300, 99), (444, -57), (450, 225)], 10, 70, 470, 60)
     once, _ = orthogonalise_text(doc)
     twice, _ = orthogonalise_text(once)
     assert twice == once
+
+
+def test_a_snapped_backtrack_leaves_no_duplicate_or_collinear_waypoint():
+    doc = _doc(0.5, 0.5, [(193, -50), (300, 99), (444, -57), (450, 225)], 10, 70, 470, 60)
+    out, _ = orthogonalise_text(doc)
+    pts = re.findall(r'<mxPoint x="([\d.]+)" y="([\d.]+)"', out)
+    assert pts == [("190.00", "110.00"), ("190.00", "100.00")]

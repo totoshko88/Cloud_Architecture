@@ -75,8 +75,8 @@
           <mxGeometry x="-0.3248" relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1940.00" y="520.00" />
-              <mxPoint x="1940.00" y="1090.00" />
-              <mxPoint x="1830.00" y="1090.00" />
+              <mxPoint x="1940.00" y="1080.00" />
+              <mxPoint x="1830.00" y="1080.00" />
             </Array>
           </mxGeometry>
         </mxCell>
