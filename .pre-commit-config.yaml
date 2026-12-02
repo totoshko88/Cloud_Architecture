@@ -65,9 +65,15 @@ repos:
         files: '\.drawio(\.png)?$'
 
       - id: pytest
-        name: pytest (unit + property-based)
-        entry: pytest -q
+        name: pytest (fast subset: not slow, not sep)
+        entry: pytest -q -x -n 4 -m "not slow and not sep"
         language: system
         pass_filenames: false
-        # Only when Python source or tests change (keeps doc-only commits fast).
+        # The whole suite takes 15-30 min serially and ~3.5 min even for this
+        # subset on 4 workers, which is too long for every commit. So it runs on
+        # `git push` only (install with `pre-commit install --hook-type pre-push`)
+        # and not under a plain `pre-commit run --all-files`. CI stays the
+        # authority for the full suite, including the slow and sep tests.
+        stages: [pre-push]
+        # Only when Python source or tests change (keeps doc-only pushes fast).
         files: '\.py$'

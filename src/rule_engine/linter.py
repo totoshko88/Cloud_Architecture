@@ -33,6 +33,7 @@ import json
 import os
 import re
 from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -971,6 +972,7 @@ def _check_frontmatter(a: Artifact):
         return False
 
     violations: list[_kb_validator.KbViolation] = []
+    fm: Mapping[str, Any] | None
 
     if a.text is not None:
         # The real document: split off the frontmatter block and validate it,
@@ -1630,10 +1632,10 @@ def _check_node_label_length(a: Artifact):
             offenders.append(name)
     if not offenders:
         return False
-    return RuleHit(offenders=offenders, reason="label-too-long")
+    return RuleHit(offenders=tuple(offenders), reason="label-too-long")
 
 
-def _is_documentation_ip(ip: ipaddress._BaseAddress) -> bool:
+def _is_documentation_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True when ``ip`` falls inside a reserved Documentation_Range.
 
     The documentation ranges are the IPv4 TEST-NET blocks (RFC5737) and the
@@ -1642,7 +1644,7 @@ def _is_documentation_ip(ip: ipaddress._BaseAddress) -> bool:
     return any(ip in net for net in DOCUMENTATION_RANGES)
 
 
-def _is_private_ip(ip: ipaddress._BaseAddress) -> bool:
+def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True when ``ip`` is private / non-routable and so not a public literal.
 
     Covers stdlib ``is_private`` (RFC1918 and friends, loopback, link-local,
@@ -1917,7 +1919,7 @@ def _check_ip_range(a: Artifact):
             offenders.append(match)
     if not offenders:
         return False
-    return RuleHit(offenders=offenders, reason="public-ip-literal")
+    return RuleHit(offenders=tuple(offenders), reason="public-ip-literal")
 
 
 def _check_container_overlap(a: Artifact):
@@ -1960,7 +1962,7 @@ def _check_edge_direction(a: Artifact):
     return RuleHit(offenders=_offender_ids(findings), reason=_first_reason(findings))
 
 
-def _check_text_padding(a: Artifact) -> bool:
+def _check_text_padding(a: Artifact) -> bool | RuleHit:
     """text-padding: a text/legend/note box lacks uniform inner padding (WARNING).
 
     Every ``text;`` cell must set all four spacing* tokens so no line abuts the
@@ -2228,7 +2230,7 @@ def _check_scope_placement(a: Artifact):
         # reverse-maps to is one (IGW / NAT / VPN / Transit gw / egress-only
         # IGW). A cell with no resolvable role is not an edge device (not
         # judged), so the new ``edge-service-in-subnet`` case is default-inert.
-        roles = roles_by_cell.get(nid) or set()
+        roles: AbstractSet[str] = roles_by_cell.get(nid) or set()
         return any(_is_vpc_edge_role(r) for r in roles)
 
     # 1.13.0: provider-aware role scope (profiles/service-scope.yaml). Only a
@@ -2485,9 +2487,9 @@ _MARKER_LIST_RE = re.compile(r"^[\d\s,/&+-]+$")
 NOT_DRAWN_TOKEN = "(not drawn)"
 
 
-def _drawn_markers(a: Artifact) -> set:
+def _drawn_markers(a: Artifact) -> set[int]:
     """Every marker number an edge label carries (single or listed)."""
-    out = set()
+    out: set[int] = set()
     for e in a.edges:
         label = str(getattr(e, "label", None) or "").strip()
         if label and _MARKER_LIST_RE.match(label):
