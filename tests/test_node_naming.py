@@ -32,12 +32,23 @@ def test_casing_style(label, style):
 
 
 def test_duplicates_same_parent_only():
-    nodes = [("a", "RDS", "p1"), ("b", "rds", "p1"), ("c", "RDS", "p2"), ("d", "RDS-standby", "p3"), ("e", "RDS", "p3")]
+    nodes = [
+        ("a", "RDS", "p1"),
+        ("b", "rds", "p1"),
+        ("c", "RDS", "p2"),
+        ("d", "RDS-standby", "p3"),
+        ("e", "RDS", "p3"),
+    ]
     assert naming.duplicate_labels(nodes) == [("rds", ["a", "b"]), ("rds", ["d", "e"])]
 
 
 def test_mixed_casing_reports_minority_and_ties_are_deterministic():
-    nodes = [("a", "api-gateway", "1"), ("b", "task-queue", "1"), ("c", "Amazon Quick", "1"), ("d", "Lambda", "1")]
+    nodes = [
+        ("a", "api-gateway", "1"),
+        ("b", "task-queue", "1"),
+        ("c", "Amazon Quick", "1"),
+        ("d", "Lambda", "1"),
+    ]
     assert naming.mixed_casing(nodes) == (naming.STYLE_KEBAB, ["c"])
     tie = [("a", "api-gateway", "1"), ("b", "Amazon Quick", "1")]
     assert naming.mixed_casing(tie) == (naming.STYLE_TITLE, ["a"])  # ties: style name sorts first
@@ -50,10 +61,20 @@ def _rule(nodes):
 
 
 def test_rule_reports_duplicates_and_mixed_casing_as_warnings():
-    f = _rule([("a", "App", "p"), ("b", "App", "p"), ("c", "task-queue", "p"), ("d", "job-queue", "p"), ("e", "End User", "p")])
+    f = _rule(
+        [
+            ("a", "App", "p"),
+            ("b", "App", "p"),
+            ("c", "task-queue", "p"),
+            ("d", "job-queue", "p"),
+            ("e", "End User", "p"),
+        ]
+    )
     by_reason = {x["reason"].split(":")[0]: x for x in f}
     assert by_reason["duplicate-labels"]["offenders"] == ["a", "b"]
-    assert by_reason["mixed-casing"]["offenders"] == ["e"]  # "App" has no style; kebab x2 beats "End User"
+    assert by_reason["mixed-casing"]["offenders"] == [
+        "e"
+    ]  # "App" has no style; kebab x2 beats "End User"
     assert all(x["severity"] == "WARNING" for x in f)
 
 

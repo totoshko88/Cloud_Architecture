@@ -47,7 +47,14 @@ def test_default_format_is_text(capsys, monkeypatch):
 
 def test_findings_are_sorted(capsys, monkeypatch):
     payload = json.loads(
-        _run(capsys, monkeypatch, "--file", "examples/aws/02-aws-ha-multiregion-landscape.drawio", "--format", "json")
+        _run(
+            capsys,
+            monkeypatch,
+            "--file",
+            "examples/aws/02-aws-ha-multiregion-landscape.drawio",
+            "--format",
+            "json",
+        )
     )
     for rec in payload:
         keys = [(f["rule"], f["severity"], f["offenders"], f["reason"]) for f in rec["findings"]]

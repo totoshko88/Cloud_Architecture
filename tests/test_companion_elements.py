@@ -18,11 +18,16 @@ def _nodes(*labels):
 
 
 def test_label_present_in_any_case_and_punctuation():
-    assert not _findings(node_cells=_nodes("api-gateway", "RDS"), companion_text="The **API Gateway** fronts rds.")
+    assert not _findings(
+        node_cells=_nodes("api-gateway", "RDS"), companion_text="The **API Gateway** fronts rds."
+    )
 
 
 def test_missing_label_is_reported_by_cell_id():
-    f = _findings(node_cells=_nodes("api-gateway", "queue"), companion_text="Only the api gateway is described.")
+    f = _findings(
+        node_cells=_nodes("api-gateway", "queue"),
+        companion_text="Only the api gateway is described.",
+    )
     assert f[0]["offenders"] == ["n1"] and f[0]["severity"] == "WARNING"
     assert f[0]["reason"] == "labels-missing:1"
 
@@ -41,7 +46,9 @@ def test_symbol_only_label_is_skipped():
 
 
 def test_landscape_is_not_judged():
-    assert not _findings(node_cells=_nodes("missing"), companion_text="x", diagram_class="landscape")
+    assert not _findings(
+        node_cells=_nodes("missing"), companion_text="x", diagram_class="landscape"
+    )
 
 
 def test_no_companion_or_no_nodes_is_skipped():

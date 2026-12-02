@@ -516,8 +516,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     style_cells = [
         {"id": str(cid), "edge": cell.edge, "label": bool(cell.label), "style": cell.style_map}
         for cid, cell in cells.items()
-        if (cell.vertex or cell.edge)
-        and not str(cid).startswith(("overlayring-", "rolebadge-"))
+        if (cell.vertex or cell.edge) and not str(cid).startswith(("overlayring-", "rolebadge-"))
     ]
 
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not

@@ -2499,7 +2499,9 @@ _NON_ALNUM_RE = re.compile(r"[\W_]+", re.UNICODE)
 
 
 #: ``markers 1-9`` / ``steps 2–5``: a cited range of marker numbers.
-_MARKER_RANGE_RE = re.compile(r"\b(?:markers?|steps?|flows?)\s+(\d+)\s*[\u2013\u2014-]\s*(\d+)", re.IGNORECASE)
+_MARKER_RANGE_RE = re.compile(
+    r"\b(?:markers?|steps?|flows?)\s+(\d+)\s*[\u2013\u2014-]\s*(\d+)", re.IGNORECASE
+)
 
 
 def _norm_text(text: str) -> str:

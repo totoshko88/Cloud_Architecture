@@ -65,12 +65,16 @@ def test_low_contrast_text_is_flagged_with_offender():
 
 
 def test_default_black_text_passes():
-    assert "text-contrast" not in _rules(_art([{"id": "n", "edge": False, "label": True, "style": {}}]))
+    assert "text-contrast" not in _rules(
+        _art([{"id": "n", "edge": False, "label": True, "style": {}}])
+    )
 
 
 def test_large_text_uses_three_to_one():
     style = {"fontColor": "#777777", "fontSize": "18"}
-    assert "text-contrast" not in _rules(_art([{"id": "n", "edge": False, "label": True, "style": style}]))
+    assert "text-contrast" not in _rules(
+        _art([{"id": "n", "edge": False, "label": True, "style": style}])
+    )
 
 
 def test_inside_label_uses_fill_outside_label_uses_page():
@@ -81,19 +85,30 @@ def test_inside_label_uses_fill_outside_label_uses_page():
 
 
 def test_fill_none_means_page_background():
-    assert c.text_contrast_of({"fontColor": "#000000", "fillColor": "none"})[0] == pytest.approx(21.0)
+    assert c.text_contrast_of({"fontColor": "#000000", "fillColor": "none"})[0] == pytest.approx(
+        21.0
+    )
 
 
 @pytest.mark.parametrize(
     "style",
-    [{"fontColor": "default"}, {"fontColor": "#000", "fillColor": "light-dark(#fff,#000)"}, {"fontColor": "#fff", "textOpacity": "50"}],
+    [
+        {"fontColor": "default"},
+        {"fontColor": "#000", "fillColor": "light-dark(#fff,#000)"},
+        {"fontColor": "#fff", "textOpacity": "50"},
+    ],
 )
 def test_unresolvable_or_translucent_is_skipped(style):
     assert c.text_contrast_of(style) is None
 
 
 def test_unlabelled_cell_is_not_text_judged():
-    assert c.text_contrast_findings([{"id": "n", "edge": False, "label": False, "style": {"fontColor": "#fff"}}]) == []
+    assert (
+        c.text_contrast_findings(
+            [{"id": "n", "edge": False, "label": False, "style": {"fontColor": "#fff"}}]
+        )
+        == []
+    )
 
 
 def test_edge_label_background_is_used():
