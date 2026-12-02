@@ -65,7 +65,7 @@ repos:
         files: '\.drawio(\.png)?$'
 
       - id: pytest
-        name: pytest (fast subset: not slow, not sep)
+        name: pytest (fast subset, not slow and not sep)
         entry: pytest -q -x -n 4 -m "not slow and not sep"
         language: system
         pass_filenames: false
