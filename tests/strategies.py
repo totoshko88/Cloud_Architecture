@@ -43,6 +43,8 @@ from typing import Dict, List, Mapping, Optional, Tuple
 from hypothesis import HealthCheck, settings
 from hypothesis import strategies as st
 
+from rule_engine.geometry import Box, DiagramGeometry, EdgeGeom
+
 
 def _ensure_profiles() -> None:
     """Register the honest-gates Hypothesis profiles if they are not already.
@@ -1382,3 +1384,130 @@ def png_models(draw: st.DrawFn) -> PngModel:
             )
         ),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Geometry-kernel strategies (1.15.0 part B): boxes, points, polylines, contact
+# fractions and tiny marker geometries for ``rule_engine.geometry``.
+#
+# Coordinates are small integers (or exact halves) so float rounding never
+# decides a property; the engine's own grid is 10 and its icons are 78 wide.
+# --------------------------------------------------------------------------- #
+
+#: A model-space coordinate. Wide enough to cross several grid steps, small
+#: enough that integer arithmetic stays exact in a float.
+coords = st.integers(min_value=-400, max_value=400)
+
+#: A point as a ``(float, float)`` pair (the engine's ``Point``).
+points = st.tuples(coords, coords).map(lambda t: (float(t[0]), float(t[1])))
+
+
+@st.composite
+def boxes(draw: st.DrawFn, *, min_size: int = 10, max_size: int = 160, box_id: str = "b") -> Box:
+    """A :class:`~rule_engine.geometry.Box` with integer origin and size."""
+    return Box(
+        box_id,
+        float(draw(coords)),
+        float(draw(coords)),
+        float(draw(st.integers(min_value=min_size, max_value=max_size))),
+        float(draw(st.integers(min_value=min_size, max_value=max_size))),
+    )
+
+
+#: A polyline of 2..8 arbitrary points (legs may be diagonal).
+polylines = st.lists(points, min_size=2, max_size=8)
+
+
+@st.composite
+def orthogonal_polylines(draw: st.DrawFn, *, min_legs: int = 1, max_legs: int = 7) -> list:
+    """An axis-aligned polyline whose legs alternate H / V (zero legs allowed)."""
+    start = draw(points)
+    horizontal = draw(st.booleans())
+    out = [start]
+    for _ in range(draw(st.integers(min_value=min_legs, max_value=max_legs))):
+        step = float(draw(st.integers(min_value=-300, max_value=300)))
+        x, y = out[-1]
+        out.append((x + step, y) if horizontal else (x, y + step))
+        horizontal = not horizontal
+    return out
+
+
+@st.composite
+def monotone_polylines(draw: st.DrawFn, *, min_legs: int = 1, max_legs: int = 7) -> list:
+    """An axis-aligned staircase going right and down only.
+
+    Such a path never revisits a point, so the arc length to any point on it is
+    the Manhattan distance from the start: a property can state it directly.
+    """
+    x, y = float(draw(coords)), float(draw(coords))
+    horizontal = draw(st.booleans())
+    out = [(x, y)]
+    for _ in range(draw(st.integers(min_value=min_legs, max_value=max_legs))):
+        step = float(draw(st.integers(min_value=1, max_value=400)))
+        x, y = (x + step, y) if horizontal else (x, y + step)
+        out.append((x, y))
+        horizontal = not horizontal
+    return out
+
+
+#: Contact fractions (``exitX/exitY``) on each face, centre and off-centre.
+_ALONG = st.sampled_from([0.0, 0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.9, 1.0])
+_BAND = st.sampled_from([0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.9])
+
+right_face_fracs = _ALONG.map(lambda a: (1.0, a))
+left_face_fracs = _ALONG.map(lambda a: (0.0, a))
+top_face_fracs = _ALONG.map(lambda a: (a, 0.0))
+bottom_face_fracs = _ALONG.map(lambda a: (a, 1.0))
+#: A face contact on any of the four faces (corners included).
+face_fracs = st.one_of(right_face_fracs, left_face_fracs, top_face_fracs, bottom_face_fracs)
+#: A band pin that lies on no face.
+band_fracs = st.tuples(_BAND, _BAND)
+
+
+@st.composite
+def marker_geometries(
+    draw: st.DrawFn, *, min_edges: int = 1, max_edges: int = 5
+) -> DiagramGeometry:
+    """A small :class:`DiagramGeometry` of numbered-marker edges.
+
+    Two to four 78x78 nodes on a loose grid, and edges between them with a right
+    exit, a left entry, an optional stair of waypoints and a numeric label. The
+    label position is unpinned or pinned to a value inside the slide limit.
+    """
+    n_nodes = draw(st.integers(min_value=2, max_value=4))
+    nodes = {
+        f"n{i}": Box(
+            f"n{i}",
+            float(draw(st.integers(min_value=0, max_value=12)) * 40),
+            float(draw(st.integers(min_value=0, max_value=8)) * 40),
+            78.0,
+            78.0,
+        )
+        for i in range(n_nodes)
+    }
+    ids = sorted(nodes)
+    edges = []
+    for k in range(draw(st.integers(min_value=min_edges, max_value=max_edges))):
+        src = draw(st.sampled_from(ids))
+        tgt = draw(st.sampled_from([i for i in ids if i != src]))
+        a, b = nodes[src], nodes[tgt]
+        exit_pt = (a.right, a.y + 0.5 * a.h)
+        entry_pt = (b.x, b.y + 0.5 * b.h)
+        mid_x = float(draw(st.integers(min_value=-2, max_value=60)) * 10)
+        stair = draw(st.booleans())
+        pts = [(mid_x, exit_pt[1]), (mid_x, entry_pt[1])] if stair else []
+        pos = draw(st.one_of(st.none(), st.sampled_from([-0.8, -0.4, -0.2, 0.0, 0.2, 0.4, 0.8])))
+        edges.append(
+            EdgeGeom(
+                id=f"e{k}",
+                source=src,
+                target=tgt,
+                orthogonal=True,
+                exit=(1.0, 0.5),
+                entry=(0.0, 0.5),
+                points=pts,
+                label=str(k + 1),
+                label_pos=pos,
+            )
+        )
+    return DiagramGeometry(nodes=nodes, edges=edges)
