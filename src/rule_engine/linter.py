@@ -44,6 +44,7 @@ from typing import Any
 # so the redactor and the Linter cannot disagree about what a secret is. The pre-1.7
 # substring scan (``constants.SECRET_CONTENT_MARKERS`` via ``_content_has_secret``) is
 # gone: it produced both false CRITICALs on metadata and false negatives on real secrets.
+from rule_engine import contrast as _contrast
 from rule_engine import kb_validator as _kb_validator
 from rule_engine import secret_safety as _secret_safety
 
@@ -354,6 +355,8 @@ RULE_LEGEND_BOUNDARY_COVERAGE = "legend-boundary-coverage"
 #                        graph); WARNING for flow, ERROR for landscape. Only an
 #                        access diagram (TypeProfile.lint_profile == "access")
 #                        is evaluated; every other diagram is byte-inert.
+RULE_TEXT_CONTRAST = "text-contrast"
+RULE_LINE_CONTRAST = "line-contrast"
 RULE_ACCESS_AGGREGATION = "access-aggregation"
 # 1.11.0 WS8 (dataflow diagram type, Requirement 8 AC3):
 #   data-classification — a dataflow diagram names a data store flagged as PII
@@ -646,6 +649,10 @@ class Artifact:
     # sibling ``.flow.md``, read for ``flow_steps='document'``) or ``"missing"``
     # (no Flow cell and no companion steps). ``None``: not parsed.
     flow_source: str | None = None
+
+    # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
+    # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
+    style_cells: Sequence[Mapping[str, Any]] | None = None
 
     # Marker numbers the companion prose cites (``(10)``, ``marker 7``, ...),
     # for ``companion-marker-ref`` (1.13.0 phase 3). ``None``: not parsed.
@@ -2452,6 +2459,34 @@ def _check_flow_legend(a: Artifact):
     )
 
 
+def _check_text_contrast(a: Artifact):
+    """text-contrast: a label below WCAG 4.5:1 (3:1 for large text) against its
+    backdrop (WARNING, 1.15.0). See :mod:`rule_engine.contrast` for the backdrop
+    model; an unresolvable colour is skipped."""
+    if not _is_diagram(a) or not a.style_cells:
+        return False
+    found = _contrast.text_contrast_findings(a.style_cells)
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(cid for cid, _ in found),
+        reason=found[0][1] if len(found) == 1 else f"{found[0][1]} (+{len(found) - 1} more)",
+    )
+
+
+def _check_line_contrast(a: Artifact):
+    """line-contrast: an edge stroke below 3:1 against the white page (WARNING, 1.15.0)."""
+    if not _is_diagram(a) or not a.style_cells:
+        return False
+    found = _contrast.line_contrast_findings(a.style_cells)
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(cid for cid, _ in found),
+        reason=found[0][1] if len(found) == 1 else f"{found[0][1]} (+{len(found) - 1} more)",
+    )
+
+
 def _check_companion_marker_ref(a: Artifact):
     """companion-marker-ref: the companion prose cites a marker number that is
     neither a Flow step nor an edge label (WARNING, both classes; 1.13.0
@@ -3263,6 +3298,8 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_edge_direction,
     ),
     (RuleSpec(RULE_TEXT_PADDING, Severity.WARNING), _check_text_padding),
+    (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
+    (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),
     # edge-float: WARNING for flow, ERROR for landscape (every edge must pin its
     # contact points on a dense diagram).

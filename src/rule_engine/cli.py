@@ -497,6 +497,13 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             with contextlib.suppress(TypeError, ValueError):
                 font_sizes.append(int(float(fs)))
 
+    style_cells = [
+        {"id": str(cid), "edge": cell.edge, "label": bool(cell.label), "style": cell.style_map}
+        for cid, cell in cells.items()
+        if (cell.vertex or cell.edge)
+        and not str(cid).startswith(("overlayring-", "rolebadge-"))
+    ]
+
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not
     # swallowed here — it is raised so ``parse_artifacts`` records a
     # ``geometry:<Type>:<msg>`` parse-error (R1.8) instead of the old blanket
@@ -606,6 +613,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         icons=icons,
         icon_refs=icon_ref_list,
         font_sizes=font_sizes,
+        style_cells=style_cells,
         geometry=geo,
         grid_size=page.grid_size,
         text_padding_offenders=text_padding_offenders,
