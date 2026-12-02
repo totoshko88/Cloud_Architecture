@@ -52,6 +52,7 @@ class World:
         self.on_main = False
         self.runs: list[dict[str, Any]] = []
         self.mutations: list[list[str]] = []
+        self.fail_on: str | None = None  # a mutation prefix that fails once (SystemExit)
 
     # -- state helpers -------------------------------------------------- #
     def open_pr(self, state: str = "OPEN", head: str = HEAD) -> None:
@@ -118,6 +119,9 @@ class _Callable:
 
     def __call__(self, cmd: list[str], *, capture: bool = False, check: bool = True):
         self.world.mutations.append(list(cmd))
+        if not self.dry_run and self.world.fail_on and " ".join(cmd).startswith(self.world.fail_on):
+            self.world.fail_on = None
+            raise SystemExit(f"command failed (exit 1): {' '.join(cmd)}")
         if not self.dry_run:
             self.world._apply(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -127,7 +131,7 @@ class _Callable:
 def world(monkeypatch: pytest.MonkeyPatch) -> World:
     w = World()
     monkeypatch.setattr(release, "_capture", w.capture)
-    monkeypatch.setattr(release, "Runner", lambda dry_run: _Callable(w, dry_run))
+    monkeypatch.setattr(release, "Runner", lambda dry_run, timeout=None: _Callable(w, dry_run))
     monkeypatch.setattr(release, "restage_bootstrap", lambda: None)
     monkeypatch.setattr(release, "pin_problems", lambda root=release.REPO: [])
     monkeypatch.setattr(release, "environment_problems", lambda *a, **k: [])
@@ -287,7 +291,7 @@ def test_green_ci_skips_preflight_but_red_or_missing_ci_runs_it(world, monkeypat
     assert calls == []
     w2 = World()
     monkeypatch.setattr(release, "_capture", w2.capture)
-    monkeypatch.setattr(release, "Runner", lambda dry_run: _Callable(w2, dry_run))
+    monkeypatch.setattr(release, "Runner", lambda dry_run, timeout=None: _Callable(w2, dry_run))
     publish()
     assert calls == [False]
 
@@ -402,3 +406,149 @@ def test_restage_failure_names_the_manual_command(monkeypatch):
 def test_restage_rebuilds_the_bootstrap_tree():
     assert release.restage_bootstrap() is None
     assert (_REPO / "src" / "rule_engine" / "_bootstrap" / "__init__.py").is_file()
+
+
+# --------------------------------------------------------------------------- #
+# 1.16 fixes: tag failure after merge, notes file, status note, confirm, timeouts
+# --------------------------------------------------------------------------- #
+
+
+def test_tag_failure_after_merge_says_merged_and_resume_then_resumes(world, capsys):
+    world.fail_on = "git tag -a"
+    assert publish("skip_preflight") == 1
+    out = capsys.readouterr().out
+    assert "already MERGED" in out and "PR #7" in out
+    assert "scripts/release.py publish --skip-preflight --yes" in out
+    assert world.prs[-1]["state"] == "MERGED" and world.tag_local is None
+    # Resume: merged, untagged -> only tag, push-tag and main run again.
+    world.mutations.clear()
+    assert publish("skip_preflight") == 0
+    cmds = world.commands()
+    assert cmds[0].startswith(f"git tag -a {TAG} {MERGE}")
+    assert f"git push origin {TAG}" in cmds
+    assert not any("gh pr" in c or c.startswith("git push -u") for c in cmds)
+
+
+def test_tag_push_failure_after_merge_resumes_at_push_tag(world, capsys):
+    world.fail_on = f"git push origin {TAG}"
+    assert publish("skip_preflight") == 1
+    assert "already MERGED" in capsys.readouterr().out
+    assert world.tag_local == MERGE and world.tag_remote is None
+    world.mutations.clear()
+    assert publish() == 0
+    assert world.commands()[0] == f"git push origin {TAG}"
+
+
+def test_dry_run_writes_the_release_notes_and_prints_the_path(world, capsys):
+    notes = Path(release.tempfile.gettempdir()) / f"RELEASE_NOTES_{VERSION}.md"
+    notes.unlink(missing_ok=True)
+    assert publish("dry_run") == 0
+    assert str(notes) in capsys.readouterr().out
+    assert notes.is_file() and notes.read_text(encoding="utf-8").strip()
+    notes.unlink()
+
+
+def test_final_ok_line_has_no_cut_placeholder(world, capsys):
+    publish("dry_run")
+    out = capsys.readouterr().out
+    assert "<merge-commi " not in out and "<merge-commit>" in out
+
+
+def test_status_note_off_a_release_branch_is_accurate(world, capsys):
+    world.branch = "somewhere"
+    out = _status(capsys)
+    assert "is not a release branch" in out and f"git checkout {VERSION}" in out
+    assert "publish needs" not in out
+
+
+def test_status_note_for_an_unbumped_release_branch(world, capsys, monkeypatch):
+    major, minor, patch = (int(x) for x in VERSION.split("."))
+    nxt = f"{major}.{minor}.{patch + 1}"
+    world.branch = nxt
+    out = _status(capsys)
+    assert f"bump {nxt}" in out and "is not bumped yet" in out
+
+
+def test_title_is_cut_at_a_word_boundary():
+    long = "1.15.0: determinism hardening, geometry properties and release tooling"
+    cut = release.shorten(long, 50)
+    assert len(cut) <= 50 and cut.endswith("...") and not cut[:-3].endswith(" ")
+    assert long.startswith(cut[:-3])
+    assert release.shorten("short", 70) == "short"
+    assert release.short_sha("b" * 40) == "b" * 12
+    assert release.short_sha("<merge-commit>") == "<merge-commit>"
+
+
+def test_confirm_reprompts_on_empty_and_names_what_it_read(capsys):
+    answers = iter(["", "  ", "y"])
+    assert release.confirm("?", ask=lambda p: next(answers)) is True
+    assert release.confirm("?", ask=lambda p: "maybe") is False
+    assert "'maybe'" in capsys.readouterr().out
+
+
+def test_confirm_eof_aborts(capsys):
+    def eof(prompt: str) -> str:
+        raise EOFError
+
+    assert release.confirm("?", ask=eof) is False
+    assert "aborted" in capsys.readouterr().out
+
+
+def test_flush_stdin_only_on_a_tty(monkeypatch):
+    import termios
+
+    calls: list[Any] = []
+    monkeypatch.setattr(termios, "tcflush", lambda fd, what: calls.append((fd, what)))
+
+    class Stream:
+        def __init__(self, tty: bool) -> None:
+            self.tty = tty
+
+        def isatty(self) -> bool:
+            return self.tty
+
+        def fileno(self) -> int:
+            return 9
+
+    release.flush_stdin(Stream(False))
+    assert calls == []
+    release.flush_stdin(Stream(True))
+    assert calls == [(9, termios.TCIFLUSH)]
+
+
+def test_network_commands_get_no_prompt_env_and_a_timeout(monkeypatch):
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    monkeypatch.setattr(release.subprocess, "run", fake_run)
+    with pytest.raises(release.Blocked) as err:
+        release.Runner(False, timeout=7)(["git", "push", "-u", "origin", "1.2.3"])
+    assert seen["timeout"] == 7 and seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    msg = str(err.value)
+    assert "keychain" in msg and "publish --skip-preflight --yes" in msg
+
+
+def test_local_commands_have_no_timeout(monkeypatch):
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(release.subprocess, "run", fake_run)
+    release.Runner(False, timeout=7)(["git", "tag", "-a", "v1", "abc"])
+    assert seen["timeout"] is None and seen["env"] is None
+    assert release.is_network(["gh", "pr", "list"])
+    assert release.is_network(["git", "-c", "x=y", "push", "origin", "a"])
+    assert not release.is_network(["git", "rev-parse", "HEAD"])
+
+
+def test_timeout_from_environment(monkeypatch):
+    monkeypatch.setenv("RELEASE_NETWORK_TIMEOUT", "33")
+    assert release.network_timeout() == 33.0
+    assert release.network_timeout(5) == 5.0
+    monkeypatch.setenv("RELEASE_NETWORK_TIMEOUT", "junk")
+    assert release.network_timeout() == release.DEFAULT_NETWORK_TIMEOUT

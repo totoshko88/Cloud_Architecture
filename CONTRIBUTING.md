@@ -117,6 +117,13 @@ git-ignored `src/rule_engine/_bootstrap` itself; a failed check is reported with
 its run URL, so rerun it with `gh run rerun <id> --failed` and publish again.
 `--skip-preflight` skips the local gate suite, which `publish` already skips when
 CI is green on the PR head.
+`--yes` skips the confirmation prompt; `--workers N` (or `RELEASE_PYTEST_WORKERS`)
+caps the pytest workers of the gate suite (default `auto`; use a small number on a
+shared machine); `--network-timeout SECONDS` (or `RELEASE_NETWORK_TIMEOUT`, default
+120) bounds each network git/`gh` step, which runs with `GIT_TERMINAL_PROMPT=0`. After
+a timeout (usually a credential or keychain prompt) or a failure after the merge,
+fix the cause and run `python scripts/release.py publish --skip-preflight --yes`.
+`bump` also moves the `SECURITY.md` supported row to the new minor.
 
 If `git push` over SSH fails because no key is loaded, `publish` retries over
 HTTPS through `gh auth git-credential`. To make plain `git push` work over HTTPS
