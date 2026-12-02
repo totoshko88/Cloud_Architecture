@@ -39,7 +39,7 @@ architecture specs authored against this Rule Engine.
 
 The pipeline arranges nodes left to right following the standard lane order. The
 `api-gateway` node sits in the edge lane and forwards HTTPS traffic to the
-`load-balancer` router. Primary inference flow reaches `vertex-ai`, the platform
+`load-balancer` router. Primary inference flow reaches `gemini-agent-platform`, the platform
 core node backed by the Vertex AI managed LLM platform. Asynchronous ingestion runs
 through `pubsub-events`, which delivers messages to the `ingest-function` Cloud
 Function worker. That worker submits training work to `training-gke`, a Google
@@ -48,6 +48,22 @@ data lane holds three managed stores: `cloud-sql` for pipeline metadata,
 `model-storage` on Cloud Storage for model artifacts, and `secret-manager` for
 credentials fetched at ingestion time. Eleven nodes keep the diagram under the
 twelve-node cap, so no split or index document is required for this example.
+
+## Components
+
+Each node is named exactly as it is labelled on the diagram.
+
+| Node label | What it is |
+| --- | --- |
+| `api-gateway` | API entry point that accepts HTTPS requests. |
+| `load-balancer` | Load balancer that routes inference traffic to the platform core. |
+| `gemini-agent-platform` | The platform-core hub, the managed AI platform node that receives inference traffic and reads and writes the data stores. |
+| `pubsub-events` | Pub/Sub topic for ingestion events. |
+| `ingest-function` | Cloud Function worker that consumes the events. |
+| `training-gke` | GKE cluster that runs training work. |
+| `cloud-sql` | Cloud SQL database for pipeline metadata. |
+| `model-storage` | Cloud Storage bucket for model artifacts. |
+| `secret-manager` | Secret Manager store for credentials. |
 
 ## Troubleshooting
 

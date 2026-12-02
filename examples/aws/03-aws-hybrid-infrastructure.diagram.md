@@ -54,6 +54,24 @@ on-premises Oracle database has its **own** boundary container, a disjoint
 sibling of the Account, so the replication edge visibly crosses out of the VPC,
 out of the Account, and into the datacenter.
 
+## Components
+
+Each node is named exactly as it is labelled on the diagram, top to bottom.
+
+| Node label | What it is |
+| --- | --- |
+| `corporate-user` | The external actor, drawn outside the Account. |
+| `route53-public-zone` | Route 53 public hosted zone that resolves the application name. |
+| `cloudfront-edge` | CloudFront distribution at the edge; its origin is the load balancer. |
+| `alb-public` | Application Load Balancer in the VPC; fans out to both Availability Zones and ships access logs to `s3-access-logs`. |
+| `ec2-app-az-a` | EC2 application node in `az-eu-central-1a`. |
+| `ec2-app-az-b` | EC2 application node in `az-eu-central-1b`; also mounts `efs-shared-state`. |
+| `rds-writer-az-a` | RDS database in AZ-a that takes writes. |
+| `rds-standby-az-b` | RDS database in AZ-b that receives replication from the writer and replicates to `onprem-oracle`. |
+| `efs-shared-state` | EFS file system shared by the application tier. |
+| `s3-access-logs` | S3 bucket that holds the balancer access logs. |
+| `onprem-oracle` | Oracle database in the on-premises datacenter boundary. |
+
 ## Troubleshooting
 
 If the diagram fails `container-padding`, check the vertical stack: each

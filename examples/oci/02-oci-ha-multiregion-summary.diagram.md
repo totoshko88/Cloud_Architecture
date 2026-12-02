@@ -50,6 +50,22 @@ hyphenated identifier, so `node-quote` and `icon-resolved` pass. Because the
 diagram is `flow`-class, the twelve-node cap applies and this artifact stays at
 nine nodes, comfortably eligible for publication.
 
+## Components
+
+Each node is named exactly as it is labelled on the diagram. The primary and passive regions use the same four-tier shape, so a node name differs only in its `primary` or `passive` suffix.
+
+| Node label | What it is |
+| --- | --- |
+| `global-dns-failover` | Global DNS entry point that fails over between the two regions. |
+| `lb-primary` | Load balancer in us-ashburn-1 (active). |
+| `app-primary` | Application tier in us-ashburn-1 (active). |
+| `db-primary` | Database in us-ashburn-1; replicates to `db-passive` (marker 9). |
+| `objstore-primary` | Object Storage bucket in us-ashburn-1, written by `app-primary` (marker 4). |
+| `lb-passive` | Load balancer in us-phoenix-1 (standby). |
+| `app-passive` | Application tier in us-phoenix-1 (standby). |
+| `db-passive` | Database in us-phoenix-1; receives replication from `db-primary`. |
+| `objstore-passive` | Object Storage bucket in us-phoenix-1, written by `app-passive` (marker 8). |
+
 ## Troubleshooting
 
 If the Linter reports `node-count` on this file, it has drifted above twelve
