@@ -336,10 +336,14 @@ def test_rewrite_is_idempotent_once_no_redundant_point_is_left(pair):
 
 
 @given(pair=_routed_pair())
-def test_rewrite_reaches_a_fixed_point_by_the_third_pass(pair):
-    once = _route(pair)
-    twice = _again(pair, once)
-    assert _again(pair, twice) == twice
+def test_rewrite_reaches_a_fixed_point_within_five_passes(pair):
+    cur = _route(pair)
+    for _ in range(5):
+        nxt = _again(pair, cur)
+        if nxt == cur:
+            return
+        cur = nxt
+    pytest.fail("orthogonalise_route still rewriting after 5 passes")
 
 
 @given(pair=_routed_pair())

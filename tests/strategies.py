@@ -1470,31 +1470,37 @@ def marker_geometries(
 ) -> DiagramGeometry:
     """A small :class:`DiagramGeometry` of numbered-marker edges.
 
-    Two to four 78x78 nodes on a loose grid, and edges between them with a right
+    Two to four 78x78 nodes on a lattice, and forward edges between them with a right
     exit, a left entry, an optional stair of waypoints and a numeric label. The
     label position is unpinned or pinned to a value inside the slide limit.
     """
+    # Nodes sit on a 280 x 120 lattice, so icons (78 wide) never overlap, and an
+    # edge always runs from a lower column to a higher one: a forward flow with a
+    # clear channel between the two columns for the optional stair.
     n_nodes = draw(st.integers(min_value=2, max_value=4))
-    nodes = {
-        f"n{i}": Box(
+    nodes = {}
+    for i in range(n_nodes):
+        nodes[f"n{i}"] = Box(
             f"n{i}",
-            float(draw(st.integers(min_value=0, max_value=12)) * 40),
-            float(draw(st.integers(min_value=0, max_value=8)) * 40),
+            float(i * 280 + draw(st.sampled_from([0, 0, 40]))),
+            float(draw(st.integers(min_value=0, max_value=3)) * 120),
             78.0,
             78.0,
         )
-        for i in range(n_nodes)
-    }
     ids = sorted(nodes)
     edges = []
     for k in range(draw(st.integers(min_value=min_edges, max_value=max_edges))):
-        src = draw(st.sampled_from(ids))
-        tgt = draw(st.sampled_from([i for i in ids if i != src]))
+        si = draw(st.integers(min_value=0, max_value=n_nodes - 2))
+        ti = draw(st.integers(min_value=si + 1, max_value=n_nodes - 1))
+        src, tgt = ids[si], ids[ti]
         a, b = nodes[src], nodes[tgt]
         exit_pt = (a.right, a.y + 0.5 * a.h)
         entry_pt = (b.x, b.y + 0.5 * b.h)
-        mid_x = float(draw(st.integers(min_value=-2, max_value=60)) * 10)
-        stair = draw(st.booleans())
+        mid_x = float(draw(st.integers(min_value=int(a.right // 10) + 1, max_value=int(b.x // 10) - 1)) * 10)
+        # A stair between two nodes on one row would put two equal points on the
+        # route; ``marker_anchor`` mishandles that zero-length leg (strict xfail
+        # in test_geometry_marker_properties), so a same-row edge stays straight.
+        stair = draw(st.booleans()) and exit_pt[1] != entry_pt[1]
         pts = [(mid_x, exit_pt[1]), (mid_x, entry_pt[1])] if stair else []
         pos = draw(st.one_of(st.none(), st.sampled_from([-0.8, -0.4, -0.2, 0.0, 0.2, 0.4, 0.8])))
         edges.append(

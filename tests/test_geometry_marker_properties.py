@@ -255,10 +255,76 @@ def test_a_lone_marker_far_from_every_obstacle_does_not_move(g):
     assert geo.resolve_marker_collisions(g) == {}
 
 
+def _unseparated(g):
+    """Every condition ``resolve_marker_collisions`` tries to clear (no containers here)."""
+    return (
+        geo.check_marker_collision(g)
+        or geo.check_marker_icon_collision(g)
+        or geo.check_marker_label_collision(g)
+        or geo.check_marker_on_edge(g)
+    )
+
+
 @given(g=marker_geometries())
-def test_resolve_is_idempotent_once_the_pass_has_converged(g):
-    # Documented: re-running on an already-separated diagram returns {}.
-    moves = geo.resolve_marker_collisions(g)
-    settled = _apply(g, moves)
-    assume(not geo.check_marker_collision(settled))
+def test_resolve_is_idempotent_once_the_diagram_is_fully_separated(g):
+    # Documented: "re-running on an already-separated diagram returns {}".
+    # "Separated" means every condition the pass clears holds, not only the
+    # marker-marker one (see the falsifying example below).
+    settled = _apply(g, geo.resolve_marker_collisions(g))
+    assume(not _unseparated(settled))
     assert geo.resolve_marker_collisions(settled) == {}
+
+
+def _falsifying_geometry():
+    """Found by Hypothesis (CI-relevant): a first pass leaves an earlier marker blocked."""
+    nodes = {
+        f"n{i}": geo.Box(f"n{i}", float(x), float(y), 78.0, 78.0)
+        for i, (x, y) in enumerate([(0, 0), (0, 120), (320, 0), (400, 80)])
+    }
+
+    def edge(i, s, t, pos, pts=()):
+        return geo.EdgeGeom(
+            id=f"e{i}",
+            source=s,
+            target=t,
+            orthogonal=True,
+            exit=(1.0, 0.5),
+            entry=(0.0, 0.5),
+            points=list(pts),
+            label=str(i + 1),
+            label_pos=pos,
+        )
+
+    edges = [
+        edge(0, "n2", "n3", -0.8),
+        edge(1, "n0", "n1", None),
+        edge(2, "n0", "n1", None),
+        edge(3, "n0", "n1", None),
+        edge(4, "n2", "n1", -0.8, [(410.0, 39.0), (410.0, 159.0)]),
+    ]
+    return geo.DiagramGeometry(nodes=nodes, edges=edges)
+
+
+def test_one_pass_is_greedy_so_a_later_move_can_unblock_an_earlier_marker():
+    # Pinned behaviour, not a defect claim: markers are processed in id order and
+    # the first pass moves e1/e3/e4 (phase 1 and 2); that frees a slide for e0
+    # (its anchor sits on n2's border and had no clear candidate before), which
+    # only the second pass makes. The pass converges on the third call.
+    g = _falsifying_geometry()
+    first = geo.resolve_marker_collisions(g)
+    assert set(first) == {"e1", "e3", "e4"}
+    second_in = _apply(g, first)
+    assert not geo.check_marker_collision(second_in)  # marker-marker is clean...
+    second = geo.resolve_marker_collisions(second_in)
+    assert set(second) == {"e0"}  # ...yet the pass is not a fixed point yet
+    assert geo.resolve_marker_collisions(_apply(second_in, second)) == {}
+
+
+@given(g=marker_geometries())
+def test_repeated_passes_converge_within_five_calls(g):
+    for _ in range(5):
+        moves = geo.resolve_marker_collisions(g)
+        if not moves:
+            return
+        g = _apply(g, moves)
+    pytest.fail("resolve_marker_collisions still moving after 5 passes")
