@@ -330,6 +330,20 @@ def _companion_cited_markers(path: str) -> list[int] | None:
     return sorted(set(cited))
 
 
+def _companion_text(path: str) -> str | None:
+    """The companion's body (frontmatter removed) for ``companion-elements``;
+    ``None`` when there is no companion or it cannot be read."""
+    comp = _companion_path(path)
+    if not os.path.isfile(comp):
+        return None
+    try:
+        with open(comp, encoding="utf-8") as fh:
+            _block, body = _kb_validator.split_frontmatter(fh.read())
+    except OSError:
+        return None
+    return body
+
+
 def _flow_steps_from_companion(path: str) -> list[str] | None:
     """Flow steps for a diagram whose Flow is not on canvas (1.13.0): the
     companion ``<base>.diagram.md`` ``## Flow`` section, else a sibling
@@ -438,6 +452,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # counted node; a vertex nested inside another node (an embedded glyph /
     # stencil group) is that node's internal geometry, not a separate node.
     node_names: list[str] = []
+    node_cells: list[tuple[str, str, str]] = []
     icons: list[Any] = []
     edges: list[Edge] = []
     edge_endpoints: list[str] = []
@@ -483,6 +498,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             continue
         if cell.label or cell.style:
             node_names.append(cell.label)
+            node_cells.append((str(cid), cell.label, str(cell.parent)))
         # Classify the icon so an unresolved placeholder trips icon-resolved
         # (REVIEW.md C2). A node with no style at all is itself unresolved.
         icons.append(_icon_descriptor_for_style(cell.style))
@@ -614,6 +630,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         icon_refs=icon_ref_list,
         font_sizes=font_sizes,
         style_cells=style_cells,
+        node_cells=node_cells,
+        companion_text=_companion_text(path),
         geometry=geo,
         grid_size=page.grid_size,
         text_padding_offenders=text_padding_offenders,
