@@ -55,10 +55,6 @@ def _on_polyline(p, poly):
     return any(_dist_to_segment(p, a, b) < 1e-6 for a, b in zip(poly, poly[1:]))
 
 
-def _has_zero_leg(poly):
-    return any(a == b for a, b in zip(poly, poly[1:]))
-
-
 _POS = st.floats(min_value=-1.0, max_value=1.0, allow_nan=False)
 
 
@@ -82,8 +78,7 @@ def test_anchor_clamps_the_position_to_the_signed_unit_range(poly, pos):
 
 @given(poly=polylines)
 def test_anchor_ends_are_the_polyline_ends(poly):
-    # Routes with a zero-length leg are excluded: see the strict xfail below.
-    assume(_total(poly) > 0 and not _has_zero_leg(poly))
+    assume(_total(poly) > 0)
     first = geo.marker_anchor(poly, -1.0)
     last = geo.marker_anchor(poly, 1.0)
     assert first == poly[0]
@@ -121,22 +116,17 @@ def test_two_point_route_interpolates_linearly(p, q, pos):
 @given(poly=orthogonal_polylines(), pos=_POS)
 def test_reversing_the_route_mirrors_the_position(poly, pos):
     # Position p on the route is position -p on the reversed route.
-    assume(_total(poly) > 0 and not _has_zero_leg(poly))
+    assume(_total(poly) > 0)
     fwd = geo.marker_anchor(poly, pos)
     back = geo.marker_anchor(list(reversed(poly)), -pos)
     assert fwd == pytest.approx(back, abs=1e-6)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="marker_anchor returns at the first zero-length leg whatever the "
-    "position (geometry.py: `if run + ln >= target or ln == 0`). Found by the "
-    "1.15.0 geometry properties; remove this marker when the engine is fixed.",
-)
 def test_zero_length_leg_does_not_pin_the_anchor_to_the_start():
-    # Minimal example: a duplicated first waypoint. The midpoint of a 1px route
-    # is (0.5, 0), but the anchor comes back at (0, 0).
+    # A duplicated first waypoint carries no arc length: the midpoint of the
+    # 1px route is (0.5, 0).
     assert geo.marker_anchor([(0.0, 0.0), (0.0, 0.0), (1.0, 0.0)], 0.0) == (0.5, 0.0)
+    assert geo.marker_anchor([(0.0, 0.0), (1.0, 0.0), (1.0, 0.0), (1.0, 2.0)], 0.0) == (1.0, 0.5)
 
 
 @given(poly=monotone_polylines(), a=_POS, b=_POS)

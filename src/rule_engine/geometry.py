@@ -4458,8 +4458,10 @@ def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | Non
     target = t * total
     run = 0.0
     for (a, b), ln in zip(zip(pts, pts[1:], strict=False), seg_len, strict=False):
-        if run + ln >= target or ln == 0:
-            frac = 0.0 if ln == 0 else (target - run) / ln
+        if ln == 0:
+            continue  # a duplicated point carries no arc length; walk past it
+        if run + ln >= target:
+            frac = (target - run) / ln
             return (a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac)
         run += ln
     return pts[-1]
