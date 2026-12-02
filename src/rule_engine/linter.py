@@ -44,7 +44,9 @@ from typing import Any
 # so the redactor and the Linter cannot disagree about what a secret is. The pre-1.7
 # substring scan (``constants.SECRET_CONTENT_MARKERS`` via ``_content_has_secret``) is
 # gone: it produced both false CRITICALs on metadata and false negatives on real secrets.
+from rule_engine import contrast as _contrast
 from rule_engine import kb_validator as _kb_validator
+from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
 
 # ---------------------------------------------------------------------------
@@ -354,6 +356,10 @@ RULE_LEGEND_BOUNDARY_COVERAGE = "legend-boundary-coverage"
 #                        graph); WARNING for flow, ERROR for landscape. Only an
 #                        access diagram (TypeProfile.lint_profile == "access")
 #                        is evaluated; every other diagram is byte-inert.
+RULE_TEXT_CONTRAST = "text-contrast"
+RULE_LINE_CONTRAST = "line-contrast"
+RULE_COMPANION_ELEMENTS = "companion-elements"
+RULE_NODE_NAMING = "node-naming"
 RULE_ACCESS_AGGREGATION = "access-aggregation"
 # 1.11.0 WS8 (dataflow diagram type, Requirement 8 AC3):
 #   data-classification — a dataflow diagram names a data store flagged as PII
@@ -646,6 +652,15 @@ class Artifact:
     # sibling ``.flow.md``, read for ``flow_steps='document'``) or ``"missing"``
     # (no Flow cell and no companion steps). ``None``: not parsed.
     flow_source: str | None = None
+
+    # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
+    # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
+    style_cells: Sequence[Mapping[str, Any]] | None = None
+
+    # Nodes as ``(cell id, label, parent id)`` and the companion body text, for
+    # ``companion-elements`` and ``node-naming`` (1.15.0). ``None``: not parsed.
+    node_cells: Sequence[tuple[str, str, str]] | None = None
+    companion_text: str | None = None
 
     # Marker numbers the companion prose cites (``(10)``, ``marker 7``, ...),
     # for ``companion-marker-ref`` (1.13.0 phase 3). ``None``: not parsed.
@@ -2452,6 +2467,136 @@ def _check_flow_legend(a: Artifact):
     )
 
 
+def _check_text_contrast(a: Artifact):
+    """text-contrast: a label below WCAG 4.5:1 (3:1 for large text) against its
+    backdrop (WARNING, 1.15.0). See :mod:`rule_engine.contrast` for the backdrop
+    model; an unresolvable colour is skipped."""
+    if not _is_diagram(a) or not a.style_cells:
+        return False
+    found = _contrast.text_contrast_findings(a.style_cells)
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(cid for cid, _ in found),
+        reason=found[0][1] if len(found) == 1 else f"{found[0][1]} (+{len(found) - 1} more)",
+    )
+
+
+def _check_line_contrast(a: Artifact):
+    """line-contrast: an edge stroke below 3:1 against the white page (WARNING, 1.15.0)."""
+    if not _is_diagram(a) or not a.style_cells:
+        return False
+    found = _contrast.line_contrast_findings(a.style_cells)
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(cid for cid, _ in found),
+        reason=found[0][1] if len(found) == 1 else f"{found[0][1]} (+{len(found) - 1} more)",
+    )
+
+
+_NON_ALNUM_RE = re.compile(r"[\W_]+", re.UNICODE)
+
+
+#: ``markers 1-9`` / ``steps 2–5``: a cited range of marker numbers.
+_MARKER_RANGE_RE = re.compile(
+    r"\b(?:markers?|steps?|flows?)\s+(\d+)\s*[\u2013\u2014-]\s*(\d+)", re.IGNORECASE
+)
+
+
+def _norm_text(text: str) -> str:
+    """Casefold, every run of non-alphanumerics becomes one space, edges trimmed
+    and padded with a space so a plain ``in`` test matches whole words only."""
+    return " " + _NON_ALNUM_RE.sub(" ", text.casefold()).strip() + " "
+
+
+def _label_in_companion(label: str, body: str) -> bool:
+    """A label appears when its normalised text (or, for a multi-line label, the
+    normalised text of any one line; or the label without a trailing
+    ``-standby``) is a whole-word substring of the normalised companion."""
+    candidates = [label, *label.splitlines()]
+    if label.casefold().endswith("-standby"):
+        candidates.append(label[: -len("-standby")])
+    for cand in candidates:
+        norm = _norm_text(cand)
+        if norm.strip() and norm in body:
+            return True
+    return False
+
+
+def _check_companion_elements(a: Artifact):
+    """companion-elements: a node label, or a Flow step an edge marker refers to,
+    that the companion document never mentions (WARNING, 1.15.0).
+
+    Skipped when the companion is absent (``companion-doc`` owns that) or the
+    artifact is not parsed. "Appears" is defined in ``diagram-lint.md``; offenders
+    are node cell ids and ``step-<N>``."""
+    if not _is_diagram(a) or a.companion_text is None or not a.node_cells:
+        return False
+    if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE:
+        # shortcut: a landscape draws every enumerated resource (30-50 nodes);
+        # its companion summarises, it does not enumerate. Revisit if landscape
+        # companions start carrying a node table.
+        return False
+    body = _norm_text(a.companion_text)
+    offenders: list[str] = []
+    missing_labels = []
+    for cid, label, _parent in a.node_cells:
+        if label.strip() and _norm_text(label).strip() and not _label_in_companion(label, body):
+            offenders.append(cid)
+            missing_labels.append(label)
+    missing_steps: list[int] = []
+    listed = set(a.companion_cited_markers or ())
+    for lo, hi in _MARKER_RANGE_RE.findall(a.companion_text):
+        if 0 <= int(hi) - int(lo) <= 200:
+            listed.update(range(int(lo), int(hi) + 1))
+    # Steps are judged only when the companion cites markers at all (``marker 7``,
+    # ``step 3``, ``(5)``); a companion that leaves the Flow to the canvas is not
+    # held to repeating it. A bare numbered list is not a signal: unrelated
+    # numbered lists (troubleshooting steps) made every other step look missing.
+    if listed and a.flow_source != "companion" and a.flow_legend_lines:
+        drawn = _drawn_markers(a)
+        for line in a.flow_legend_lines[1:]:
+            m = _FLOW_STEP_RE.match(str(line))
+            if not m or int(m.group(1)) not in drawn:
+                continue
+            n = int(m.group(1))
+            desc = _norm_text(re.sub(r"^\s*\d+\s*[.)]\s*", "", str(line)))
+            if n not in listed and desc not in body:
+                missing_steps.append(n)
+    offenders.extend(f"step-{n}" for n in sorted(set(missing_steps)))
+    if not offenders:
+        return False
+    parts = []
+    if missing_labels:
+        parts.append(f"labels-missing:{len(missing_labels)}")
+    if missing_steps:
+        parts.append("steps-missing:" + ",".join(str(n) for n in sorted(set(missing_steps))))
+    return RuleHit(offenders=tuple(offenders), reason=";".join(parts))
+
+
+def _check_node_naming(a: Artifact):
+    """node-naming: duplicate node labels under one container, and mixed casing
+    styles within one diagram (WARNING, 1.15.0). Definitions in
+    :mod:`rule_engine.naming` and ``diagram-lint.md``."""
+    if not _is_diagram(a) or not a.node_cells:
+        return False
+    hits: list[RuleHit] = []
+    dups = _naming.duplicate_labels(a.node_cells)
+    if dups:
+        hits.append(
+            RuleHit(
+                offenders=tuple(cid for _k, ids in dups for cid in ids),
+                reason="duplicate-labels:" + ",".join(k for k, _ in dups),
+            )
+        )
+    mixed = _naming.mixed_casing(a.node_cells)
+    if mixed:
+        dominant, ids = mixed
+        hits.append(RuleHit(offenders=tuple(ids), reason=f"mixed-casing:dominant={dominant}"))
+    return hits or False
+
+
 def _check_companion_marker_ref(a: Artifact):
     """companion-marker-ref: the companion prose cites a marker number that is
     neither a Flow step nor an edge label (WARNING, both classes; 1.13.0
@@ -3263,6 +3408,10 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_edge_direction,
     ),
     (RuleSpec(RULE_TEXT_PADDING, Severity.WARNING), _check_text_padding),
+    (RuleSpec(RULE_COMPANION_ELEMENTS, Severity.WARNING), _check_companion_elements),
+    (RuleSpec(RULE_NODE_NAMING, Severity.WARNING), _check_node_naming),
+    (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
+    (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),
     # edge-float: WARNING for flow, ERROR for landscape (every edge must pin its
     # contact points on a dense diagram).

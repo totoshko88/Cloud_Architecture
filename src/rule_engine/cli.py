@@ -27,11 +27,17 @@ Options
 --workspace-root PATH
     Override the workspace root used to locate the ruleset and to scan for
     artifacts (defaults to the current working directory).
+--format {text,json}
+    Output format (default ``text``). ``json`` emits the full lint result list
+    on stdout instead of the human-readable ``[BLOCKED]``/``[OK]`` lines. Every
+    record carries ``file``, ``label`` and ``findings``; each finding carries
+    ``rule`` (the stable code), ``severity``, ``offenders`` (cell ids) and
+    ``reason``. Records and findings are sorted, so the output is
+    deterministic. The shape is ``schemas/lint-output.schema.json``. A
+    ``secret-safety`` offender is a JSON pointer or ``line:<n>`` location, never
+    a secret value.
 --json
-    Emit the full lint result list as JSON on stdout instead of the
-    human-readable ``[BLOCKED]``/``[OK]`` lines. Findings carry their
-    ``offenders`` and ``reason``; a ``secret-safety`` offender is a JSON pointer
-    or ``line:<n>`` location, never a secret value.
+    Equivalent to ``--format json`` (kept for existing callers).
 
 Exit codes
 ----------
@@ -324,6 +330,20 @@ def _companion_cited_markers(path: str) -> list[int] | None:
     return sorted(set(cited))
 
 
+def _companion_text(path: str) -> str | None:
+    """The companion's body (frontmatter removed) for ``companion-elements``;
+    ``None`` when there is no companion or it cannot be read."""
+    comp = _companion_path(path)
+    if not os.path.isfile(comp):
+        return None
+    try:
+        with open(comp, encoding="utf-8") as fh:
+            _block, body = _kb_validator.split_frontmatter(fh.read())
+    except OSError:
+        return None
+    return body
+
+
 def _flow_steps_from_companion(path: str) -> list[str] | None:
     """Flow steps for a diagram whose Flow is not on canvas (1.13.0): the
     companion ``<base>.diagram.md`` ``## Flow`` section, else a sibling
@@ -432,6 +452,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # counted node; a vertex nested inside another node (an embedded glyph /
     # stencil group) is that node's internal geometry, not a separate node.
     node_names: list[str] = []
+    node_cells: list[tuple[str, str, str]] = []
     icons: list[Any] = []
     edges: list[Edge] = []
     edge_endpoints: list[str] = []
@@ -477,6 +498,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             continue
         if cell.label or cell.style:
             node_names.append(cell.label)
+            node_cells.append((str(cid), cell.label, str(cell.parent)))
         # Classify the icon so an unresolved placeholder trips icon-resolved
         # (REVIEW.md C2). A node with no style at all is itself unresolved.
         icons.append(_icon_descriptor_for_style(cell.style))
@@ -490,6 +512,12 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         if fs is not None:
             with contextlib.suppress(TypeError, ValueError):
                 font_sizes.append(int(float(fs)))
+
+    style_cells = [
+        {"id": str(cid), "edge": cell.edge, "label": bool(cell.label), "style": cell.style_map}
+        for cid, cell in cells.items()
+        if (cell.vertex or cell.edge) and not str(cid).startswith(("overlayring-", "rolebadge-"))
+    ]
 
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not
     # swallowed here — it is raised so ``parse_artifacts`` records a
@@ -600,6 +628,9 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         icons=icons,
         icon_refs=icon_ref_list,
         font_sizes=font_sizes,
+        style_cells=style_cells,
+        node_cells=node_cells,
+        companion_text=_companion_text(path),
         geometry=geo,
         grid_size=page.grid_size,
         text_padding_offenders=text_padding_offenders,
@@ -1299,12 +1330,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "(default: current directory)",
     )
     parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text); json is the machine-readable "
+        "result list described by schemas/lint-output.schema.json",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
-        help="emit the full lint result list as JSON on stdout instead of the "
-        "human-readable [BLOCKED]/[OK] lines",
+        help="equivalent to --format json",
     )
     return parser
+
+
+def _sorted_findings(findings: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Findings in a stable order: rule, severity, offenders, reason."""
+    return sorted(
+        findings,
+        key=lambda f: (
+            str(f.get("rule", "")),
+            str(f.get("severity", "")),
+            [str(o) for o in f.get("offenders") or ()],
+            str(f.get("reason", "")),
+        ),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1322,6 +1372,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_USAGE
 
     workspace_root = args.workspace_root or os.getcwd()
+    as_json = args.json or args.format == "json"
 
     # R10.2 / Requirement 7 AC14: the Lint_CLI and the Contract locate the
     # ruleset the same way and fail closed when it is absent. ``require_ruleset``
@@ -1379,7 +1430,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # The label names what was evaluated: ``<file>#<page>`` for a page of
             # a multi-page file, else the file path (R1.13).
             label = result.get("label") or getattr(artifact, "label", None) or target
-            if args.json:
+            if as_json:
                 # 1.10.6: every JSON record carries the label so a finding can be
                 # attributed to its artifact. A single-page file's ``lint()``
                 # result had no ``label`` key, so a ``--all`` run left most
@@ -1387,11 +1438,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 # finding belonged to.
                 if not result.get("label"):
                     result = {**result, "label": label}
+                result = {
+                    **result,
+                    "file": target,
+                    "findings": _sorted_findings(result.get("findings") or ()),
+                }
                 json_results.append(result)
             else:
                 _print_result(result, label, failed)
 
-    if args.json:
+    if as_json:
+        json_results.sort(key=lambda r: (str(r["file"]), str(r.get("label") or "")))
         print(json.dumps(json_results, indent=2, sort_keys=True))
 
     return EXIT_BLOCKED if any_failed else EXIT_OK

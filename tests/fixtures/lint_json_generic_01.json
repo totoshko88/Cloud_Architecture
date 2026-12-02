@@ -1,0 +1,18 @@
+[
+  {
+    "eligible_for_publication": true,
+    "file": "examples/generic/01-generic-reference-architecture.drawio",
+    "findings": [
+      {
+        "offenders": [
+          "e7",
+          "tool-invoker"
+        ],
+        "reason": "edge-crosses-own-label",
+        "rule": "edge-crosses-label",
+        "severity": "WARNING"
+      }
+    ],
+    "label": "examples/generic/01-generic-reference-architecture.drawio"
+  }
+]

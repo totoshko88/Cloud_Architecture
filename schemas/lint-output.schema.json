@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rule-engine.invalid/schemas/lint-output.schema.json",
+  "title": "rule-engine-lint --format json output",
+  "description": "A list of lint results, one per linted artifact (one per page of a multi-page .drawio). Results are sorted by file then label; findings are sorted by rule, severity, offenders, reason.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["file", "label", "eligible_for_publication", "findings"],
+    "additionalProperties": true,
+    "properties": {
+      "file": {"type": "string", "description": "Path of the linted file as given or discovered."},
+      "label": {"type": ["string", "null"], "description": "<file>#<page> for a multi-page file, else the file path."},
+      "eligible_for_publication": {"type": "boolean", "description": "True iff there is no CRITICAL or ERROR finding."},
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["rule", "severity", "offenders", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "rule": {"type": "string", "description": "Stable rule code (the diagram-lint.md rule name)."},
+            "severity": {"enum": ["CRITICAL", "ERROR", "WARNING"]},
+            "offenders": {"type": "array", "items": {"type": "string"}, "description": "Cell ids (nodes, edges, containers) or, for secret-safety, a value-free location."},
+            "reason": {"type": "string", "description": "Short machine-readable message."}
+          }
+        }
+      }
+    }
+  }
+}
