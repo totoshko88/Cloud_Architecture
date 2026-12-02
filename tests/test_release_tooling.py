@@ -81,6 +81,7 @@ def test_rewrite_refuses_a_drifted_pin(tmp_path):
 
 def test_bump_updates_every_pin_and_dates_the_changelog(tmp_path, monkeypatch):
     root = _copy_pinned_tree(tmp_path)
+    monkeypatch.setattr(release, "SECURITY", root / "SECURITY.md")
     monkeypatch.setattr(release, "REPO", root)
     monkeypatch.setattr(release, "CHANGELOG", root / "CHANGELOG.md")
     current = read_pyproject_version(root)
@@ -243,22 +244,77 @@ def test_preflight_covers_the_ci_validate_gates():
     """
     tokens = _preflight_gate_tokens()
     required = {
-        "fetch_assets.py",            # packs fetched before icon/raster gates
-        "asset_paths_guard",          # rule-engine-check-asset-paths
-        "build_icon_sets_cli",        # rule-engine-build-icon-sets --check
-        "validate_schema_cli",        # rule-engine-validate-schema
-        "regen_examples.py",          # example freshness
-        "cli",                        # rule-engine-lint
-        "verify_icon",                # rule-engine-verify-icon --strict
-        "raster_gate",                # rule-engine-check-rasters
-        "snapshot_gate",              # rule-engine-check-snapshot --strict
-        "build_example_snapshots.py", # snapshot data freshness
-        "reconcile",                  # rule-engine-reconcile
-        "orthogonalise_drawio.py",    # edge alignment
-        "version_guard",              # dates / python-docs / aws-asset-date
+        "fetch_assets.py",  # packs fetched before icon/raster gates
+        "asset_paths_guard",  # rule-engine-check-asset-paths
+        "build_icon_sets_cli",  # rule-engine-build-icon-sets --check
+        "validate_schema_cli",  # rule-engine-validate-schema
+        "regen_examples.py",  # example freshness
+        "cli",  # rule-engine-lint
+        "verify_icon",  # rule-engine-verify-icon --strict
+        "raster_gate",  # rule-engine-check-rasters
+        "snapshot_gate",  # rule-engine-check-snapshot --strict
+        "build_example_snapshots.py",  # snapshot data freshness
+        "reconcile",  # rule-engine-reconcile
+        "orthogonalise_drawio.py",  # edge alignment
+        "version_guard",  # dates / python-docs / aws-asset-date
         "--python-docs",
         "--aws-asset-date",
         "--security-doc",
     }
     missing = required - tokens
     assert not missing, f"preflight is missing CI gate(s): {sorted(missing)}"
+
+
+# --------------------------------------------------------------------------- #
+# 1.16: SECURITY.md follows bump; --workers
+# --------------------------------------------------------------------------- #
+
+_SECURITY = """| Version | Supported          |
+| ------- | ------------------ |
+| 1.15.x  | :white_check_mark: |
+| < 1.15  | :x:                |
+"""
+
+
+def test_security_rows_follow_a_minor_bump_and_keep_padding():
+    out = release.security_with_minor(_SECURITY, "1.16.0")
+    assert "| 1.16.x  | :white_check_mark: |" in out
+    assert "| < 1.16  | :x:                |" in out
+    assert release.security_with_minor(_SECURITY, "1.15.3") == _SECURITY
+    assert release.security_with_minor("no matrix here\n", "2.0.0") == "no matrix here\n"
+
+
+def test_bump_updates_security_md_and_the_gate_passes(tmp_path, monkeypatch):
+    from rule_engine.version_guard import security_doc_problems
+
+    root = _copy_pinned_tree(tmp_path)
+    (root / "SECURITY.md").write_text(_SECURITY, encoding="utf-8")
+    monkeypatch.setattr(release, "REPO", root)
+    monkeypatch.setattr(release, "CHANGELOG", root / "CHANGELOG.md")
+    monkeypatch.setattr(release, "SECURITY", root / "SECURITY.md")
+    major, minor, _ = (int(x) for x in read_pyproject_version(root).split("."))
+    assert release.main(["bump", f"{major}.{minor + 1}.0", "--date", TODAY.isoformat()]) == 0
+    assert f"| {major}.{minor + 1}.x" in (root / "SECURITY.md").read_text(encoding="utf-8")
+    assert security_doc_problems(root) == []
+
+
+def test_workers_flag_env_and_default(monkeypatch):
+    monkeypatch.delenv("RELEASE_PYTEST_WORKERS", raising=False)
+    assert release.resolve_workers() == "auto"
+    assert release.resolve_workers("3") == "3"
+    monkeypatch.setenv("RELEASE_PYTEST_WORKERS", "2")
+    assert release.resolve_workers() == "2"
+    assert release.resolve_workers("5") == "5"
+    with pytest.raises(SystemExit):
+        release.resolve_workers("0")
+    with pytest.raises(SystemExit):
+        release.resolve_workers("many")
+
+
+def test_test_suite_step_uses_the_requested_workers(monkeypatch):
+    pytest.importorskip("xdist")
+    monkeypatch.delenv("RELEASE_PYTEST_WORKERS", raising=False)
+    cmd = dict(release._gate_steps(False, "4"))["test suite"]
+    assert cmd[cmd.index("-n") + 1] == "4"
+    cmd = dict(release._gate_steps(False))["test suite"]
+    assert cmd[cmd.index("-n") + 1] == "auto"

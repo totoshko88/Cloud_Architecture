@@ -4,8 +4,9 @@
 ::
 
     python scripts/release.py bump 1.10.2 [--dry-run] [--date YYYY-MM-DD]
-    python scripts/release.py preflight [--fast]
+    python scripts/release.py preflight [--fast] [--workers N]
     python scripts/release.py publish [--dry-run] [--yes] [--skip-preflight]
+                                      [--workers N] [--network-timeout SECONDS]
     python scripts/release.py status
 
 Release sequence (PR first, tag after the merge)::
@@ -25,12 +26,18 @@ Release sequence (PR first, tag after the merge)::
     turns an ``## [Unreleased]`` CHANGELOG section into ``## [X.Y.Z] - <today>``
     or, when there is none, inserts a skeleton section dated today. The date is
     the local system date, never a guess. ``--dry-run`` prints the diff only.
+    It also moves the ``SECURITY.md`` supported-versions row to the new
+    ``X.Y.x`` (and the ``< X.Y`` row below it), the latest-minor policy that the
+    ``security doc matrix`` gate checks.
 
 ``preflight``
     Runs the same gates CI runs, in one command, with the project interpreter:
     version pins and CHANGELOG dates, example freshness, lint, icon, raster,
     snapshot, edge-alignment and reconcile gates, then the full test suite
     (``--fast`` skips the tests). Stops at nothing; reports every failure.
+    ``--workers N`` (or the ``RELEASE_PYTEST_WORKERS`` environment variable)
+    sets the pytest-xdist worker count; the default is ``auto``. Use a small N
+    on a shared machine. ``publish`` accepts the same flag.
 
 ``publish``
     For a release branch named ``X.Y.Z`` that matches ``pyproject.toml``. It is
@@ -57,6 +64,18 @@ Release sequence (PR first, tag after the merge)::
       ``.venv`` or the editable install is stale (run ``pip install -e .`` after
       every ``bump``; otherwise ``test_package_version_matches_pyproject`` fails).
     * A tag that already exists on the wrong commit is never moved: it blocks.
+    * Flags: ``--dry-run`` prints every command and runs none (and writes the
+      release notes file to the temp dir, printing its path); ``--yes`` skips the
+      confirmation prompt (without it, stray input typed earlier is discarded and
+      an empty answer asks again); ``--skip-preflight`` skips the local gate
+      suite; ``--workers N`` caps the test workers of that suite.
+    * Network steps (``git push``/``fetch``, ``gh``) run with
+      ``GIT_TERMINAL_PROMPT=0`` and a timeout (``--network-timeout SECONDS`` or
+      ``RELEASE_NETWORK_TIMEOUT``, default 120). A timeout is reported as
+      BLOCKING with the likely cause (a credential or keychain prompt) and the
+      resume command ``release.py publish --skip-preflight --yes``.
+    * Publish is safe to re-run at any point. If tagging fails after the merge,
+      the PR stays merged and the message gives the same resume command.
 
     Every mutating command is printed first; ``--dry-run`` prints all of them and
     runs none. A BLOCKING message always ends with the command to run next.
@@ -122,6 +141,12 @@ from rule_engine.version_guard import (  # noqa: E402
 from rule_engine.version_pins import PINS, SEMVER_RE, read_pin, rewrite_pin  # noqa: E402
 
 CHANGELOG = REPO / "CHANGELOG.md"
+SECURITY = REPO / "SECURITY.md"
+#: SECURITY.md matrix rows: the supported ``| 1.15.x |`` and the ``| < 1.15 |`` row.
+_SECURITY_SUPPORTED_ROW = re.compile(
+    r"^(\|\s*v?)\d+\.\d+(\.(?:x|\*)\s*\|\s*(?::white_check_mark:|\u2705))", re.M
+)
+_SECURITY_OLDER_ROW = re.compile(r"^(\|\s*<\s*v?)\d+\.\d+(\s*\|)", re.M)
 UNRELEASED_RE = re.compile(r"^## \[Unreleased\][^\n]*\n", re.MULTILINE | re.IGNORECASE)
 FIRST_RELEASE_RE = re.compile(r"^## \[v?\d", re.MULTILINE)
 PLACEHOLDER = "TODO: describe this release"
@@ -165,6 +190,17 @@ def changelog_with_release(text: str, version: str, day: date) -> str:
     return text[: match.start()] + skeleton + text[match.start() :]
 
 
+def security_with_minor(text: str, version: str) -> str:
+    """Point the SECURITY.md supported row at ``version``'s minor (``1.16.x``).
+
+    Only the digits change, so the column padding stays. A file without the
+    matrix is returned unchanged.
+    """
+    minor = ".".join(version.split(".")[:2])
+    text = _SECURITY_SUPPORTED_ROW.sub(lambda m: f"{m.group(1)}{minor}{m.group(2)}", text)
+    return _SECURITY_OLDER_ROW.sub(lambda m: f"{m.group(1)}{minor}{m.group(2)}", text)
+
+
 def cmd_bump(args: argparse.Namespace) -> int:
     new = args.version.lstrip("v")
     if not SEMVER_RE.match(new):
@@ -188,6 +224,9 @@ def cmd_bump(args: argparse.Namespace) -> int:
         edits.append((path, old, new_text))
     old_cl = CHANGELOG.read_text(encoding="utf-8")
     edits.append((CHANGELOG, old_cl, changelog_with_release(old_cl, new, day)))
+    if SECURITY.is_file():
+        old_sec = SECURITY.read_text(encoding="utf-8")
+        edits.append((SECURITY, old_sec, security_with_minor(old_sec, new)))
 
     for path, old, new_text in edits:
         rel = str(path.relative_to(REPO))
@@ -234,7 +273,15 @@ def pin_problems(root: Path = REPO) -> list[str]:
     return problems
 
 
-def _gate_steps(fast: bool) -> list[tuple[str, list[str]]]:
+def resolve_workers(value: str | None = None) -> str:
+    """pytest-xdist worker count: ``value``, else ``RELEASE_PYTEST_WORKERS``, else ``auto``."""
+    raw = (value or os.environ.get("RELEASE_PYTEST_WORKERS") or "auto").strip()
+    if raw != "auto" and not (raw.isdigit() and int(raw) > 0):
+        raise SystemExit(f"error: workers must be 'auto' or a positive integer, got {raw!r}")
+    return raw
+
+
+def _gate_steps(fast: bool, workers: str | None = None) -> list[tuple[str, list[str]]]:
     """The local gate suite, mirroring the CI ``validate`` + ``test`` stages.
 
     This must stay a SUPERSET of the gate commands the CI pipelines run, so a
@@ -323,8 +370,13 @@ def _gate_steps(fast: bool) -> list[tuple[str, list[str]]]:
     for d in drawios:
         steps.append((f"edge alignment {d}", [py, "scripts/orthogonalise_drawio.py", "--check", d]))
     if not fast:
-        # 1.13.0: run the suite in parallel when pytest-xdist is installed.
-        xdist = ["-n", "auto"] if importlib.util.find_spec("xdist") is not None else []
+        # 1.13.0: run the suite in parallel when pytest-xdist is installed;
+        # the worker count is ``--workers`` / RELEASE_PYTEST_WORKERS, default auto.
+        xdist = (
+            ["-n", resolve_workers(workers)]
+            if importlib.util.find_spec("xdist") is not None
+            else []
+        )
         steps.append(("test suite", [py, "-m", "pytest", "-q", *xdist]))
     return steps
 
@@ -344,7 +396,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     report("version pins", pin_problems())
     report("changelog dates", changelog_date_problems(CHANGELOG.read_text(encoding="utf-8")))
     env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
-    for name, cmd in _gate_steps(args.fast):
+    for name, cmd in _gate_steps(args.fast, getattr(args, "workers", None)):
         result = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True)
         tail = (result.stdout + result.stderr).strip().splitlines()[-6:]
         report(name, [] if result.returncode == 0 else [f"exit {result.returncode}", *tail])
@@ -360,11 +412,53 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- #
 
 
+DEFAULT_NETWORK_TIMEOUT = 120.0
+
+
+def network_timeout(value: float | None = None) -> float:
+    """Seconds a network git/gh command may run: ``value``, ``RELEASE_NETWORK_TIMEOUT``, 120."""
+    if value:
+        return float(value)
+    raw = os.environ.get("RELEASE_NETWORK_TIMEOUT", "")
+    try:
+        return float(raw) if raw and float(raw) > 0 else DEFAULT_NETWORK_TIMEOUT
+    except ValueError:
+        return DEFAULT_NETWORK_TIMEOUT
+
+
+def resume_command() -> str:
+    return f"{sys.executable} scripts/release.py publish --skip-preflight --yes"
+
+
+def is_network(cmd: Sequence[str]) -> bool:
+    """True for commands that talk to GitHub (``gh``, ``git push/fetch/ls-remote``)."""
+    if not cmd:
+        return False
+    if cmd[0] == "gh":
+        return True
+    words = [c for c in cmd[1:] if not c.startswith("-") and "=" not in c]
+    return cmd[0] == "git" and any(w in {"push", "fetch", "ls-remote"} for w in words[:3])
+
+
+def _no_prompt_env() -> dict[str, str]:
+    """Never let git or gh wait on a terminal prompt nobody is watching."""
+    return dict(os.environ, GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
+
+
+def _timeout_message(cmd: Sequence[str], seconds: float) -> str:
+    return (
+        f"`{' '.join(cmd)}` did not finish in {seconds:g}s. The likely cause is a credential or "
+        "keychain prompt waiting for input (unlock the keychain or run `gh auth status`), or no "
+        "network. Fix it, then resume with: " + resume_command()
+    )
+
+
 class Runner:
     """Print every command; run it only when not a dry run."""
 
-    def __init__(self, dry_run: bool) -> None:
+    def __init__(self, dry_run: bool, timeout: float | None = None) -> None:
         self.dry_run = dry_run
+        self.timeout = network_timeout(timeout)
 
     def __call__(
         self, cmd: Sequence[str], *, capture: bool = False, check: bool = True
@@ -372,7 +466,18 @@ class Runner:
         print("  $ " + " ".join(shlex.quote(c) for c in cmd))
         if self.dry_run:
             return subprocess.CompletedProcess(cmd, 0, "", "")
-        result = subprocess.run(cmd, cwd=REPO, text=True, capture_output=capture)
+        net = is_network(cmd)
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=REPO,
+                text=True,
+                capture_output=capture,
+                env=_no_prompt_env() if net else None,
+                timeout=self.timeout if net else None,
+            )
+        except subprocess.TimeoutExpired:
+            raise Blocked(_timeout_message(cmd, self.timeout)) from None
         if check and result.returncode != 0:
             raise SystemExit(
                 f"command failed (exit {result.returncode}): {' '.join(cmd)}\n"
@@ -383,10 +488,20 @@ class Runner:
 
 def _capture(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run a READ-ONLY command and capture it. The one seam tests stub (no network)."""
+    net = is_network(cmd)
     try:
-        return subprocess.run(list(cmd), cwd=REPO, text=True, capture_output=True)
+        return subprocess.run(
+            list(cmd),
+            cwd=REPO,
+            text=True,
+            capture_output=True,
+            env=_no_prompt_env() if net else None,
+            timeout=network_timeout() if net else None,
+        )
     except FileNotFoundError:
         return subprocess.CompletedProcess(list(cmd), 127, "", f"{cmd[0]}: command not found")
+    except subprocess.TimeoutExpired:
+        raise Blocked(_timeout_message(cmd, network_timeout())) from None
 
 
 def _git(*args: str) -> str:
@@ -427,6 +542,19 @@ def _git_remote(run: Runner, *args: str) -> None:
         )
         return
     raise SystemExit(f"git {' '.join(args)} failed:\n{err}")
+
+
+def shorten(text: str, limit: int) -> str:
+    """Cut ``text`` to ``limit`` characters at a word boundary, ending in an ellipsis."""
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 3].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or text[: limit - 3]) + "..."
+
+
+def short_sha(sha: str) -> str:
+    """12 hex characters of a commit id; a placeholder such as ``<merge-commit>`` as is."""
+    return sha[:12] if re.fullmatch(r"[0-9a-f]{12,40}", sha) else sha
 
 
 def _theme(section: str) -> str:
@@ -799,9 +927,19 @@ def wait_for_checks(
 
 
 def _branch_hint(version: str, branch: str) -> str:
+    """Why ``branch`` is not the release branch for ``version``, and the command to fix it."""
+    if SEMVER_RE.match(branch) and _semver(branch) > _semver(version):
+        return (
+            f"branch {branch!r} is not bumped yet (pyproject.toml says {version}); "
+            f"run: python scripts/release.py bump {branch}"
+        )
     local = _capture(["git", "rev-parse", "--verify", "-q", f"refs/heads/{version}"])
-    cmd = f"git checkout {version}" if local.returncode == 0 else f"git checkout -b {version}"
-    return f"current branch is {branch!r}; publish runs from the release branch {version!r}: {cmd}"
+    existing = f"to publish {version}: git checkout {version}; " if local.returncode == 0 else ""
+    return (
+        f"this branch ({branch!r}) is not a release branch (one named exactly after the "
+        f"pyproject.toml version, {version}); {existing}to start a release: "
+        "git checkout -b X.Y.Z, then python scripts/release.py bump X.Y.Z"
+    )
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -810,11 +948,45 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("BLOCKING: cannot read the version from pyproject.toml", file=sys.stderr)
         return 1
     branch = _git("branch", "--show-current")
-    st = collect_state(version, version)
+    try:
+        st = collect_state(version, version)
+    except Blocked as exc:
+        print(f"BLOCKING: {exc}")
+        return 1
     print(render_status(st, str(Path(sys.executable))))
     if branch != version:
-        print(f"note           on branch {branch!r}; publish needs: git checkout {version}")
+        print(f"note           {_branch_hint(version, branch)}")
     return 0
+
+
+def flush_stdin(stream: Any = None) -> None:
+    """Drop input typed while a long step ran (a no-op unless stdin is a tty)."""
+    stream = stream or sys.stdin
+    try:
+        import termios
+
+        if stream.isatty():
+            termios.tcflush(stream.fileno(), termios.TCIFLUSH)
+    except (ImportError, OSError, ValueError, AttributeError):
+        pass
+
+
+def confirm(prompt: str, ask: Callable[[str], str] = input) -> bool:
+    """Ask y/N. An empty answer asks again; anything else but y/yes aborts, showing it."""
+    flush_stdin()
+    while True:
+        try:
+            answer = ask(prompt)
+        except EOFError:
+            print("aborted: no input (use --yes to skip the prompt)")
+            return False
+        text = answer.strip().lower()
+        if not text:
+            continue
+        if text in {"y", "yes"}:
+            return True
+        print(f"aborted: read {answer!r}, expected y or yes")
+        return False
 
 
 def cmd_publish(args: argparse.Namespace) -> int:
@@ -840,7 +1012,11 @@ def cmd_publish(args: argparse.Namespace) -> int:
     problems += pin_problems()
     problems += changelog_date_problems(CHANGELOG.read_text(encoding="utf-8"))
     problems += environment_problems()
-    st = collect_state(version, version)
+    try:
+        st = collect_state(version, version)
+    except Blocked as exc:
+        print(f"BLOCKING: {exc}")
+        return 1
     problems += state_conflicts(st)
     if problems:
         print("BLOCKING: cannot publish:")
@@ -849,7 +1025,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return 1
 
     done = steps_done(st)
-    title = f"{version}: {_theme(section)}"[:70]
+    title = shorten(f"{version}: {_theme(section)}", 70)
     print(f"\nPublishing {tag} from branch {branch}: {title}")
     for note in st.notes:
         print(f"  note: {note}")
@@ -857,27 +1033,25 @@ def cmd_publish(args: argparse.Namespace) -> int:
     for s in STEPS:
         print(f"    [{'x' if done[s] else ' '}] {s}")
     if all(done.values()):
-        print(f"\nOK: {tag} is already released ({st.merge_sha[:12]}).")
+        print(f"\nOK: {tag} is already released ({short_sha(st.merge_sha)}).")
         return 0
 
     ci_green = done["pr"] and done["checks"] and not st.merged
     if not (args.skip_preflight or args.dry_run or done["merge"]):
         if ci_green:
             print("preflight skipped: CI is already green on the PR's current head")
-        elif cmd_preflight(argparse.Namespace(fast=False)) != 0:
+        elif cmd_preflight(argparse.Namespace(fast=False, workers=getattr(args, "workers", None))):
             return 1
 
     if not args.yes and not args.dry_run:
-        if (
-            input("Proceed? This merges into main and triggers the release. [y/N] ").strip().lower()
-            != "y"
-        ):
-            print("aborted")
+        if not confirm("Proceed? This merges into main and triggers the release. [y/N] "):
             return 1
 
-    run = Runner(args.dry_run)
+    run = Runner(args.dry_run, getattr(args, "network_timeout", None))
     # Not under .git/: in a git worktree ``.git`` is a file, not a directory.
     notes = Path(tempfile.gettempdir()) / f"RELEASE_NOTES_{version}.md"
+    notes.write_text(section + "\n", encoding="utf-8")  # also on --dry-run, to review it
+    print(f"release notes (PR body): {notes}")
     try:
         merge_sha = _run_steps(run, st, done, title, section, notes, args.dry_run)
     except Blocked as exc:
@@ -885,7 +1059,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return 1
     if not args.dry_run:
         notes.unlink(missing_ok=True)
-    print(f"\nOK: {tag} tagged on {merge_sha[:12]} and pushed; release.yml is running.")
+    print(f"\nOK: {tag} tagged on {short_sha(merge_sha)} and pushed; release.yml is running.")
     return 0
 
 
@@ -909,8 +1083,6 @@ def _run_steps(
         _git_remote(run, "push", "-u", branch)
     number = st.pr_number
     if not skip("pr"):
-        if not dry:
-            notes.write_text(section + "\n", encoding="utf-8")
         created = run(
             [
                 "gh", "pr", "create", "--base", "main", "--head", branch,
@@ -941,15 +1113,21 @@ def _run_steps(
             f"PR merged but no merge commit was reported; find it with: gh pr view {number} "
             f"--json mergeCommit, then: git tag -a {tag} <sha> -m {shlex.quote(title)}"
         )
-    if not (done["tag"] and done["main"]):
-        _git_remote(run, "fetch", "main")
-    if not skip("tag"):
-        run(["git", "tag", "-a", tag, merge_sha, "-m", title])
-    if not skip("push-tag"):
-        _git_remote(run, "push", tag)
-    if not skip("main"):
-        run(["git", "checkout", "main"])
-        run(["git", "merge", "--ff-only", "FETCH_HEAD"])
+    try:
+        if not (done["tag"] and done["main"]):
+            _git_remote(run, "fetch", "main")
+        if not skip("tag"):
+            run(["git", "tag", "-a", tag, merge_sha, "-m", title])
+        if not skip("push-tag"):
+            _git_remote(run, "push", tag)
+        if not skip("main"):
+            run(["git", "checkout", "main"])
+            run(["git", "merge", "--ff-only", "FETCH_HEAD"])
+    except (SystemExit, Blocked) as exc:
+        raise Blocked(
+            f"PR #{number or '?'} is already MERGED ({short_sha(merge_sha)}); tagging {tag} did not "
+            f"complete: {str(exc).strip()}\nResume (publish is safe to re-run): {resume_command()}"
+        ) from None
     return merge_sha
 
 
@@ -963,10 +1141,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--force", action="store_true", help="allow a non-increasing version")
     p = sub.add_parser("preflight", help="run the CI gate suite locally")
     p.add_argument("--fast", action="store_true", help="skip the pytest suite")
+    p.add_argument("--workers", metavar="N", help="pytest-xdist workers (default: auto)")
     u = sub.add_parser("publish", help="push, PR, wait, merge, then tag the merge commit")
     u.add_argument("--dry-run", action="store_true")
     u.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     u.add_argument("--skip-preflight", action="store_true")
+    u.add_argument("--workers", metavar="N", help="pytest-xdist workers for preflight")
+    u.add_argument(
+        "--network-timeout", type=float, metavar="SECONDS", help="timeout for git push/gh steps"
+    )
     sub.add_parser("status", help="read-only: where the release stands and the next command")
     args = ap.parse_args(argv)
     handlers = {

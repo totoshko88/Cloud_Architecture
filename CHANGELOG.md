@@ -2,6 +2,18 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Changed
+- **`release.py` flags and docs.** `preflight` and `publish` take `--workers N` (or `RELEASE_PYTEST_WORKERS`; default `auto`) for the test suite. `publish` takes `--network-timeout SECONDS` (or `RELEASE_NETWORK_TIMEOUT`, default 120). The docstring and `CONTRIBUTING.md` document `--skip-preflight`, `--yes`, `--workers` and that `publish` is safe to re-run.
+- `publish --dry-run` writes the release notes file to the temp dir and prints its path.
+### Fixed
+- **`release.py bump` now updates `SECURITY.md`.** The supported row and the `< X.Y` row below it follow the new minor, so the `security doc matrix` gate no longer blocks after a bump.
+- The PR title and tag message are cut at a word boundary with `...` instead of mid-word at 70 characters; the final OK line prints a clean 12-character commit id instead of `<merge-commi`.
+- The confirmation prompt discards input typed during a long preflight (on a tty), asks again on an empty answer, and says what it read when it aborts.
+- `status` and `publish` off a release branch explain that the branch is not a release branch (or not bumped yet) and give the command to run, instead of "publish needs: git checkout <previous release>".
+- Network git and `gh` steps run with `GIT_TERMINAL_PROMPT=0` and a timeout. A timeout is reported as BLOCKING with the likely cause (credential or keychain prompt) and the resume command `release.py publish --skip-preflight --yes`.
+- A failure while tagging after the merge reports that the PR is already merged and prints the resume command; tests cover the merged-but-untagged and tag-not-pushed resumes.
+
 ## [1.15.0] - 2026-12-02
 **Theme: determinism hardening, geometry properties and release tooling.** No generated output changes: every `.drawio` and raster under `examples/` is byte-identical to 1.14.1 (`scripts/regen_examples.py --check` fresh); the 8 hand-written companions gain a `## Components` table. Known remainder: a snapped backtrack in `orthogonalise_text` can still leave a duplicate waypoint that a second pass removes (strict xfail in `tests/test_orthogonalise_text_properties.py`); the fix moves two waypoints (10px) in `examples/kubernetes/01-kubernetes-architecture-landscape.drawio`, so it needs a deliberate golden regeneration in a later release.
 ### Added
