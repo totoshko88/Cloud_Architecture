@@ -46,6 +46,7 @@ from typing import Any
 # gone: it produced both false CRITICALs on metadata and false negatives on real secrets.
 from rule_engine import contrast as _contrast
 from rule_engine import kb_validator as _kb_validator
+from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
 
 # ---------------------------------------------------------------------------
@@ -358,6 +359,7 @@ RULE_LEGEND_BOUNDARY_COVERAGE = "legend-boundary-coverage"
 RULE_TEXT_CONTRAST = "text-contrast"
 RULE_LINE_CONTRAST = "line-contrast"
 RULE_COMPANION_ELEMENTS = "companion-elements"
+RULE_NODE_NAMING = "node-naming"
 RULE_ACCESS_AGGREGATION = "access-aggregation"
 # 1.11.0 WS8 (dataflow diagram type, Requirement 8 AC3):
 #   data-classification — a dataflow diagram names a data store flagged as PII
@@ -2571,6 +2573,28 @@ def _check_companion_elements(a: Artifact):
     return RuleHit(offenders=tuple(offenders), reason=";".join(parts))
 
 
+def _check_node_naming(a: Artifact):
+    """node-naming: duplicate node labels under one container, and mixed casing
+    styles within one diagram (WARNING, 1.15.0). Definitions in
+    :mod:`rule_engine.naming` and ``diagram-lint.md``."""
+    if not _is_diagram(a) or not a.node_cells:
+        return False
+    hits: list[RuleHit] = []
+    dups = _naming.duplicate_labels(a.node_cells)
+    if dups:
+        hits.append(
+            RuleHit(
+                offenders=tuple(cid for _k, ids in dups for cid in ids),
+                reason="duplicate-labels:" + ",".join(k for k, _ in dups),
+            )
+        )
+    mixed = _naming.mixed_casing(a.node_cells)
+    if mixed:
+        dominant, ids = mixed
+        hits.append(RuleHit(offenders=tuple(ids), reason=f"mixed-casing:dominant={dominant}"))
+    return hits or False
+
+
 def _check_companion_marker_ref(a: Artifact):
     """companion-marker-ref: the companion prose cites a marker number that is
     neither a Flow step nor an edge label (WARNING, both classes; 1.13.0
@@ -3383,6 +3407,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     ),
     (RuleSpec(RULE_TEXT_PADDING, Severity.WARNING), _check_text_padding),
     (RuleSpec(RULE_COMPANION_ELEMENTS, Severity.WARNING), _check_companion_elements),
+    (RuleSpec(RULE_NODE_NAMING, Severity.WARNING), _check_node_naming),
     (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
     (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),
