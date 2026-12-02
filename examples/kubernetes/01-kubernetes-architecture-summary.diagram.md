@@ -55,6 +55,21 @@ Every node uses an official Kubernetes Icons Set glyph resolved through
 `mappings/kubernetes-icons.yaml`, and each namespace box uses the profile's
 Kubernetes-blue container style.
 
+## Components
+
+Each node is named exactly as it is labelled on the diagram.
+
+| Node label | What it is |
+| --- | --- |
+| `client` | The external client that starts the request. |
+| `ing` | Ingress in the app namespace; the cluster entry point. |
+| `app-svc` | Service in the app namespace that fronts the Deployment. |
+| `deploy` | Deployment in the app namespace that runs the application. |
+| `data-svc` | Service in the data namespace that fronts the StatefulSet. |
+| `sts` | StatefulSet in the data namespace. |
+| `pvc` | PersistentVolumeClaim that holds the StatefulSet storage. |
+| `api` | API server in the kube-system namespace; admits the Deployment. |
+
 ## Troubleshooting
 
 If the Linter reports `node-count` on this file, it has drifted above twelve

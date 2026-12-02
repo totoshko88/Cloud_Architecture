@@ -54,6 +54,22 @@ label. The Subscription renders as a dashed green boundary and the VNet renders
 as a dashed blue boundary, exactly as the shared Legend defines for all
 providers regardless of cloud.
 
+## Components
+
+Each node is named exactly as it is labelled on the diagram.
+
+| Node label | What it is |
+| --- | --- |
+| `User` | The external actor that sends HTTPS requests. |
+| `AppGateway` | Application Gateway at the edge; routes requests to `ApiFunction`. |
+| `ApiFunction` | Azure Functions app that serves the API. |
+| `ServiceBus` | Service Bus queue that carries ingestion jobs. |
+| `IngestFunction` | Azure Functions worker that processes ingestion jobs. |
+| `AzureOpenAI` | Azure OpenAI service used for embeddings and completions. |
+| `KeyVault` | Key Vault that holds the API key `ApiFunction` reads. |
+| `BlobStorage` | Blob Storage that holds the source documents. |
+| `AzureSqlDB` | Azure SQL Database that stores the vectors. |
+
 ## Troubleshooting
 
 If the linter reports a `node-count` error, the diagram exceeds twelve nodes and

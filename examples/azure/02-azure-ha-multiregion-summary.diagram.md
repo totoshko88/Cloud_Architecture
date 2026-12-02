@@ -50,6 +50,22 @@ hyphenated identifier, so `node-quote` and `icon-resolved` pass. Because the
 diagram is `flow`-class, the twelve-node cap applies and this artifact stays at
 nine nodes, comfortably eligible for publication.
 
+## Components
+
+Each node is named exactly as it is labelled on the diagram. The primary and passive regions use the same four-tier shape, so a node name differs only in its `primary` or `passive` suffix.
+
+| Node label | What it is |
+| --- | --- |
+| `global-dns-failover` | Traffic Manager profile that fails over between the two regions. |
+| `lb-primary` | Azure Load Balancer in eastus (active). |
+| `app-primary` | AKS (Kubernetes Service) application tier in eastus (active). |
+| `db-primary` | Azure SQL Managed Instance database in eastus; replicates to `db-passive` (marker 9). |
+| `objstore-primary` | Storage Account object store in eastus, written by `app-primary` (marker 4). |
+| `lb-passive` | Azure Load Balancer in westus2 (standby). |
+| `app-passive` | AKS (Kubernetes Service) application tier in westus2 (standby). |
+| `db-passive` | Azure SQL Managed Instance database in westus2; receives replication from `db-primary`. |
+| `objstore-passive` | Storage Account object store in westus2, written by `app-passive` (marker 8). |
+
 ## Troubleshooting
 
 If the Linter reports `node-count` on this file, it has drifted above twelve
