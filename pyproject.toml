@@ -174,7 +174,7 @@ line-length = 100
 src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "C901"]
 ignore = [
     "E501",    # line length is enforced by `ruff format`, long prose/strings are fine
     "B023",    # closure-in-loop: reviewed, intentional in the layout engine
@@ -182,8 +182,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["E", "B", "SIM"]
+"tests/**" = ["E", "B", "SIM", "C901"]
 "scripts/**" = ["E501"]
+
+[tool.ruff.lint.mccabe]
+# Ratchet: the highest McCabe score in src/ and scripts/ today (layout/base.py
+# _place_base). Lower it as hot functions are split; never raise it. See CONTRIBUTING.md.
+max-complexity = 75
 
 [tool.ruff.format]
 quote-style = "double"
@@ -209,6 +214,7 @@ module = [
     "rule_engine.fetch_assets",
     "rule_engine.genai_pipeline_spec",
     "rule_engine.geometry",
+    "rule_engine.geometry.*",
     "rule_engine.icon_refs",
     "rule_engine.icon_resolver",
     "rule_engine.init_workspace",

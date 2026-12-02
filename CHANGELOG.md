@@ -4,6 +4,8 @@ All notable changes to the Rule Engine are recorded here, per released version, 
 
 ## [Unreleased]
 ### Changed
+- **`rule_engine.geometry` is a package.** The 5891-line `geometry.py` is split verbatim into `geometry/{model,orthogonal,captions,routes,collinear,markers,containers,edges,violations}.py` (no cycles; `__init__` re-exports every name, so `from rule_engine.geometry import X` and `geometry.X` are unchanged). No behaviour change: `scripts/regen_examples.py --check` is fresh and every golden is byte-identical. The submodules stay on the mypy ignore list.
+- **ruff `C901` ratchet.** `[tool.ruff.lint.mccabe] max-complexity = 75` (the current maximum, `layout/base.py::_place_base`) fails any new function above it; lower the value as hot functions are split (see `CONTRIBUTING.md`).
 - **`release.py` flags and docs.** `preflight` and `publish` take `--workers N` (or `RELEASE_PYTEST_WORKERS`; default `auto`) for the test suite. `publish` takes `--network-timeout SECONDS` (or `RELEASE_NETWORK_TIMEOUT`, default 120). The docstring and `CONTRIBUTING.md` document `--skip-preflight`, `--yes`, `--workers` and that `publish` is safe to re-run.
 - `publish --dry-run` writes the release notes file to the temp dir and prints its path.
 ### Fixed

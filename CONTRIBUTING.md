@@ -129,6 +129,15 @@ If `git push` over SSH fails because no key is loaded, `publish` retries over
 HTTPS through `gh auth git-credential`. To make plain `git push` work over HTTPS
 too, run `gh auth setup-git` once.
 
+## Complexity ratchet
+
+`ruff` runs `C901` (McCabe) with `max-complexity` in `pyproject.toml` set to the
+highest score in `src/` and `scripts/` at the time it was set. A new or edited
+function above it fails CI. To lower it: find the current top with
+`ruff check src scripts --select C901 --config 'lint.mccabe.max-complexity=0' --output-format concise`,
+split or simplify those functions, then set `max-complexity` to the new maximum
+in the same PR. Never raise it.
+
 ## Commit conventions
 
 - Keep the working tree lint-clean and tests green before committing.
