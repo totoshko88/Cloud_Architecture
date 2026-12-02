@@ -3809,14 +3809,14 @@ def stretch_contact_approach(
         # sub-stair zig-zag near the contact (the e9 kink: a 10px feeder that the
         # stretch then split into two 10px legs). A turn fed by a short leg is
         # left where it is — the approach is short but clean.
-        if abs(feeder[0] - neighbour[0]) < step:
+        if abs(snap(feeder[0], grid) - snap(neighbour[0], grid)) < step:
             return out
         out[ni] = moved
     else:
         if abs(neighbour[0] - contact[0]) >= step:
             return out
         moved = (snap(contact[0] + nx * step, grid), neighbour[1])
-        if abs(feeder[1] - neighbour[1]) < step:
+        if abs(snap(feeder[1], grid) - snap(neighbour[1], grid)) < step:
             return out
         out[ni] = moved
     return out
@@ -3903,7 +3903,14 @@ def orthogonalise_route(
         )
     pts = insert_orthogonal_corners(pts, required_leg_axis(exit_faces))
     pts = collapse_collinear(pts)
-    return [(snap(x, grid), snap(y, grid)) for x, y in pts[1:-1]]
+    # Snap first, then collapse once more: snapping can make two waypoints
+    # coincide or three collinear, and a later pass would remove them.
+    pts = [pts[0], *((snap(x, grid), snap(y, grid)) for x, y in pts[1:-1]), pts[-1]]
+    # collapse_collinear is single-pass: a snapped backtrack can leave a duplicate
+    # that only the next call removes, so repeat until it stops changing.
+    while (nxt := collapse_collinear(pts)) != pts:
+        pts = nxt
+    return list(pts[1:-1])
 
 
 def pin_is_legal(
