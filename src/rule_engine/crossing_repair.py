@@ -52,6 +52,7 @@ from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import replace
+from typing import cast
 
 from rule_engine import caption_routing as _cr
 from rule_engine.caption_routing import CaptionPlan, Route
@@ -232,8 +233,18 @@ def bus_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[_cr.Shape]:
     return out
 
 
+def replace_points(e: EdgeGeom, pts: Sequence[Point]) -> Route:
+    """``e``'s route with its waypoints replaced by ``pts``."""
+    # Callers only route edges whose contacts are pinned, so exit/entry are floats.
+    return (
+        cast("tuple[float, float]", tuple(e.exit)),
+        cast("tuple[float, float]", tuple(e.entry)),
+        tuple((p[0], p[1]) for p in pts),
+    )
+
+
 def _route_of(e: EdgeGeom) -> Route:
-    return (tuple(e.exit), tuple(e.entry), tuple(tuple(p) for p in e.points))
+    return replace_points(e, e.points)
 
 
 #: Rankings memoised for the duration of one planning run (FEAT-004): the
@@ -304,7 +315,7 @@ def _ranked_uncached(
         if _cr.admissible_budget_spent():
             break  # FEAT-004: the run's work budget is spent
         interior = _cr._normalised(P, pf, Q, qf, pts)
-        poly = [tuple(P)] + interior + [tuple(Q)]
+        poly: list[Point] = [(P[0], P[1]), *interior, (Q[0], Q[1])]
         key = (
             round(pf[0], 4),
             round(pf[1], 4),
@@ -326,7 +337,7 @@ def _ranked_uncached(
         out.append(
             (
                 (x, grow, len(interior), round(ink), order),
-                (tuple(pf), tuple(qf), tuple(interior)),
+                ((pf[0], pf[1]), (qf[0], qf[1]), tuple(interior)),
                 poly,
                 grown,
             )
@@ -470,12 +481,11 @@ def _swapped_leg(poly: Sequence[Point], last: bool, axis: str, value: float) -> 
         p, q = poly[i], poly[i + 1]
         if leg_axis(p, q) != axis:
             continue
-        pts = [tuple(x) for x in poly[1:-1]]
+        pts = [(x[0], x[1]) for x in poly[1:-1]]
         k = 0 if axis == "V" else 1
         for j in (i - 1, i):
-            pt = list(pts[j])
-            pt[k] = value
-            pts[j] = tuple(pt)
+            px, py = pts[j]
+            pts[j] = (value, py) if k == 0 else (px, value)
         return pts
     return None
 
@@ -518,8 +528,8 @@ def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | Non
         if na is None or nb is None:
             continue
         combo = [
-            (a, (tuple(ea.exit), tuple(ea.entry), tuple(_clean(pa[0], na, pa[-1])))),
-            (b, (tuple(eb.exit), tuple(eb.entry), tuple(_clean(pb[0], nb, pb[-1])))),
+            (a, replace_points(ea, _clean(pa[0], na, pa[-1]))),
+            (b, replace_points(eb, _clean(pb[0], nb, pb[-1]))),
         ]
         if not all(_admissible_route(geo, rid, r, [a, b]) for rid, r in combo):
             continue
@@ -528,7 +538,7 @@ def _swap_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | Non
 
 
 def _clean(P: Point, pts: Sequence[Point], Q: Point) -> list[Point]:
-    return collapse_collinear([tuple(P)] + [tuple(p) for p in pts] + [tuple(Q)])[1:-1]
+    return collapse_collinear([(P[0], P[1])] + [(p[0], p[1]) for p in pts] + [(Q[0], Q[1])])[1:-1]
 
 
 def _admissible_route(geo: DiagramGeometry, eid: str, route: Route, free: Sequence[str]) -> bool:
@@ -629,7 +639,7 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
                 extend(level + 1, nx)
                 idx.pop()
                 continue
-            full = tuple(idx) + (i,)
+            full = (*idx, i)
             if all(keeps[k][j] for k, j in enumerate(full)):
                 continue  # every member keeps its route: no move
             picks = [lists[k][j] for k, j in enumerate(full)]
@@ -638,8 +648,8 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
     extend(0, 0)
     combos.sort(key=lambda c: c[0])
     best: Move | None = None
-    for _, idx in combos[:_ORACLE_BUDGET]:
-        picks = [lists[k][i] for k, i in enumerate(idx)]
+    for _, chosen in combos[:_ORACLE_BUDGET]:
+        picks = [lists[k][i] for k, i in enumerate(chosen)]
         grown = _cr._merge_growth(*(p[3] for p in picks))
         combo = [(m.id, p[1]) for m, p in zip(members, picks, strict=False) if p[0][-1] != -1]
         best = _better(best, _try(geo, combo, grown, base))

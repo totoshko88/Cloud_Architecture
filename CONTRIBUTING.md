@@ -55,7 +55,8 @@ Run the same gates automatically before each commit:
 ```bash
 pip install pre-commit
 pre-commit install
-pre-commit run --all-files   # one-off run over the whole tree
+pre-commit install --hook-type pre-push   # fast pytest subset before each push
+pre-commit run --all-files   # one-off run over the whole tree (no tests)
 ```
 
 ## Regenerating examples and rasters
