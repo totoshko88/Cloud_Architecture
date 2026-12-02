@@ -26,6 +26,7 @@ output (R1.1, R1.2).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 try:  # package-relative import when used as ``rule_engine.layout.repair``
     from .. import diagram_layout as _dl
@@ -304,7 +305,7 @@ def _serialize_candidate(
         caption_safe=False,
         # engine-routed candidate, not hand pins (1.13.0 phase 3 default)
         pinned_ids=(),
-        **({"membership": membership} if membership is not None else {}),
+        membership=membership,
     )
 
 
@@ -514,7 +515,7 @@ def _repair(candidate: PlacedDiagram, findings: OracleFindings) -> PlacedDiagram
     skipped: list[object] = []
     for rule, payload in sorted(findings.fixable, key=lambda f: (f[0], repr(f[1]))):
         if rule == "container-padding":
-            _node_id, ccid = payload  # type: ignore[misc]
+            _node_id, ccid = cast("tuple[str, str]", payload)
             if ccid in containers:
                 if _node_id in candidate.nodes:
                     if member is None:
@@ -530,7 +531,7 @@ def _repair(candidate: PlacedDiagram, findings: OracleFindings) -> PlacedDiagram
                 containers[ccid] = _grow_container(containers[ccid])
                 applied += 1
         elif rule == "corridor-sharing":
-            a, b = payload  # type: ignore[misc]
+            a, b = cast("tuple[str, str]", payload)
             later = max(a, b)  # deterministic: the higher edge id yields
             idx = edge_by_id.get(later)
             if idx is not None:
