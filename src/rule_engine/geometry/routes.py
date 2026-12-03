@@ -92,13 +92,12 @@ def edge_polyline(geo: DiagramGeometry, edge: EdgeGeom) -> list[Point]:
     it applies to a container box exactly as to a node box."""
     src = geo.nodes.get(edge.source) or geo.containers.get(edge.source)
     tgt = geo.nodes.get(edge.target) or geo.containers.get(edge.target)
-    if src is None or tgt is None or None in edge.exit or None in edge.entry:
+    if src is None or tgt is None:
         return []
-    return (
-        [(src.x + edge.exit[0] * src.w, src.y + edge.exit[1] * src.h)]
-        + [(x, y) for x, y in edge.points]
-        + [(tgt.x + edge.entry[0] * tgt.w, tgt.y + edge.entry[1] * tgt.h)]
-    )
+    exit_pt, entry_pt = edge.exit_point(src), edge.entry_point(tgt)
+    if exit_pt is None or entry_pt is None:
+        return []
+    return [exit_pt] + [(x, y) for x, y in edge.points] + [entry_pt]
 
 
 def is_node_edge(geo: DiagramGeometry, edge: EdgeGeom) -> bool:

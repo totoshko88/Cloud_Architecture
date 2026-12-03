@@ -188,8 +188,8 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[
             continue
         got = sorted(round(c, 3) for c in coords)
         if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
-            pts = ",".join(f"{g:.2f}" for g in got)
-            out.append((node, f"{side}-exits-merge(<{min_sep}: {pts})"))
+            pts_s = ",".join(f"{g:.2f}" for g in got)
+            out.append((node, f"{side}-exits-merge(<{min_sep}: {pts_s})"))
     return identical + out
 
 
@@ -253,8 +253,8 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple
             continue
         got = sorted(round(c, 3) for c in coords)
         if any(b - a < min_sep for a, b in zip(got, got[1:], strict=False)):
-            pts = ",".join(f"{g:.2f}" for g in got)
-            out.append((node, f"{face}-entries-merge(<{min_sep}: {pts})"))
+            pts_s = ",".join(f"{g:.2f}" for g in got)
+            out.append((node, f"{face}-entries-merge(<{min_sep}: {pts_s})"))
     return identical + out
 
 
@@ -366,8 +366,8 @@ def check_edge_routing(geo: DiagramGeometry) -> list[tuple[str, str]]:
         # expand every diagonal leg into the horizontal-first knee draw.io draws.
         polyline = [p] + list(e.points) + [q]
         knee_pts: list[tuple[float, float]] = [polyline[0]]
-        for a, b in zip(polyline, polyline[1:], strict=False):
-            knee_pts.extend(_orthogonal_knee(a, b)[1:])
+        for knee_a, knee_b in zip(polyline, polyline[1:], strict=False):
+            knee_pts.extend(_orthogonal_knee(knee_a, knee_b)[1:])
         for other, box in nodes.items():
             if other in (e.source, e.target):
                 continue
@@ -510,13 +510,10 @@ def check_edge_approach(geo: DiagramGeometry) -> list[tuple[str, str]]:
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
         if src is None or tgt is None or not e.points:
             continue
-        if None in e.exit or None in e.entry:
+        exit_pt, entry_pt = e.exit_point(src), e.entry_point(tgt)
+        if exit_pt is None or entry_pt is None:
             continue
-        poly = (
-            [(src.x + e.exit[0] * src.w, src.y + e.exit[1] * src.h)]
-            + [(x, y) for x, y in e.points]
-            + [(tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h)]
-        )
+        poly = [exit_pt] + [(x, y) for x, y in e.points] + [entry_pt]
         legs = [leg_axis(a, b) for a, b in zip(poly, poly[1:], strict=False)]
         if "D" in legs:
             out.append((e.id, "diagonal-leg"))
@@ -556,14 +553,11 @@ def check_edge_crosses_container(geo: DiagramGeometry) -> list[tuple[str, str]]:
     for e in geo.edges:
         if e.source not in nodes or e.target not in nodes:
             continue
-        if None in e.exit or None in e.entry:
-            continue
         s, t = nodes[e.source], nodes[e.target]
-        poly = (
-            [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)]
-            + [(x, y) for x, y in e.points]
-            + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
-        )
+        exit_pt, entry_pt = e.exit_point(s), e.entry_point(t)
+        if exit_pt is None or entry_pt is None:
+            continue
+        poly = [exit_pt] + [(x, y) for x, y in e.points] + [entry_pt]
         for cid, c in geo.containers.items():
             # Skip a container either endpoint belongs to (a legitimate crossing
             # of its border to enter/leave), or a nested parent of such a box.
@@ -794,13 +788,11 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
     def _node_stub_lines(e_id: str, node_id: str) -> set:
         """Corridor lines of ``e_id``'s segment(s) touching its contact on ``node_id``."""
         e = _edge_by_id[e_id]
-        pt = None
-        if e.source == node_id and node_id in geo.nodes and None not in e.exit:
-            n = geo.nodes[node_id]
-            pt = (n.x + e.exit[0] * n.w, n.y + e.exit[1] * n.h)
-        elif e.target == node_id and node_id in geo.nodes and None not in e.entry:
-            n = geo.nodes[node_id]
-            pt = (n.x + e.entry[0] * n.w, n.y + e.entry[1] * n.h)
+        pt: tuple[float, float] | None = None
+        if e.source == node_id and node_id in geo.nodes:
+            pt = e.exit_point(geo.nodes[node_id])
+        elif e.target == node_id and node_id in geo.nodes:
+            pt = e.entry_point(geo.nodes[node_id])
         if pt is None:
             return set()
         px, py = pt
@@ -821,13 +813,11 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
         """Extent (lo, hi) of ``e_id``'s segment on ``(orient, line)`` that is
         incident to its contact on ``node_id`` — the shared-stub sub-interval."""
         e = _edge_by_id[e_id]
-        pt = None
-        if e.source == node_id and node_id in geo.nodes and None not in e.exit:
-            n = geo.nodes[node_id]
-            pt = (n.x + e.exit[0] * n.w, n.y + e.exit[1] * n.h)
-        elif e.target == node_id and node_id in geo.nodes and None not in e.entry:
-            n = geo.nodes[node_id]
-            pt = (n.x + e.entry[0] * n.w, n.y + e.entry[1] * n.h)
+        pt: tuple[float, float] | None = None
+        if e.source == node_id and node_id in geo.nodes:
+            pt = e.exit_point(geo.nodes[node_id])
+        elif e.target == node_id and node_id in geo.nodes:
+            pt = e.entry_point(geo.nodes[node_id])
         if pt is None:
             return (float("inf"), float("-inf"))
         px, py = pt
@@ -1042,12 +1032,13 @@ def _collect_face_contacts(
             (e.source, e.exit, "exit"),
             (e.target, e.entry, "entry"),
         ):
-            if nid not in geo.nodes or None in frac:
+            fx, fy = frac
+            if nid not in geo.nodes or fx is None or fy is None:
                 continue
             face = _face_of_contact(frac)
             if face is None:
                 continue
-            along = frac[0] if face in ("top", "bottom") else frac[1]
+            along = fx if face in ("top", "bottom") else fy
             faces.setdefault((nid, face), []).append((e.id, side, float(along)))
     return faces
 

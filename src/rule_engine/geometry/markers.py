@@ -97,12 +97,12 @@ DETOUR_HOOK_COEFF = 2.5
 def _edge_contacts(geo: DiagramGeometry, e: EdgeGeom) -> tuple[Point, Point] | None:
     """Return ``(exit_abs, entry_abs)`` for an edge, or ``None`` when unresolved."""
     src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
-    if src is None or tgt is None or None in e.exit or None in e.entry:
+    if src is None or tgt is None:
         return None
-    return (
-        (src.x + e.exit[0] * src.w, src.y + e.exit[1] * src.h),
-        (tgt.x + e.entry[0] * tgt.w, tgt.y + e.entry[1] * tgt.h),
-    )
+    exit_pt, entry_pt = e.exit_point(src), e.entry_point(tgt)
+    if exit_pt is None or entry_pt is None:
+        return None
+    return (exit_pt, entry_pt)
 
 
 def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | None:
@@ -122,7 +122,7 @@ def marker_anchor(poly: Sequence[Point], label_pos: float | None) -> Point | Non
     ``orthogonalise.pin_long_marker_anchors_text``), so the position lint
     judges is the position the file says.
     """
-    pts = [tuple(p) for p in poly]
+    pts = [(p[0], p[1]) for p in poly]
     if len(pts) < 2:
         return None
     seg_len = [abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False)]
@@ -158,7 +158,7 @@ def marker_anchors(geo: DiagramGeometry) -> dict[str, Point]:
         contacts = _edge_contacts(geo, e)
         if contacts is None:
             continue
-        poly = [contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]]
+        poly = [contacts[0]] + [(p[0], p[1]) for p in e.points] + [contacts[1]]
         anchor = marker_anchor(poly, e.label_pos)
         if anchor is not None:
             out[e.id] = anchor
@@ -192,7 +192,7 @@ def text_label_boxes(geo: DiagramGeometry) -> dict[str, Box]:
         contacts = _edge_contacts(geo, e)
         if contacts is None:
             continue
-        poly = [contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]]
+        poly = [contacts[0]] + [(p[0], p[1]) for p in e.points] + [contacts[1]]
         anchor = marker_anchor(poly, e.label_pos)
         if anchor is None:
             continue
@@ -435,7 +435,7 @@ def _edge_polylines(geo: DiagramGeometry) -> dict[str, list[Point]]:
         contacts = _edge_contacts(geo, e)
         if contacts is None:
             continue
-        out[e.id] = [contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]]
+        out[e.id] = [contacts[0]] + [(p[0], p[1]) for p in e.points] + [contacts[1]]
     return out
 
 
@@ -507,7 +507,7 @@ def near_source_label_pos(poly: Sequence[Point]) -> float | None:
     (which keeps the midpoint). 1.13.0: the builder WRITES this value into the
     edge's ``mxGeometry x`` (``orthogonalise.pin_long_marker_anchors_text``)
     so draw.io renders the marker where lint judges it."""
-    pts = [tuple(p) for p in poly]
+    pts = [(p[0], p[1]) for p in poly]
     if len(pts) < 2:
         return None
     total = sum(abs(b[0] - a[0]) + abs(b[1] - a[1]) for a, b in zip(pts, pts[1:], strict=False))
@@ -529,7 +529,9 @@ def pin_long_marker_label_pos(geo: DiagramGeometry) -> dict[str, float]:
         contacts = _edge_contacts(geo, e)
         if contacts is None:
             continue
-        pos = near_source_label_pos([contacts[0]] + [tuple(p) for p in e.points] + [contacts[1]])
+        pos = near_source_label_pos(
+            [contacts[0]] + [(p[0], p[1]) for p in e.points] + [contacts[1]]
+        )
         if pos is not None:
             out[e.id] = pos
     return out
@@ -596,7 +598,7 @@ def resolve_marker_collisions(
         c = contacts[e.id]
         if c is None:
             return None
-        return [c[0]] + [tuple(p) for p in e.points] + [c[1]]
+        return [c[0]] + [(p[0], p[1]) for p in e.points] + [c[1]]
 
     # ITEM C: an unpinned LONG edge seeds from its near-source default anchor, so
     # the de-collision passes (2 and 3) start from the SAME point the renderer
@@ -614,7 +616,7 @@ def resolve_marker_collisions(
         c = contacts[eid]
         if c is None:
             return None
-        poly = [c[0]] + [tuple(p) for p in by_id[eid].points] + [c[1]]
+        poly = [c[0]] + [(p[0], p[1]) for p in by_id[eid].points] + [c[1]]
         return marker_anchor(poly, pos[eid])
 
     ids = sorted(pos)
@@ -772,16 +774,18 @@ def resolve_marker_collisions(
         # The pre-1.13.0 candidates (k = 1..4, in-limit only) come first and
         # unchanged, so a marker it placed keeps its place.
         tried: set = set()
-        seq = [(k, s, round(start + s * k * step, 6)) for k in range(1, 5) for s in (-1.0, 1.0)]
-        seq = [(k, s, c) for k, s, c in seq if abs(c) <= _MARKER_SLIDE_LIMIT + 1e-9]
+        seq = [
+            (k, sgn, round(start + sgn * k * step, 6)) for k in range(1, 5) for sgn in (-1.0, 1.0)
+        ]
+        seq = [(k, sgn, cpos) for k, sgn, cpos in seq if abs(cpos) <= _MARKER_SLIDE_LIMIT + 1e-9]
         for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
-            for s in (-1.0, 1.0):
-                c = round(start + s * k * step, 6)
-                if abs(c) > _MARKER_SLIDE_LIMIT + 1e-9:
-                    c = round(s * _MARKER_SLIDE_LIMIT, 6)
-                    if (c - start) * s <= 0:
+            for sgn in (-1.0, 1.0):
+                cpos = round(start + sgn * k * step, 6)
+                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
+                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
+                    if (cpos - start) * sgn <= 0:
                         continue
-                seq.append((k, s, c))
+                seq.append((k, sgn, cpos))
         for _k, _s, cand in seq:
             if cand in tried:
                 continue
@@ -812,19 +816,19 @@ def resolve_marker_collisions(
         if here is None or not on_container_caption(here):
             continue
         start = pos[eid]
-        tried: set = set()
+        tried4: set = set()
         for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
             placed = False
-            for s in (-1.0, 1.0):
-                c = round(start + s * k * step, 6)
-                if abs(c) > _MARKER_SLIDE_LIMIT + 1e-9:
-                    c = round(s * _MARKER_SLIDE_LIMIT, 6)
-                    if (c - start) * s <= 0:
+            for sgn in (-1.0, 1.0):
+                cpos = round(start + sgn * k * step, 6)
+                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
+                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
+                    if (cpos - start) * sgn <= 0:
                         continue
-                if c in tried:
+                if cpos in tried4:
                     continue
-                tried.add(c)
-                pos[eid] = c
+                tried4.add(cpos)
+                pos[eid] = cpos
                 p = anchor_of(eid)
                 pos[eid] = start
                 if p is None or on_container_caption(p) or on_container_border(p):
@@ -833,7 +837,7 @@ def resolve_marker_collisions(
                     continue
                 if not clear_of_markers(eid, p) or in_box(p):
                     continue
-                pos[eid] = c
+                pos[eid] = cpos
                 placed = True
                 break
             if placed:

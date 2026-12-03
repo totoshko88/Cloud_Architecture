@@ -121,6 +121,20 @@ class EdgeGeom:
     # de-collision pass can read and rewrite it deterministically (1.10.5).
     label_pos: float | None = None
 
+    def exit_point(self, box: Box) -> tuple[float, float] | None:
+        """Absolute exit contact on ``box``, or ``None`` when either fraction is unpinned."""
+        fx, fy = self.exit
+        if fx is None or fy is None:
+            return None
+        return (box.x + fx * box.w, box.y + fy * box.h)
+
+    def entry_point(self, box: Box) -> tuple[float, float] | None:
+        """Absolute entry contact on ``box``, or ``None`` when either fraction is unpinned."""
+        fx, fy = self.entry
+        if fx is None or fy is None:
+            return None
+        return (box.x + fx * box.w, box.y + fy * box.h)
+
 
 @dataclass
 class DiagramGeometry:
@@ -314,6 +328,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
         label_pos = (
             cell.geom.x if cell.geom is not None and cell.geom.relative and cell.geom.x else None
         )
+        end_fill_num = _style_num(st, "endFill")
         geo.edges.append(
             EdgeGeom(
                 id=cid,
@@ -324,11 +339,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 entry=(_style_num(st, "entryX"), _style_num(st, "entryY")),
                 points=points,
                 end_arrow=_style_token(st, "endArrow"),
-                end_fill=(
-                    int(_style_num(st, "endFill"))
-                    if _style_num(st, "endFill") is not None
-                    else None
-                ),
+                end_fill=None if end_fill_num is None else int(end_fill_num),
                 stroke_width=_style_num(st, "strokeWidth"),
                 start_arrow=_style_token(st, "startArrow"),
                 label=cell.label or "",
@@ -337,15 +348,6 @@ def build_geometry(page: Page) -> DiagramGeometry:
         )
 
     return geo
-
-
-def _box_inside(inner: Box, outer: Box) -> bool:
-    return (
-        outer.x <= inner.x
-        and inner.right <= outer.right
-        and outer.y <= inner.y
-        and inner.bottom <= outer.bottom
-    )
 
 
 # --------------------------------------------------------------------------- #

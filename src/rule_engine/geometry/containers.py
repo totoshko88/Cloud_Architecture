@@ -470,14 +470,11 @@ def check_edge_on_container_border(
     for e in geo.edges:
         if e.source not in nodes or e.target not in nodes:
             continue
-        if None in e.exit or None in e.entry:
-            continue
         s, t = nodes[e.source], nodes[e.target]
-        poly = (
-            [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)]
-            + [(x, y) for x, y in e.points]
-            + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
-        )
+        exit_pt, entry_pt = e.exit_point(s), e.entry_point(t)
+        if exit_pt is None or entry_pt is None:
+            continue
+        poly = [exit_pt] + [(x, y) for x, y in e.points] + [entry_pt]
         for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
             vertical = abs(x0 - x1) < 1 and abs(y1 - y0) >= _BORDER_RIDE_MIN_LEN
             horizontal = abs(y0 - y1) < 1 and abs(x1 - x0) >= _BORDER_RIDE_MIN_LEN
@@ -900,7 +897,8 @@ def check_sibling_size_uniformity(
             ys[p.id].append(b.y)
     groups: dict[str, list[Box]] = {}
     for c in conts:
-        groups.setdefault(parent[c.id].id if parent[c.id] else "", []).append(c)
+        par = parent[c.id]
+        groups.setdefault(par.id if par else "", []).append(c)
     out: list[tuple[tuple[str, ...], str]] = []
     for sibs in groups.values():
         if len(sibs) < 2:
