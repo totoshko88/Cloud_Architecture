@@ -84,7 +84,7 @@ def collinear_edge_findings(
     visibly terminates stays exempt. One kind per pair (the most severe, in
     :data:`_COLLINEAR_KIND_RANK` order). Sorted."""
     if polys is None:
-        polys = {e.id: p for e in geo.edges if len(p := edge_polyline(geo, e)) >= 2}
+        polys = {e.id: pl for e in geo.edges if len(pl := edge_polyline(geo, e)) >= 2}
     by_id = {e.id: e for e in geo.edges}
     ends = {e.id: {e.source, e.target} for e in geo.edges}
     legs: list[tuple[str, str, float, float, float, Point, Point]] = []

@@ -29,6 +29,7 @@ Dependencies, all leaf or already-defined by import time (no cycle):
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 try:  # package-relative import when used as ``rule_engine.layout.routers``
     from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP, STAIR_STEP  # noqa: F401
@@ -577,7 +578,7 @@ def route_spine(
         exit_src = _contact_point(src, exit_pt)
         entry_top = _contact_point(tgt, entry_pt)
         step_y = _snap(entry_top[1] - GRID)  # one grid above the target top
-        waypoints = [
+        waypoints: list[Point] = [
             (_snap(exit_src[0]), step_y),  # drop in the source's bottom column
             (_snap(entry_top[0]), step_y),  # step across above the target
         ]
@@ -797,7 +798,7 @@ def route_fan_out_row(
         # into the target's left face at its approach column.
         step_x = _gap_column_x(allocator, src, edge.id)
         turn_x = _snap(tgt.x - (col_step() - ICON_SIZE) // 2)
-        waypoints = [
+        waypoints: list[Point] = [
             (step_x, _snap(exit_abs[1])),  # step out to the gap column
             (step_x, lane_y),  # climb to the clear lane
             (turn_x, lane_y),  # run across above the whole fan
@@ -930,7 +931,7 @@ def route_fan_out_row(
         # the target). Guarded tight: only when the nub is under half a column
         # step and the climb column is left of the target, so a real wide fan-out
         # keeps its distinct turn column.
-        _turn_x = turn_x
+        _turn_x: float = turn_x
         if abs(turn_x - first[0]) < col_step() // 2 and first[0] < tgt.x:
             _turn_x = first[0]
         waypoints = [
@@ -1205,7 +1206,7 @@ def decide_lane_sides(
         options = [natural, not natural] if room_above else [False]
         chosen = options[0]
         for above in options:
-            if not _conflict(claimed.get((src.y, above), ())):
+            if not _conflict(claimed.get((src.y, above), [])):
                 chosen = above
                 break
         sides[edge.id] = chosen
@@ -1263,7 +1264,7 @@ def decide_converging_corridors(
     # matches what the router will use, so the pinned line lands in the same
     # ``hcorr`` namespace the router allocates from.
     groups: dict[tuple[str, str, int], list[str]] = {}
-    src_of: dict[str, set] = {}
+    src_of: dict[tuple[str, str, int], set[str]] = {}
     for edge in spec.edges:
         kind = classify_edge(edge, placed)
         if kind not in ("cross-region", "back-edge"):
@@ -1932,7 +1933,7 @@ def route_cross_region(
             # across level is the exit row rather than the inter-row lane, so the
             # vertical is a single unbroken leg to the entry.
             across_y = _snap(exit_abs[1])
-            waypoints = [
+            waypoints: list[Point] = [
                 (left_of_tgt, across_y),  # run across at the source level
                 (left_of_tgt, _snap(entry_left[1])),  # single long vertical into target
             ]
@@ -2199,6 +2200,7 @@ def _route_return_bus(
     # order. An unranked run keeps the routing-order allocation.
     nest = getattr(allocator, "bus_rank", {}).get(edge.id)
     side_rank = nest["above" if above else "below"] if nest else None
+    rise_x: float
     if side_rank is not None:
         depth = side_rank[1] - 1 - side_rank[0]
         bus_y = _snap(
@@ -2350,7 +2352,7 @@ def _route_back_edge_down(
     return _interior_waypoints([ex] + waypoints + [entry])
 
 
-ROUTERS = {
+ROUTERS: dict[str, Callable[..., list[Point]]] = {
     "straight": route_straight,
     "spine": route_spine,
     "fan-out-row": route_fan_out_row,
@@ -2664,7 +2666,7 @@ def nudge_off_container_borders(
                             for k in (i, j):
                                 if _movable(k) and abs(poly[k][1] - y0) < 1:
                                     poly[k][1] = new_y
-    return [tuple(p) for p in poly[1 : n + 1]]
+    return [(p[0], p[1]) for p in poly[1 : n + 1]]
 
 
 def _corner_detour(p: Point, q: Point, obstacles: list[Box]) -> list[Point]:

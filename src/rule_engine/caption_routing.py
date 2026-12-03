@@ -253,7 +253,7 @@ def _sub_budget(units: int | None):
     try:
         yield
     finally:
-        current().admissible_left = outer - (cap - max(current().admissible_left, 0))
+        current().admissible_left = outer - (cap - max(current().admissible_left or 0, 0))
 
 
 #: Edges the current plan must never move (1.13.0, ``build_diagram(
@@ -473,11 +473,17 @@ def _text(geo: DiagramGeometry, nid: str) -> Box | None:
     return Box(t.id, t.x - c, t.y, t.w + 2 * c, t.h)
 
 
-def _ceil_grid(v: float) -> int:
+def _pinned(frac: tuple[float | None, float | None]) -> tuple[float, float] | None:
+    """``frac`` as a plain ``(x, y)`` pair, or ``None`` when either side is unpinned."""
+    x, y = frac
+    return None if x is None or y is None else (x, y)
+
+
+def _ceil_grid(v: float) -> float:
     return int(-(-v // GRID) * GRID)
 
 
-def _floor_grid(v: float) -> int:
+def _floor_grid(v: float) -> float:
     return int((v // GRID) * GRID)
 
 
@@ -485,16 +491,16 @@ def _face_fractions(
     geo: DiagramGeometry, e: EdgeGeom, node: str, face: str, *, exit: bool
 ) -> list[float]:
     """Along-face fractions other edges already use on ``node``'s ``face``."""
-    out = []
+    out: list[float] = []
     for o in geo.edges:
         if o.id == e.id:
             continue
-        if exit and o.source == node and None not in o.exit:
-            if face in contact_faces(*o.exit):
-                out.append(o.exit[1] if face in ("left", "right") else o.exit[0])
-        if not exit and o.target == node and None not in o.entry:
-            if face in contact_faces(*o.entry):
-                out.append(o.entry[1] if face in ("left", "right") else o.entry[0])
+        if exit and o.source == node and (fr := _pinned(o.exit)) is not None:
+            if face in contact_faces(*fr):
+                out.append(fr[1] if face in ("left", "right") else fr[0])
+        if not exit and o.target == node and (fr := _pinned(o.entry)) is not None:
+            if face in contact_faces(*fr):
+                out.append(fr[1] if face in ("left", "right") else fr[0])
     return out
 
 
@@ -549,8 +555,9 @@ def _entry_options(
 ) -> list[tuple[Point, tuple[float, float]]]:
     t = geo.nodes[e.target]
     cands: list[tuple[float, float]] = []
-    if None not in e.entry and contact_faces(*e.entry) & {"left", "top"}:
-        cands.append((float(e.entry[0]), float(e.entry[1])))
+    entry = _pinned(e.entry)
+    if entry is not None and contact_faces(*entry) & {"left", "top"}:
+        cands.append(entry)
     cands.extend(_ENTRY_FRACTIONS)
     for x in extra_top_x:
         # A corner exit's straight drop may land on the target's top corner
@@ -573,7 +580,7 @@ def _entry_options(
     return out
 
 
-def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[int]:
+def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[float]:
     """Side-corridor columns right of the source, past its caption overhang,
     from one grid step out (diagram-standards: step out one grid step before
     the first turn)."""
@@ -645,9 +652,10 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
     # (left / top) target face when the current entry strikes the target's own
     # caption (an arrival through the bottom face, e.g. a pinned callback).
     t_cap = _caption(geo, e.target)
-    if None not in e.exit and None not in e.entry and orig and t_cap is not None:
-        P0, pf0 = grid_resolve_contact(s, e.exit)
-        Q0 = grid_resolve_contact(t, e.entry)[0]
+    exit_fr, entry_fr = _pinned(e.exit), _pinned(e.entry)
+    if exit_fr is not None and entry_fr is not None and orig and t_cap is not None:
+        P0, pf0 = grid_resolve_contact(s, exit_fr)
+        Q0 = grid_resolve_contact(t, entry_fr)[0]
         if any(
             segment_crosses_box(a, b, t_cap) for a, b in zip([P0] + orig, orig + [Q0], strict=False)
         ):
@@ -665,9 +673,9 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
                             out.append((P0, pf0, Q, qf, pre + [(lx, last[1]), (lx, Q[1])]))
     # Leg shift: keep both contacts, slide each interior leg that cuts an own
     # caption sideways by whole grid steps.
-    if None not in e.exit and None not in e.entry:
-        P0, pf0 = grid_resolve_contact(s, e.exit)
-        Q0, qf0 = grid_resolve_contact(t, e.entry)
+    if exit_fr is not None and entry_fr is not None:
+        P0, pf0 = grid_resolve_contact(s, exit_fr)
+        Q0, qf0 = grid_resolve_contact(t, entry_fr)
         poly = [P0] + orig + [Q0]
         caps = [c for c in (s_cap, _caption(geo, e.target)) if c is not None]
         for i in range(1, len(poly) - 2):
@@ -733,7 +741,7 @@ def _corner_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
 
 def _normalised(P: Point, pf, Q: Point, qf, pts: Sequence[Point]) -> list[Point]:
     """Interior points with redundant midpoints and backtracks collapsed."""
-    return collapse_collinear([tuple(P)] + [tuple(p) for p in pts] + [tuple(Q)])[1:-1]
+    return collapse_collinear([P, *pts, Q])[1:-1]
 
 
 #: A leg this long or longer is a corridor run (``corridor-sharing`` judges runs
@@ -991,9 +999,9 @@ def _admissible(
         # A NEW parallel rail beside an unrelated node.
         if any(nid not in ctx.rail_nodes for nid in _rail_nodes(geo, e, p, q)):
             return None
-    boxes = [grown.get(c.id, c) for c in ctx.chain] + ctx.others
+    cont_boxes = [grown.get(c.id, c) for c in ctx.chain] + ctx.others
     borders = []
-    for c in boxes:
+    for c in cont_boxes:
         borders += [
             ("V", c.x, c.y, c.bottom),
             ("V", c.right, c.y, c.bottom),
@@ -1175,7 +1183,7 @@ def _ranked_uncached(
         if admissible_budget_spent():
             break  # FEAT-004: the run's work budget is spent
         interior = _normalised(P, pf, Q, qf, pts)
-        poly = [tuple(P)] + interior + [tuple(Q)]
+        poly = [P] + interior + [Q]
         key = (
             round(pf[0], 4),
             round(pf[1], 4),
@@ -1197,7 +1205,7 @@ def _ranked_uncached(
         out.append(
             (
                 (x, grow, hits, len(interior), round(ink), order),
-                (tuple(pf), tuple(qf), tuple(interior)),
+                (pf, qf, tuple(interior)),
                 poly,
                 grown,
             )
@@ -1231,7 +1239,10 @@ def _keep(geo: DiagramGeometry, o: EdgeGeom, rest_segs) -> Cand | None:
     if len(poly) < 2:
         return None
     x = sum(_cross_segs(_segs(poly), r) for r in rest_segs)
-    route = (tuple(o.exit), tuple(o.entry), tuple(tuple(p) for p in o.points))
+    exit_fr, entry_fr = _pinned(o.exit), _pinned(o.entry)
+    if exit_fr is None or entry_fr is None:
+        return None
+    route: Route = (exit_fr, entry_fr, tuple((p[0], p[1]) for p in o.points))
     return ((x, 0, 0, len(o.points), 0, -1), route, poly, {})
 
 
@@ -1617,15 +1628,16 @@ def _lone_bottom_drop(geo: DiagramGeometry, e: EdgeGeom) -> bool:
     bottom exit and runs a straight (single-column) vertical drop — the Variant
     A case a side corridor cannot relieve (item 10)."""
     s = geo.nodes.get(e.source)
-    if s is None or None in e.exit:
+    exit_fr = _pinned(e.exit)
+    if s is None or exit_fr is None:
         return False
-    if "bottom" not in contact_faces(*e.exit):
+    if "bottom" not in contact_faces(*exit_fr):
         return False
     # Only this one edge leaves the bottom face (no OTHER bottom exit).
     if _face_fractions(geo, e, e.source, "bottom", exit=True):
         return False
     # A straight drop: every waypoint shares the exit x-column (within a grid).
-    ex = s.x + float(e.exit[0]) * s.w
+    ex = s.x + exit_fr[0] * s.w
     return all(abs(px - ex) <= GRID for px, _py in e.points)
 
 
@@ -1643,7 +1655,9 @@ def _apply_move(
     out: dict[str, Box] = {}
     dx = 0.0
     if grown:
-        work, dx = _with_growth(work, grown)
+        grew = _with_growth(work, grown)
+        assert grew is not None  # a found move was admitted with this growth
+        work, dx = grew
         out = {cid: work.containers[cid] for cid in grown}
     return work, out, dx
 
@@ -1671,7 +1685,8 @@ def _wrap_move(
     text_dx = 0.0
     for _ in range(_MAX_PASSES):
         cut = sorted(
-            {eid for eid, n in check_edge_crosses_own_label(trial) if n == nid}, key=order.get
+            {eid for eid, n in check_edge_crosses_own_label(trial) if n == nid},
+            key=order.__getitem__,
         )
         progressed = False
         for eid in cut:
@@ -1715,7 +1730,7 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, Diagra
     text_dx = 0.0
     order = {e.id: (-i if reverse else i) for i, e in enumerate(geo.edges)}
     for _ in range(_MAX_PASSES):
-        cut = sorted({eid for eid, _ in check_edge_crosses_own_label(work)}, key=order.get)
+        cut = sorted({eid for eid, _ in check_edge_crosses_own_label(work)}, key=order.__getitem__)
         if not cut:
             break
         progressed = False

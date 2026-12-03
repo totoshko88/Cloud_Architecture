@@ -432,6 +432,8 @@ def force_contact_axis(
     if leg_axis(neighbour, contact) == want:
         return out
     nx, ny = _face_normal(faces, want)
+    lane: Point
+    pulled: Point
     if want == "V":
         lane_y = snap(contact[1] + ny * grid, grid)
         lane, pulled = (contact[0], lane_y), (neighbour[0], lane_y)
@@ -489,6 +491,7 @@ def stretch_contact_approach(
     if leg_axis(feeder, neighbour) != perp:
         return out
     nx, ny = _face_normal(faces, want)
+    moved: Point
     if want == "V":
         if abs(neighbour[1] - contact[1]) >= step:
             return out
@@ -570,7 +573,11 @@ def orthogonalise_route(
     rewrite, and a route that is already orthogonal with perpendicular contact legs
     comes back unchanged.
     """
-    pts: list[Point] = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
+    pts: list[Point] = [
+        (exit_abs[0], exit_abs[1]),
+        *((p[0], p[1]) for p in points),
+        (entry_abs[0], entry_abs[1]),
+    ]
     pts = insert_orthogonal_corners(pts, required_leg_axis(exit_faces))
     pts = collapse_collinear(pts)
     pts = force_contact_axis(
@@ -626,7 +633,11 @@ def pin_is_legal(
     ef, nf = contact_faces(*exit_frac), contact_faces(*entry_frac)
     if not (ef & {"right", "bottom"}) or not (nf & {"left", "top"}):
         return False
-    poly = [tuple(exit_abs)] + [tuple(p) for p in points] + [tuple(entry_abs)]
+    poly: list[Point] = [
+        (exit_abs[0], exit_abs[1]),
+        *((p[0], p[1]) for p in points),
+        (entry_abs[0], entry_abs[1]),
+    ]
     axes: list[str] = []
     for (x0, y0), (x1, y1) in zip(poly, poly[1:], strict=False):
         if abs(x1 - x0) <= tol and abs(y1 - y0) <= tol:
