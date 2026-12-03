@@ -46,6 +46,8 @@ from typing import Any
 # substring scan (``constants.SECRET_CONTENT_MARKERS`` via ``_content_has_secret``) is
 # gone: it produced both false CRITICALs on metadata and false negatives on real secrets.
 from rule_engine import contrast as _contrast
+from rule_engine import cvd as _cvd
+from rule_engine import edge_metrics as _edge_metrics
 from rule_engine import kb_validator as _kb_validator
 from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
@@ -361,6 +363,11 @@ RULE_TEXT_CONTRAST = "text-contrast"
 RULE_LINE_CONTRAST = "line-contrast"
 RULE_COMPANION_ELEMENTS = "companion-elements"
 RULE_NODE_NAMING = "node-naming"
+RULE_COLOUR_BLIND = "colour-blind"
+RULE_EDGE_PROTOCOL = "edge-protocol"
+RULE_EDGE_BENDS = "edge-bends"
+RULE_BACK_EDGES = "back-edges"
+RULE_STALE_DIAGRAM = "stale-diagram"
 RULE_ACCESS_AGGREGATION = "access-aggregation"
 # 1.11.0 WS8 (dataflow diagram type, Requirement 8 AC3):
 #   data-classification — a dataflow diagram names a data store flagged as PII
@@ -657,6 +664,17 @@ class Artifact:
     # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
     # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
     style_cells: Sequence[Mapping[str, Any]] | None = None
+
+    # ``colour-blind`` (1.16.0): ``{"id", "kind", "label", "style"}`` per edge,
+    # overlay ring and overlay-marked box. ``None``: not parsed.
+    cvd_cells: Sequence[Mapping[str, Any]] | None = None
+
+    # ``stale-diagram`` (1.16.0): the companion ``next_review_date`` and the
+    # injected clock, both ``YYYY-MM-DD``. ``today`` is set at the CLI edge (or
+    # by a test); the rule never reads the wall clock, and ``None`` means no
+    # clock was injected, so nothing is stale.
+    review_date: str | None = None
+    today: str | None = None
 
     # Nodes as ``(cell id, label, parent id)`` and the companion body text, for
     # ``companion-elements`` and ``node-naming`` (1.15.0). ``None``: not parsed.
@@ -2599,6 +2617,65 @@ def _check_node_naming(a: Artifact):
     return hits or False
 
 
+def _check_colour_blind(a: Artifact):
+    """colour-blind: two semantic colours that merge under a simulated colour-vision
+    deficiency and share every redundant channel (WARNING, 1.16.0). See
+    :mod:`rule_engine.cvd`."""
+    if not _is_diagram(a) or not a.cvd_cells:
+        return False
+    found = _cvd.colour_blind_findings(a.cvd_cells)
+    if not found:
+        return False
+    return [RuleHit(offenders=tuple(ids), reason=reason) for ids, reason in found]
+
+
+def _check_edge_protocol(a: Artifact):
+    """edge-protocol: a boundary-crossing edge whose label and Flow step name no
+    protocol (WARNING, 1.16.0). See :mod:`rule_engine.edge_metrics`."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    ids = _edge_metrics.missing_protocol(geo, a.flow_legend_lines)
+    if not ids:
+        return False
+    return RuleHit(offenders=tuple(ids), reason=f"no-protocol:{len(ids)}")
+
+
+def _check_edge_bends(a: Artifact):
+    """edge-bends: an edge with more than ``MAX_BENDS`` direction changes (WARNING, 1.16.0)."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    found = _edge_metrics.excessive_bends(geo)
+    if not found:
+        return False
+    worst = max(n for _, n in found)
+    return RuleHit(
+        offenders=tuple(eid for eid, _ in found),
+        reason=f"bends-over-{_edge_metrics.MAX_BENDS}:max={worst}",
+    )
+
+
+def _check_back_edges(a: Artifact):
+    """back-edges: many edges run against the flow axis (WARNING, 1.16.0)."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    found = _edge_metrics.excessive_back_edges(geo, a.diagram_type)
+    if found is None:
+        return False
+    back, total = found
+    return RuleHit(offenders=tuple(back), reason=f"back-edges:{len(back)}/{total}")
+
+
+def _check_stale_diagram(a: Artifact):
+    """stale-diagram: companion ``next_review_date`` is before the injected
+    ``today`` (WARNING, 1.16.0). Never reads the clock."""
+    if not _is_diagram(a) or not _edge_metrics.is_stale(a.review_date, a.today):
+        return False
+    return RuleHit(offenders=(), reason=f"next-review-date:{a.review_date}<{a.today}")
+
+
 def _check_companion_marker_ref(a: Artifact):
     """companion-marker-ref: the companion prose cites a marker number that is
     neither a Flow step nor an edge label (WARNING, both classes; 1.13.0
@@ -3412,6 +3489,11 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_TEXT_PADDING, Severity.WARNING), _check_text_padding),
     (RuleSpec(RULE_COMPANION_ELEMENTS, Severity.WARNING), _check_companion_elements),
     (RuleSpec(RULE_NODE_NAMING, Severity.WARNING), _check_node_naming),
+    (RuleSpec(RULE_COLOUR_BLIND, Severity.WARNING), _check_colour_blind),
+    (RuleSpec(RULE_EDGE_PROTOCOL, Severity.WARNING), _check_edge_protocol),
+    (RuleSpec(RULE_EDGE_BENDS, Severity.WARNING), _check_edge_bends),
+    (RuleSpec(RULE_BACK_EDGES, Severity.WARNING), _check_back_edges),
+    (RuleSpec(RULE_STALE_DIAGRAM, Severity.WARNING), _check_stale_diagram),
     (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
     (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),

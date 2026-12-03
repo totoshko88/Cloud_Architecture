@@ -18,7 +18,7 @@ GOLDEN = ROOT / "tests" / "fixtures" / "lint_json_generic_01.json"
 
 def _run(capsys, monkeypatch, *args: str) -> str:
     monkeypatch.chdir(ROOT)
-    main([*args, "--workspace-root", str(ROOT)])
+    main([*args, "--today", "2026-12-02", "--workspace-root", str(ROOT)])
     return capsys.readouterr().out
 
 

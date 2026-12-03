@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import fnmatch
 import json
 import os
@@ -62,6 +63,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
+from . import edge_metrics as _edge_metrics
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
@@ -519,6 +521,21 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         if (cell.vertex or cell.edge) and not str(cid).startswith(("overlayring-", "rolebadge-"))
     ]
 
+    # Colour classes for ``colour-blind`` (1.16.0): edges, overlay rings and
+    # overlay-marked boxes with their redundant-channel tokens.
+    cvd_cells = []
+    for cid, cell in cells.items():
+        sid = str(cid)
+        if cell.edge:
+            kind = "edge"
+        elif sid.startswith("overlayring-"):
+            kind = "ring"
+        elif "overlay" in cell.style_map and cell.style_map.get("strokeColor"):
+            kind = "overlay"
+        else:
+            continue
+        cvd_cells.append({"id": sid, "kind": kind, "label": cell.label, "style": cell.style_map})
+
     # Geometry from the same parsed Page (task 9.1). A geometry exception is not
     # swallowed here — it is raised so ``parse_artifacts`` records a
     # ``geometry:<Type>:<msg>`` parse-error (R1.8) instead of the old blanket
@@ -553,6 +570,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     summary_of = None
     detailed_view = None
     diagram_type = None
+    review_date = _edge_metrics.frontmatter_review_date(fm)
     if fm:
         _cls = str(fm.get("diagram_class", "") or "").strip().lower()
         if _cls in ("flow", "landscape"):
@@ -629,6 +647,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         icon_refs=icon_ref_list,
         font_sizes=font_sizes,
         style_cells=style_cells,
+        cvd_cells=cvd_cells,
+        review_date=review_date,
         node_cells=node_cells,
         companion_text=_companion_text(path),
         geometry=geo,
@@ -1337,6 +1357,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "result list described by schemas/lint-output.schema.json",
     )
     parser.add_argument(
+        "--today",
+        metavar="YYYY-MM-DD",
+        help="the date `stale-diagram` compares next_review_date with "
+        "(default: today's local date, resolved here and nowhere else)",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="equivalent to --format json",
@@ -1370,6 +1396,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as exc:
         print(f"rule-engine-lint: error: {exc}", file=sys.stderr)
         return EXIT_USAGE
+
+    try:
+        today = date.fromisoformat(args.today).isoformat() if args.today else None
+    except ValueError:
+        print(f"rule-engine-lint: error: --today must be YYYY-MM-DD: {args.today}", file=sys.stderr)
+        return EXIT_USAGE
+    # The one place the wall clock is read; the rules only see this value.
+    today = today or date.today().isoformat()
 
     workspace_root = args.workspace_root or os.getcwd()
     as_json = args.json or args.format == "json"
@@ -1423,7 +1457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_USAGE
 
         for artifact in artifacts:
-            result = lint(artifact)
+            result = lint(dataclasses.replace(artifact, today=today))
             failed = _result_fails(result, fail_on)
             any_failed = any_failed or failed
 
