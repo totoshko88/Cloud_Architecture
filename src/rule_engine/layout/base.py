@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextvars as _contextvars
 import functools as _functools
+from collections.abc import Callable
 from typing import Any
 
 try:  # package-relative import when used as ``rule_engine.layout.base``
@@ -1304,6 +1305,449 @@ def _place_loose_regional(
     return out
 
 
+def _compact_lane_offsets(
+    spec: DiagramSpec, account_only: bool, primary_step: int
+) -> dict[int, int]:
+    """Primary-axis offset of each occupied lane in compact mode (extracted from :func:`_place_base`)."""
+    lane_offset: dict[int, int] = {}
+    occupied = sorted({LANE_INDEX[n.lane] for n in spec.nodes})
+    offset, prev = 0, None
+    for li in occupied:
+        if prev is not None:
+            step = primary_step
+            prev_ext, cur_ext = LANES[prev] in EXTERNAL_LANES, LANES[li] in EXTERNAL_LANES
+            if account_only and spec.axis == "north-south" and prev_ext != cur_ext:
+                step = max(step, _EXTERNAL_TOP_STEP if prev_ext else _EXTERNAL_BOTTOM_STEP)
+            offset += step
+        lane_offset[li] = offset
+        prev = li
+    return lane_offset
+
+
+def _place_regional_columns(
+    spec: DiagramSpec,
+    base_x: int,
+    base_y: int,
+    band_within: dict[str, tuple[int, int]],
+    band_start: dict[int, int],
+    az_band: dict[str, int],
+    region_direct: set[str],
+    free_origin: Callable[[Any], tuple[int, int]],
+    regional_col_x: dict[str, int],
+    regional_y: dict[str, int],
+    regional_col: dict[str, int],
+    regional_abs_x: dict[str, int],
+) -> None:
+    """Place region-direct nodes in their own columns (extracted from :func:`_place_base`); mutates the ``regional_*`` dicts."""
+    banded_y: dict[str, int] = {}
+    banded_x: dict[str, int] = {}
+    for n in spec.nodes:
+        if n.id in band_within and n.container is not None:
+            regional_col_x[n.region] = max(regional_col_x.get(n.region, 0), band_within[n.id][0])
+            banded_y[n.id] = base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
+            banded_x[n.id] = base_x + band_within[n.id][0] * col_step()
+    # Account-level / external nodes keep their lane-grid origin; they are
+    # known positions a regional node may be placed next to.
+    free_xy = {
+        n.id: free_origin(n)
+        for n in spec.nodes
+        if n.region == "" and n.id not in band_within and n.id not in region_direct
+    }
+    region_of = {n.id: n.region for n in spec.nodes}
+    by_region: dict[str, list] = {}
+    for n in spec.nodes:
+        if n.id in region_direct:
+            by_region.setdefault(n.region, []).append(n)
+    anchored_count: dict[str, int] = {}
+    for region, members in by_region.items():
+        member_ids = {m.id for m in members}
+        anchors: dict[str, list[int]] = {m.id: [] for m in members}
+        for e in spec.edges:
+            for reg, other in ((e.source, e.target), (e.target, e.source)):
+                if reg in member_ids and other in banded_y and region_of.get(other) == region:
+                    if banded_y[other] not in anchors[reg]:
+                        anchors[reg].append(banded_y[other])
+        ordered = sorted(members, key=lambda m: (LANE_INDEX[m.lane], m.slot, m.sub, m.id))
+        single = [m for m in ordered if len(anchors[m.id]) == 1]
+        multi = [m for m in ordered if len(anchors[m.id]) >= 2]
+        # Loose nodes stack by ``slot`` first: the column is one vertical
+        # stack, so lanes carry no position there and ``slot`` is the
+        # author's order down the stack (lane breaks ties).
+        loose = sorted(
+            (m for m in members if not anchors[m.id]),
+            key=lambda m: (m.slot, LANE_INDEX[m.lane], m.sub, m.id),
+        )
+        # 1.10.6: a single-anchored regional node that only FEEDS its anchor
+        # on the region's first banded row (an API front door in front of
+        # the load balancer) stands directly ABOVE that anchor — in the
+        # band between the region's caption and the network boundary, which
+        # is inside the region and outside the VPC, as its scope requires.
+        # Its feed is then a straight drop instead of a back-edge looping in
+        # from the regional column. Free cell and room above required.
+        region_rows_all = sorted(
+            {banded_y[n.id] for n in spec.nodes if n.id in banded_y and n.region == region}
+        )
+        first_banded = region_rows_all[0] if region_rows_all else None
+        # Directly above a banded node the feeder must also clear the network
+        # boundary's own top band (caption strip + pad) with its footprint.
+        feeder_y = None if first_banded is None else first_banded - FEEDER_RISE
+        above_ok = (
+            first_banded is not None
+            and feeder_y is not None
+            and all(
+                feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
+                >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
+                for (_x, y) in free_xy.values()
+                if y < first_banded
+            )
+        )
+        feeder: list = []
+        for m in list(single):
+            if any(e.target == m.id for e in spec.edges):
+                continue  # not an entry point of the flow
+            partners = [
+                (e.source, e.target)
+                for e in spec.edges
+                if m.id in (e.source, e.target)
+                and (e.target if e.source == m.id else e.source) in banded_y
+                and region_of.get(e.target if e.source == m.id else e.source) == region
+            ]
+            anchor_ids = {t for s, t in partners if s == m.id}
+            if (
+                above_ok
+                and partners
+                and all(s == m.id for s, _t in partners)
+                and len(anchor_ids) == 1
+                and banded_y[next(iter(anchor_ids))] == first_banded
+            ):
+                feeder.append((m, next(iter(anchor_ids))))
+        taken_above: set = set()
+        for m, anchor in feeder:
+            if banded_x[anchor] in taken_above:
+                continue
+            taken_above.add(banded_x[anchor])
+            assert feeder_y is not None  # feeder is non-empty only when above_ok
+            regional_y[m.id] = feeder_y
+            regional_abs_x[m.id] = banded_x[anchor]
+            regional_col[m.id] = 0
+            single.remove(m)
+        two_cols = bool(single) and bool(multi or loose)
+        inner_used: set = set()
+        for m in single:
+            # Two single-row nodes anchored on one row cannot share a cell:
+            # the later one (lane/slot order) steps down to the next free row.
+            y = anchors[m.id][0]
+            while y in inner_used:
+                y += row_step()
+            inner_used.add(y)
+            regional_y[m.id] = y
+            regional_col[m.id] = 1
+        used: set = set()
+        for m in multi:
+            y = min(anchors[m.id])
+            while y in used:
+                y += row_step()
+            regional_y[m.id] = y
+            used.add(y)
+            regional_col[m.id] = 2 if two_cols else 1
+        if not two_cols:
+            used |= {regional_y[m.id] for m in single}
+        nxt = (
+            (max(used) + row_step())
+            if used
+            else (base_y + (min(band_start.values()) if band_start else 0))
+        )
+        if loose:
+            # 1.10.6: place the unanchored nodes beside their placed
+            # neighbours instead of stacking them all under the column.
+            col_x = {
+                off: base_x + (regional_col_x.get(region, 0) + off) * col_step() + 2 * CONTAINER_PAD
+                for off in _REGIONAL_COLS
+            }
+            known: dict[str, tuple[int, int]] = dict(free_xy)
+            for n in spec.nodes:
+                if n.id in banded_x and n.region == region:
+                    known[n.id] = (banded_x[n.id], banded_y[n.id])
+            for m in single + multi:
+                known[m.id] = (col_x[regional_col[m.id]], regional_y[m.id])
+            for m, _anchor in feeder:
+                if m.id in regional_abs_x:
+                    known[m.id] = (regional_abs_x[m.id], regional_y[m.id])
+            region_rows = sorted(
+                {banded_y[n.id] for n in spec.nodes if n.id in banded_y and n.region == region}
+                | {regional_y[m.id] for m in single + multi}
+            )
+            feeder_rows = {regional_y[m.id] for m, _a in feeder if m.id in regional_abs_x}
+            first_row = region_rows[0] if region_rows else nxt
+            last_row = max(region_rows + [nxt])
+            rows = sorted(
+                set(region_rows)
+                | feeder_rows
+                | {
+                    first_row + k * row_step()
+                    for k in range(0, (last_row - first_row) // row_step() + len(loose) + 2)
+                }
+            )
+            # The row above the first banded row is usable only when the
+            # region can grow up into it and still clear every account-level
+            # node above it (its footprint) by two pads — the region's caption
+            # strip and one free corridor lane.
+            above = first_row - row_step()
+            above_top = above - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
+            ceiling = max(
+                (y + ICON_SIZE + LABEL_BAND for (_x, y) in free_xy.values() if y < first_row),
+                default=None,
+            )
+            above_row = (
+                above
+                if (region_rows and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD))
+                else None
+            )
+            cells = _place_loose_regional(
+                loose,
+                spec.edges,
+                known,
+                col_x,
+                rows,
+                above_row,
+                default_col=2 if two_cols else 1,
+                fallback_y=nxt,
+            )
+            for m in loose:
+                regional_col[m.id], regional_y[m.id] = cells[m.id]
+        anchored_count[region] = sum(1 for m in members if anchors[m.id])
+
+    # Peer regions are mirror images (Req 3.3): a passive region whose
+    # peers carry no edges must not get a different arrangement. Every
+    # region copies the (row, column) of its structural peer — same
+    # (role, lane, slot, sub) — from the region with the most edge anchors.
+    if anchored_count:
+        ref = max(sorted(anchored_count), key=lambda r: anchored_count[r])
+        ref_pos = {
+            (m.role, m.lane, m.slot, m.sub): (
+                regional_y[m.id],
+                regional_col[m.id],
+                regional_abs_x.get(m.id),
+            )
+            for m in by_region[ref]
+        }
+        for _region, members in by_region.items():
+            for m in members:
+                key = (m.role, m.lane, m.slot, m.sub)
+                if key in ref_pos:
+                    regional_y[m.id], regional_col[m.id], abs_x = ref_pos[key]
+                    if abs_x is None:
+                        regional_abs_x.pop(m.id, None)
+                    else:
+                        regional_abs_x[m.id] = abs_x
+
+
+def _place_south_bands(
+    spec: DiagramSpec,
+    base_x: int,
+    base_y: int,
+    _band_nodes: dict[str, str | None],
+    band_within: dict[str, tuple[int, int]],
+    band_start: dict[int, int],
+    az_band: dict[str, int],
+    regional_y: dict[str, int],
+) -> dict[str, tuple[int, int]]:
+    """Lay the opt-in horizontal band rows (extracted from :func:`_place_base`)."""
+    band_xy: dict[str, tuple[int, int]] = {}
+    # The banded (VPC/AZ/subnet) content top and bottom, and the
+    # regional-column content bottom, in model coordinates relative to
+    # base_y.
+    banded_bottom = base_y
+    banded_top = None
+    for n in spec.nodes:
+        if n.id in band_within and n.container is not None and n.id not in _band_nodes:
+            yb = base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
+            banded_bottom = max(banded_bottom, yb + ICON_SIZE + LABEL_BAND)
+            banded_top = yb if banded_top is None else min(banded_top, yb)
+    if banded_top is None:
+        banded_top = base_y
+    region_bottom = banded_bottom
+    for _nid, yv in regional_y.items():
+        region_bottom = max(region_bottom, yv + ICON_SIZE + LABEL_BAND)
+    # The widest banded column drives the band's left→right width budget so
+    # the band wraps at roughly the VPC width (it never runs narrower than a
+    # four-column row, so a short CI/CD strip stays on one row).
+    max_band_col = max(
+        (
+            band_within[n.id][0]
+            for n in spec.nodes
+            if n.id in band_within and n.id not in _band_nodes
+        ),
+        default=3,
+    )
+    # Width budget = VPC banded columns wide, at least 4 columns, so a band
+    # of up to that many icons fits one row.
+    width_cols = max(max_band_col + 1, 4)
+    # Group membership: a node in a declared band_group is laid as a
+    # contiguous block, ordered by the group's declaration index.
+    group_of: dict[str, int] = {}
+    for gi, (_cap, members_ids) in enumerate(getattr(spec, "band_groups", ()) or ()):
+        for mid in members_ids:
+            group_of[mid] = gi
+    south_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "south"]
+    acct_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "account-south"]
+    north_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "north"]
+    acct_north_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "account-north"]
+    slot_of = {n.id: (n.band_row, n.slot, n.id) for n in spec.nodes}
+
+    def _lay_band(ids: list[str], y0: int) -> int:
+        """Lay ``ids`` left→right from ``y0``, wrapping at ``width_cols``;
+        grouped members stay contiguous (sorted by group index). Returns the
+        bottom y used."""
+
+        def _order_key(nid: str):
+            # Grouped nodes sort ahead by group index; ungrouped follow by
+            # their own (band_row, slot, id). Within either, slot order wins.
+            gi = group_of.get(nid, 10_000 + slot_of[nid][1])
+            return (gi, slot_of[nid])
+
+        ordered = sorted(ids, key=_order_key)
+        col = 0
+        row = 0
+        bottom = y0
+        prev_band_row: int | None = None
+        for nid in ordered:
+            # 1.13.0 (feedback D, rev-i/rev-k): honour an explicit
+            # ``band_row`` change as a HARD row break — a node whose
+            # ``band_row`` differs from the previous one starts a fresh
+            # screen row even when the current row has not filled to
+            # ``width_cols``. This lets a small south group (e.g. a 2-member
+            # "Security & observability") get its OWN row instead of sharing
+            # row 0 with a wide regional group and wrapping awkwardly (the
+            # rev-k collision). Byte-inert for the pre-1.13.0 / default case:
+            # every existing south-band consumer leaves ``band_row=0`` on all
+            # members, so the band_row never changes and only the width-cols
+            # wrap fires, exactly as before. The width-cols wrap still applies
+            # WITHIN a band_row, so a row wider than the budget wraps too.
+            this_band_row = slot_of[nid][0]
+            if (prev_band_row is not None and this_band_row != prev_band_row) or col >= width_cols:
+                row += 1
+                col = 0
+            prev_band_row = this_band_row
+            x = base_x + col * col_step()
+            y = y0 + row * (row_step() + LABEL_BAND)
+            band_xy[nid] = (x, y)
+            bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
+            col += 1
+        return bottom
+
+    def _lay_band_up(ids: list[str], y_bottom: int) -> None:
+        """Lay ``ids`` as horizontal rows ABOVE ``y_bottom`` (band_row 0 just
+        above it, higher band_row further up), left→right by slot within each
+        declared band_row. Rows are the author's ``band_row`` groups so a
+        two-tier entry (edge above entry) reads top→down."""
+        rows = sorted({slot_of[n][0] for n in ids})
+        # band_row -> screen row from the bottom up: the smallest band_row
+        # sits just above y_bottom; larger band_row rises further.
+        step = row_step() + LABEL_BAND
+        for ri, br in enumerate(rows):
+            row_ids = sorted(
+                (n for n in ids if slot_of[n][0] == br), key=lambda nid: slot_of[nid][1]
+            )
+            y = y_bottom - (ri + 1) * step
+            for col, nid in enumerate(row_ids):
+                band_xy[nid] = (base_x + col * col_step(), y)
+
+    south_bottom = region_bottom
+    if north_ids:
+        _lay_band_up(north_ids, banded_top - row_step())
+    if south_ids:
+        south_bottom = _lay_band(south_ids, banded_bottom + row_step())
+    if acct_ids:
+        start = max(south_bottom, region_bottom) + row_step()
+        _lay_band(acct_ids, start)
+    if acct_north_ids:
+        # 1.13.0 (feedback F): a ``band="account-north"`` node is a TRUE
+        # account-level global EDGE band (CloudFront / WAF / Route 53) drawn
+        # as a horizontal row ABOVE the Region box and INSIDE the Account —
+        # the "cloud edge" tier that sits outside the Region boundary. Unlike
+        # ``band="north"`` (which rises above the VPC but stays INSIDE the
+        # Region), this clears the Region's own top chrome (its caption band +
+        # padding) so the row lands above the Region box top, and the Account
+        # is grown up to enclose it (sizing wraps it in the Account, like
+        # ``account-south`` below). This is the fix for the Philips/IHTC
+        # ``global-in-region`` case: an occupied external actor / on-premises
+        # lane could push the account-level edge ROW geometrically into the
+        # Region; a dedicated account-north band reserves the row above the
+        # Region regardless of which external lanes are occupied, because its
+        # y is anchored to the Region's own top (``banded_top`` minus the
+        # Region caption chrome), not to a lane index the external rows share.
+        region_top = banded_top
+        if any(c.kind == "region" for c in spec.containers):
+            region_top -= CONTAINER_LABEL_BAND + CONTAINER_PAD
+        _lay_band_up(acct_north_ids, region_top - row_step())
+    return band_xy
+
+
+def _shift_vpc_right(
+    spec: DiagramSpec,
+    placed: dict[str, Box],
+    _vpc_side: str,
+    kind_of: dict[str, str],
+    band_within: dict[str, tuple[int, int]],
+    regional_col_x: dict[str, int],
+    regional_col: dict[str, int],
+    regional_abs_x: dict[str, int],
+) -> None:
+    """``vpc_side="right"`` translation (extracted from :func:`_place_base`)."""
+    banded_kinds = BANDED_KINDS
+    _keep_regional_left = _vpc_side == "right-keep-regional-left"
+    for region in sorted({n.region for n in spec.nodes if n.id in regional_col}):
+        reg_ids = [
+            n.id
+            for n in spec.nodes
+            if n.region == region and n.id in regional_col and n.id not in regional_abs_x
+        ]
+        band_ids = [
+            n.id
+            for n in spec.nodes
+            if n.region == region
+            and n.id in band_within
+            and n.container is not None
+            and kind_of.get(n.container) in banded_kinds
+        ]
+        if not reg_ids or not band_ids:
+            continue
+        # The network block is inserted right after the last regional
+        # column that FEEDS it (API Gateway → RDS reads as one short
+        # forward hop); regional columns beyond that column move right by
+        # the network block's width. Columns up to it keep their x, so the
+        # block stays under the account-level row that feeds it.
+        #
+        # In ``right-keep-regional-left`` the block is instead inserted
+        # right of the region's RIGHTMOST column, so no regional column is
+        # moved and the spine is not split.
+        band_set = set(band_ids)
+        feeders = [
+            regional_col[e.source]
+            for e in spec.edges
+            if e.source in reg_ids and e.target in band_set
+        ]
+        if _keep_regional_left:
+            k = max(regional_col[i] for i in reg_ids)
+        else:
+            k = max(feeders) if feeders else max(regional_col[i] for i in reg_ids)
+        rcx = regional_col_x.get(region, 0)
+        band_shift = (rcx + k + 1) * col_step() + 4 * CONTAINER_PAD
+        tail_shift = (rcx + 1) * col_step() + 4 * CONTAINER_PAD
+        moved = [(i, band_shift) for i in band_ids]
+        if not _keep_regional_left:
+            moved += [(i, tail_shift) for i in reg_ids if regional_col[i] > k]
+        moved += [
+            (i, band_shift)
+            for i in regional_abs_x
+            if any(n.id == i and n.region == region for n in spec.nodes)
+        ]
+        for nid, dx in moved:
+            b = placed[nid]
+            placed[nid] = Box(nid, _snap(b.x + dx), b.y, b.w, b.h)
+
+
 def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
     """Place every node with **no** region offset, at the base origin.
 
@@ -1366,17 +1810,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
     #: is not account-only gets exactly ``rank * primary_step``.
     lane_offset: dict[int, int] = {}
     if compact:
-        occupied = sorted({LANE_INDEX[n.lane] for n in spec.nodes})
-        offset, prev = 0, None
-        for li in occupied:
-            if prev is not None:
-                step = primary_step
-                prev_ext, cur_ext = LANES[prev] in EXTERNAL_LANES, LANES[li] in EXTERNAL_LANES
-                if account_only and spec.axis == "north-south" and prev_ext != cur_ext:
-                    step = max(step, _EXTERNAL_TOP_STEP if prev_ext else _EXTERNAL_BOTTOM_STEP)
-                offset += step
-            lane_offset[li] = offset
-            prev = li
+        lane_offset = _compact_lane_offsets(spec, account_only, primary_step)
     # 1.10.3: REGIONAL services (declared members of a ``region`` container)
     # stand in their own column right of the region's network block — inside
     # the region, outside the VPC (provider-profiles → Service Scope). The
@@ -1459,216 +1893,20 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
         return (base_x + primary, base_y + slot * row_step() + node.sub * sub_step())
 
     if region_direct and spec.axis == "north-south":
-        banded_y: dict[str, int] = {}
-        banded_x: dict[str, int] = {}
-        for n in spec.nodes:
-            if n.id in band_within and n.container is not None:
-                regional_col_x[n.region] = max(
-                    regional_col_x.get(n.region, 0), band_within[n.id][0]
-                )
-                banded_y[n.id] = (
-                    base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
-                )
-                banded_x[n.id] = base_x + band_within[n.id][0] * col_step()
-        # Account-level / external nodes keep their lane-grid origin; they are
-        # known positions a regional node may be placed next to.
-        free_xy = {
-            n.id: _free_origin(n)
-            for n in spec.nodes
-            if n.region == "" and n.id not in band_within and n.id not in region_direct
-        }
-        region_of = {n.id: n.region for n in spec.nodes}
-        by_region: dict[str, list] = {}
-        for n in spec.nodes:
-            if n.id in region_direct:
-                by_region.setdefault(n.region, []).append(n)
-        anchored_count: dict[str, int] = {}
-        for region, members in by_region.items():
-            member_ids = {m.id for m in members}
-            anchors: dict[str, list[int]] = {m.id: [] for m in members}
-            for e in spec.edges:
-                for reg, other in ((e.source, e.target), (e.target, e.source)):
-                    if reg in member_ids and other in banded_y and region_of.get(other) == region:
-                        if banded_y[other] not in anchors[reg]:
-                            anchors[reg].append(banded_y[other])
-            ordered = sorted(members, key=lambda m: (LANE_INDEX[m.lane], m.slot, m.sub, m.id))
-            single = [m for m in ordered if len(anchors[m.id]) == 1]
-            multi = [m for m in ordered if len(anchors[m.id]) >= 2]
-            # Loose nodes stack by ``slot`` first: the column is one vertical
-            # stack, so lanes carry no position there and ``slot`` is the
-            # author's order down the stack (lane breaks ties).
-            loose = sorted(
-                (m for m in members if not anchors[m.id]),
-                key=lambda m: (m.slot, LANE_INDEX[m.lane], m.sub, m.id),
-            )
-            # 1.10.6: a single-anchored regional node that only FEEDS its anchor
-            # on the region's first banded row (an API front door in front of
-            # the load balancer) stands directly ABOVE that anchor — in the
-            # band between the region's caption and the network boundary, which
-            # is inside the region and outside the VPC, as its scope requires.
-            # Its feed is then a straight drop instead of a back-edge looping in
-            # from the regional column. Free cell and room above required.
-            region_rows_all = sorted(
-                {banded_y[n.id] for n in spec.nodes if n.id in banded_y and n.region == region}
-            )
-            first_banded = region_rows_all[0] if region_rows_all else None
-            # Directly above a banded node the feeder must also clear the network
-            # boundary's own top band (caption strip + pad) with its footprint.
-            feeder_y = None if first_banded is None else first_banded - FEEDER_RISE
-            above_ok = (
-                first_banded is not None
-                and feeder_y is not None
-                and all(
-                    feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
-                    >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
-                    for (_x, y) in free_xy.values()
-                    if y < first_banded
-                )
-            )
-            feeder: list = []
-            for m in list(single):
-                if any(e.target == m.id for e in spec.edges):
-                    continue  # not an entry point of the flow
-                partners = [
-                    (e.source, e.target)
-                    for e in spec.edges
-                    if m.id in (e.source, e.target)
-                    and (e.target if e.source == m.id else e.source) in banded_y
-                    and region_of.get(e.target if e.source == m.id else e.source) == region
-                ]
-                anchor_ids = {t for s, t in partners if s == m.id}
-                if (
-                    above_ok
-                    and partners
-                    and all(s == m.id for s, _t in partners)
-                    and len(anchor_ids) == 1
-                    and banded_y[next(iter(anchor_ids))] == first_banded
-                ):
-                    feeder.append((m, next(iter(anchor_ids))))
-            taken_above: set = set()
-            for m, anchor in feeder:
-                if banded_x[anchor] in taken_above:
-                    continue
-                taken_above.add(banded_x[anchor])
-                assert feeder_y is not None  # feeder is non-empty only when above_ok
-                regional_y[m.id] = feeder_y
-                regional_abs_x[m.id] = banded_x[anchor]
-                regional_col[m.id] = 0
-                single.remove(m)
-            two_cols = bool(single) and bool(multi or loose)
-            inner_used: set = set()
-            for m in single:
-                # Two single-row nodes anchored on one row cannot share a cell:
-                # the later one (lane/slot order) steps down to the next free row.
-                y = anchors[m.id][0]
-                while y in inner_used:
-                    y += row_step()
-                inner_used.add(y)
-                regional_y[m.id] = y
-                regional_col[m.id] = 1
-            used: set = set()
-            for m in multi:
-                y = min(anchors[m.id])
-                while y in used:
-                    y += row_step()
-                regional_y[m.id] = y
-                used.add(y)
-                regional_col[m.id] = 2 if two_cols else 1
-            if not two_cols:
-                used |= {regional_y[m.id] for m in single}
-            nxt = (
-                (max(used) + row_step())
-                if used
-                else (base_y + (min(band_start.values()) if band_start else 0))
-            )
-            if loose:
-                # 1.10.6: place the unanchored nodes beside their placed
-                # neighbours instead of stacking them all under the column.
-                col_x = {
-                    off: base_x
-                    + (regional_col_x.get(region, 0) + off) * col_step()
-                    + 2 * CONTAINER_PAD
-                    for off in _REGIONAL_COLS
-                }
-                known: dict[str, tuple[int, int]] = dict(free_xy)
-                for n in spec.nodes:
-                    if n.id in banded_x and n.region == region:
-                        known[n.id] = (banded_x[n.id], banded_y[n.id])
-                for m in single + multi:
-                    known[m.id] = (col_x[regional_col[m.id]], regional_y[m.id])
-                for m, _anchor in feeder:
-                    if m.id in regional_abs_x:
-                        known[m.id] = (regional_abs_x[m.id], regional_y[m.id])
-                region_rows = sorted(
-                    {banded_y[n.id] for n in spec.nodes if n.id in banded_y and n.region == region}
-                    | {regional_y[m.id] for m in single + multi}
-                )
-                feeder_rows = {regional_y[m.id] for m, _a in feeder if m.id in regional_abs_x}
-                first_row = region_rows[0] if region_rows else nxt
-                last_row = max(region_rows + [nxt])
-                rows = sorted(
-                    set(region_rows)
-                    | feeder_rows
-                    | {
-                        first_row + k * row_step()
-                        for k in range(0, (last_row - first_row) // row_step() + len(loose) + 2)
-                    }
-                )
-                # The row above the first banded row is usable only when the
-                # region can grow up into it and still clear every account-level
-                # node above it (its footprint) by two pads — the region's caption
-                # strip and one free corridor lane.
-                above = first_row - row_step()
-                above_top = above - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
-                ceiling = max(
-                    (y + ICON_SIZE + LABEL_BAND for (_x, y) in free_xy.values() if y < first_row),
-                    default=None,
-                )
-                above_row = (
-                    above
-                    if (
-                        region_rows
-                        and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD)
-                    )
-                    else None
-                )
-                cells = _place_loose_regional(
-                    loose,
-                    spec.edges,
-                    known,
-                    col_x,
-                    rows,
-                    above_row,
-                    default_col=2 if two_cols else 1,
-                    fallback_y=nxt,
-                )
-                for m in loose:
-                    regional_col[m.id], regional_y[m.id] = cells[m.id]
-            anchored_count[region] = sum(1 for m in members if anchors[m.id])
-
-        # Peer regions are mirror images (Req 3.3): a passive region whose
-        # peers carry no edges must not get a different arrangement. Every
-        # region copies the (row, column) of its structural peer — same
-        # (role, lane, slot, sub) — from the region with the most edge anchors.
-        if anchored_count:
-            ref = max(sorted(anchored_count), key=lambda r: anchored_count[r])
-            ref_pos = {
-                (m.role, m.lane, m.slot, m.sub): (
-                    regional_y[m.id],
-                    regional_col[m.id],
-                    regional_abs_x.get(m.id),
-                )
-                for m in by_region[ref]
-            }
-            for _region, members in by_region.items():
-                for m in members:
-                    key = (m.role, m.lane, m.slot, m.sub)
-                    if key in ref_pos:
-                        regional_y[m.id], regional_col[m.id], abs_x = ref_pos[key]
-                        if abs_x is None:
-                            regional_abs_x.pop(m.id, None)
-                        else:
-                            regional_abs_x[m.id] = abs_x
+        _place_regional_columns(
+            spec,
+            base_x,
+            base_y,
+            band_within,
+            band_start,
+            az_band,
+            region_direct,
+            _free_origin,
+            regional_col_x,
+            regional_y,
+            regional_col,
+            regional_abs_x,
+        )
 
     # 1.13.0 (regional-band): lay the opt-in south band(s) as HORIZONTAL rows.
     # ``band="south"`` nodes sit below the VPC's banded content and inside the
@@ -1680,135 +1918,9 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
     # never split across the wrap). Pure, deterministic function of the spec.
     band_xy: dict[str, tuple[int, int]] = {}
     if _band_nodes and spec.axis == "north-south":
-        # The banded (VPC/AZ/subnet) content top and bottom, and the
-        # regional-column content bottom, in model coordinates relative to
-        # base_y.
-        banded_bottom = base_y
-        banded_top = None
-        for n in spec.nodes:
-            if n.id in band_within and n.container is not None and n.id not in _band_nodes:
-                yb = base_y + band_start[az_band[n.id]] + band_within[n.id][1] * row_step()
-                banded_bottom = max(banded_bottom, yb + ICON_SIZE + LABEL_BAND)
-                banded_top = yb if banded_top is None else min(banded_top, yb)
-        if banded_top is None:
-            banded_top = base_y
-        region_bottom = banded_bottom
-        for _nid, yv in regional_y.items():
-            region_bottom = max(region_bottom, yv + ICON_SIZE + LABEL_BAND)
-        # The widest banded column drives the band's left→right width budget so
-        # the band wraps at roughly the VPC width (it never runs narrower than a
-        # four-column row, so a short CI/CD strip stays on one row).
-        max_band_col = max(
-            (
-                band_within[n.id][0]
-                for n in spec.nodes
-                if n.id in band_within and n.id not in _band_nodes
-            ),
-            default=3,
+        band_xy = _place_south_bands(
+            spec, base_x, base_y, _band_nodes, band_within, band_start, az_band, regional_y
         )
-        # Width budget = VPC banded columns wide, at least 4 columns, so a band
-        # of up to that many icons fits one row.
-        width_cols = max(max_band_col + 1, 4)
-        # Group membership: a node in a declared band_group is laid as a
-        # contiguous block, ordered by the group's declaration index.
-        group_of: dict[str, int] = {}
-        for gi, (_cap, members_ids) in enumerate(getattr(spec, "band_groups", ()) or ()):
-            for mid in members_ids:
-                group_of[mid] = gi
-        south_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "south"]
-        acct_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "account-south"]
-        north_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "north"]
-        acct_north_ids = [n.id for n in spec.nodes if _band_nodes.get(n.id) == "account-north"]
-        slot_of = {n.id: (n.band_row, n.slot, n.id) for n in spec.nodes}
-
-        def _lay_band(ids: list[str], y0: int) -> int:
-            """Lay ``ids`` left→right from ``y0``, wrapping at ``width_cols``;
-            grouped members stay contiguous (sorted by group index). Returns the
-            bottom y used."""
-
-            def _order_key(nid: str):
-                # Grouped nodes sort ahead by group index; ungrouped follow by
-                # their own (band_row, slot, id). Within either, slot order wins.
-                gi = group_of.get(nid, 10_000 + slot_of[nid][1])
-                return (gi, slot_of[nid])
-
-            ordered = sorted(ids, key=_order_key)
-            col = 0
-            row = 0
-            bottom = y0
-            prev_band_row: int | None = None
-            for nid in ordered:
-                # 1.13.0 (feedback D, rev-i/rev-k): honour an explicit
-                # ``band_row`` change as a HARD row break — a node whose
-                # ``band_row`` differs from the previous one starts a fresh
-                # screen row even when the current row has not filled to
-                # ``width_cols``. This lets a small south group (e.g. a 2-member
-                # "Security & observability") get its OWN row instead of sharing
-                # row 0 with a wide regional group and wrapping awkwardly (the
-                # rev-k collision). Byte-inert for the pre-1.13.0 / default case:
-                # every existing south-band consumer leaves ``band_row=0`` on all
-                # members, so the band_row never changes and only the width-cols
-                # wrap fires, exactly as before. The width-cols wrap still applies
-                # WITHIN a band_row, so a row wider than the budget wraps too.
-                this_band_row = slot_of[nid][0]
-                if (
-                    prev_band_row is not None and this_band_row != prev_band_row
-                ) or col >= width_cols:
-                    row += 1
-                    col = 0
-                prev_band_row = this_band_row
-                x = base_x + col * col_step()
-                y = y0 + row * (row_step() + LABEL_BAND)
-                band_xy[nid] = (x, y)
-                bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
-                col += 1
-            return bottom
-
-        def _lay_band_up(ids: list[str], y_bottom: int) -> None:
-            """Lay ``ids`` as horizontal rows ABOVE ``y_bottom`` (band_row 0 just
-            above it, higher band_row further up), left→right by slot within each
-            declared band_row. Rows are the author's ``band_row`` groups so a
-            two-tier entry (edge above entry) reads top→down."""
-            rows = sorted({slot_of[n][0] for n in ids})
-            # band_row -> screen row from the bottom up: the smallest band_row
-            # sits just above y_bottom; larger band_row rises further.
-            step = row_step() + LABEL_BAND
-            for ri, br in enumerate(rows):
-                row_ids = sorted(
-                    (n for n in ids if slot_of[n][0] == br), key=lambda nid: slot_of[nid][1]
-                )
-                y = y_bottom - (ri + 1) * step
-                for col, nid in enumerate(row_ids):
-                    band_xy[nid] = (base_x + col * col_step(), y)
-
-        south_bottom = region_bottom
-        if north_ids:
-            _lay_band_up(north_ids, banded_top - row_step())
-        if south_ids:
-            south_bottom = _lay_band(south_ids, banded_bottom + row_step())
-        if acct_ids:
-            start = max(south_bottom, region_bottom) + row_step()
-            _lay_band(acct_ids, start)
-        if acct_north_ids:
-            # 1.13.0 (feedback F): a ``band="account-north"`` node is a TRUE
-            # account-level global EDGE band (CloudFront / WAF / Route 53) drawn
-            # as a horizontal row ABOVE the Region box and INSIDE the Account —
-            # the "cloud edge" tier that sits outside the Region boundary. Unlike
-            # ``band="north"`` (which rises above the VPC but stays INSIDE the
-            # Region), this clears the Region's own top chrome (its caption band +
-            # padding) so the row lands above the Region box top, and the Account
-            # is grown up to enclose it (sizing wraps it in the Account, like
-            # ``account-south`` below). This is the fix for the Philips/IHTC
-            # ``global-in-region`` case: an occupied external actor / on-premises
-            # lane could push the account-level edge ROW geometrically into the
-            # Region; a dedicated account-north band reserves the row above the
-            # Region regardless of which external lanes are occupied, because its
-            # y is anchored to the Region's own top (``banded_top`` minus the
-            # Region caption chrome), not to a lane index the external rows share.
-            region_top = banded_top
-            if any(c.kind == "region" for c in spec.containers):
-                region_top -= CONTAINER_LABEL_BAND + CONTAINER_PAD
-            _lay_band_up(acct_north_ids, region_top - row_step())
 
     # 1.10.6: a region of container-free nodes whose box reserves a caption lane
     # (``_top_lane_containers``) starts its rows one lane lower, so the box's top
@@ -1906,56 +2018,16 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
     _right_modes = ("right", "right-keep-regional-left")
     _vpc_side = getattr(spec, "vpc_side", "auto")
     if _vpc_side in _right_modes and spec.axis == "north-south" and regional_col:
-        _keep_regional_left = _vpc_side == "right-keep-regional-left"
-        for region in sorted({n.region for n in spec.nodes if n.id in regional_col}):
-            reg_ids = [
-                n.id
-                for n in spec.nodes
-                if n.region == region and n.id in regional_col and n.id not in regional_abs_x
-            ]
-            band_ids = [
-                n.id
-                for n in spec.nodes
-                if n.region == region
-                and n.id in band_within
-                and n.container is not None
-                and kind_of.get(n.container) in banded_kinds
-            ]
-            if not reg_ids or not band_ids:
-                continue
-            # The network block is inserted right after the last regional
-            # column that FEEDS it (API Gateway → RDS reads as one short
-            # forward hop); regional columns beyond that column move right by
-            # the network block's width. Columns up to it keep their x, so the
-            # block stays under the account-level row that feeds it.
-            #
-            # In ``right-keep-regional-left`` the block is instead inserted
-            # right of the region's RIGHTMOST column, so no regional column is
-            # moved and the spine is not split.
-            band_set = set(band_ids)
-            feeders = [
-                regional_col[e.source]
-                for e in spec.edges
-                if e.source in reg_ids and e.target in band_set
-            ]
-            if _keep_regional_left:
-                k = max(regional_col[i] for i in reg_ids)
-            else:
-                k = max(feeders) if feeders else max(regional_col[i] for i in reg_ids)
-            rcx = regional_col_x.get(region, 0)
-            band_shift = (rcx + k + 1) * col_step() + 4 * CONTAINER_PAD
-            tail_shift = (rcx + 1) * col_step() + 4 * CONTAINER_PAD
-            moved = [(i, band_shift) for i in band_ids]
-            if not _keep_regional_left:
-                moved += [(i, tail_shift) for i in reg_ids if regional_col[i] > k]
-            moved += [
-                (i, band_shift)
-                for i in regional_abs_x
-                if any(n.id == i and n.region == region for n in spec.nodes)
-            ]
-            for nid, dx in moved:
-                b = placed[nid]
-                placed[nid] = Box(nid, _snap(b.x + dx), b.y, b.w, b.h)
+        _shift_vpc_right(
+            spec,
+            placed,
+            _vpc_side,
+            kind_of,
+            band_within,
+            regional_col_x,
+            regional_col,
+            regional_abs_x,
+        )
     return placed
 
 
