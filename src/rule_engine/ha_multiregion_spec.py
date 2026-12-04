@@ -102,15 +102,15 @@ _SUMMARY_CONTAINERS = (
 
 _SUMMARY_FLOW = (
     "Flow",
-    "1. DNS routes users to the active (primary) region",
+    "1. DNS routes users' HTTPS requests to the active (primary) region",
     "2. Primary load balancer forwards to the app tier",
     "3. App tier reads/writes the primary database",
     "4. App tier stores objects in the primary object store",
-    "5. DNS holds the passive region on standby (health-checked)",
+    "5. DNS holds the passive region on standby (HTTPS health checks)",
     "6. Passive load balancer forwards to its app tier",
     "7. Passive app tier uses its regional database",
     "8. Passive app tier uses its regional object store",
-    "9. Primary database replicates cross-region to the passive database",
+    "9. Primary database replicates cross-region to the passive database over TLS",
 )
 
 SUMMARY_SPEC = DiagramSpec(
@@ -436,26 +436,26 @@ _LANDSCAPE_CONTAINERS = (
 
 _LANDSCAPE_FLOW = (
     "Flow",
-    "1. DNS routes to the active region",
-    "2. DNS holds the passive region on standby",
-    "3. Primary LB to AZ-1 app",
-    "4. Primary LB to AZ-2 app",
+    "1. DNS routes HTTPS users to the active region",
+    "2. DNS holds the passive region on standby (HTTPS health checks)",
+    "3. Primary LB forwards HTTPS to AZ-1 app",
+    "4. Primary LB forwards HTTPS to AZ-2 app",
     "5. AZ-1 app to AZ-1 writer DB",
     "6. AZ-1 app to AZ-1 cache",
-    "7. In-region standby DB replication (AZ-1 to AZ-2)",
-    "8. AZ-1 app writes the regional object store",
-    "9. Passive LB to AZ-1 app",
-    "10. Cross-region DB replication (primary to passive)",
-    "11. Cross-region object-store replication (CRR)",
+    "7. In-region standby DB replication over TLS (AZ-1 to AZ-2)",
+    "8. AZ-1 app writes the regional object store over HTTPS",
+    "9. Passive LB forwards HTTPS to AZ-1 app",
+    "10. Cross-region DB replication over TLS (primary to passive)",
+    "11. Cross-region object-store replication (CRR) over HTTPS",
     "12. Regional queue drives the worker (async)",
     "13. Edge WAF policy fronts the CDN",
     "14. CDN access logs to the audit bucket (async)",
-    "15. CDN origin fetch to the primary LB",
+    "15. CDN origin fetch over HTTPS to the primary LB",
     "16. AZ-1 app to the AZ-1 API tier",
-    "17. API tier emits telemetry to observability (async)",
+    "17. API tier emits telemetry to observability over HTTPS (async)",
     "18. Primary worker reads the secrets store",
     "19. AZ-2 app to AZ-2 cache",
-    "20. AZ-2 app writes the regional object store",
+    "20. AZ-2 app writes the regional object store over HTTPS",
     "21. AZ-2 app to the AZ-2 API tier",
 )
 

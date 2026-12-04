@@ -126,7 +126,7 @@ CONTAINER_LABELS = {
 FLOW_LINES = (
     "Flow",
     "1. EKS routes request to ALB",
-    "2. ALB invokes Lambda function",
+    "2. ALB invokes Lambda function over HTTPS",
     "3. Lambda enqueues task to SQS (async)",
     "4. Lambda calls Bedrock for inference",
     "5. Lambda stores artifact in S3 bucket",

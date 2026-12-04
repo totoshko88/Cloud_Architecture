@@ -57,12 +57,12 @@ LABELS = {
 }
 FLOW_LINES = (
     "Flow",
-    "1. api-gateway forwards request to load-balancer",
-    "2. load-balancer routes inference to Gemini Agent Platform",
+    "1. api-gateway forwards request to load-balancer over HTTPS",
+    "2. load-balancer routes inference to Gemini Agent Platform over HTTPS",
     "3. api-gateway publishes event to Pub/Sub (async)",
     "4. Pub/Sub delivers event to ingest-function (async)",
-    "5. ingest-function submits training job to GKE",
-    "6. GKE registers trained model with Gemini Agent Platform",
+    "5. ingest-function submits training job to GKE over HTTPS",
+    "6. GKE registers trained model with Gemini Agent Platform over HTTPS",
     "7. Gemini Agent Platform reads metadata from Cloud SQL",
     "8. Gemini Agent Platform stores artifacts in Cloud Storage",
     "9. Gemini Agent Platform fetches credentials from Secret Manager",

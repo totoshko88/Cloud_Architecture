@@ -96,11 +96,11 @@
           <mxGeometry x="30" y="220" width="78" height="78" as="geometry" />
         </mxCell>
 
-        <mxCell id="flow-legend" value="Flow&#10;1. edge-gateway validates the caller via auth-lambda (AWS)&#10;2. auth-lambda forwards the RAG prompt to Azure OpenAI (AWS to Azure)&#10;3. openai-service publishes a completion event to Service Bus (async)&#10;4. service-bus streams embeddings to Gemini Enterprise Agent Platform (Azure to GCP)&#10;5. gemini-agent-platform persists model artifacts to Cloud Storage (GCP)&#10;6. cloud-storage returns a signed artifact URL to edge-gateway (GCP to AWS)" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="1350" y="120" width="270" height="228" as="geometry" />
+        <mxCell id="flow-legend" value="Flow&#10;1. edge-gateway validates the caller via auth-lambda over HTTPS (AWS)&#10;2. auth-lambda forwards the RAG prompt to Azure OpenAI over HTTPS (AWS to Azure)&#10;3. openai-service publishes a completion event to Service Bus (async)&#10;4. service-bus streams embeddings to Gemini Enterprise Agent Platform over HTTPS (Azure to GCP)&#10;5. gemini-agent-platform persists model artifacts to Cloud Storage (GCP)&#10;6. cloud-storage returns a signed artifact URL to edge-gateway over HTTPS (GCP to AWS)" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+          <mxGeometry x="1350" y="120" width="270" height="244" as="geometry" />
         </mxCell>
         <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list&#10;AWS = brand #232F3E ; Azure = brand #0078D4 ; GCP = brand #4285F4" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="1350" y="360" width="270" height="260" as="geometry" />
+          <mxGeometry x="1350" y="374" width="270" height="260" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

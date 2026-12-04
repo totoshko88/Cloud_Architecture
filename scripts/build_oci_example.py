@@ -55,13 +55,13 @@ LABELS = {
 }
 FLOW_LINES = (
     "Flow",
-    "1. api-function forwards request to load-balancer",
-    "2. load-balancer routes inference to Generative AI",
-    "3. api-function publishes event to Streaming (async)",
+    "1. api-function forwards request to load-balancer over HTTPS",
+    "2. load-balancer routes inference to Generative AI over HTTPS",
+    "3. api-function publishes event to Streaming over HTTPS (async)",
     "4. Streaming delivers event to ingest-function (async)",
-    "5. ingest-function submits training job to OKE",
-    "6. OKE registers trained model with Generative AI",
-    "7. Generative AI reads metadata from Autonomous DB",
+    "5. ingest-function submits training job to OKE over HTTPS",
+    "6. OKE registers trained model with Generative AI over HTTPS",
+    "7. Generative AI reads metadata from Autonomous DB using SQL over TLS",
     "8. Generative AI stores artifacts in Object Storage",
     "9. Generative AI fetches credentials from Vault",
 )
