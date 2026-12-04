@@ -121,11 +121,11 @@
           <mxGeometry x="780" y="420" width="78" height="78" as="geometry" />
         </mxCell>
 
-        <mxCell id="flow-legend" value="Flow&#10;1. api-gateway forwards request to load-balancer&#10;2. load-balancer routes inference to Gemini Agent Platform&#10;3. api-gateway publishes event to Pub/Sub (async)&#10;4. Pub/Sub delivers event to ingest-function (async)&#10;5. ingest-function submits training job to GKE&#10;6. GKE registers trained model with Gemini Agent Platform&#10;7. Gemini Agent Platform reads metadata from Cloud SQL&#10;8. Gemini Agent Platform stores artifacts in Cloud Storage&#10;9. Gemini Agent Platform fetches credentials from Secret Manager" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="1230" y="120" width="280" height="308" as="geometry" />
+        <mxCell id="flow-legend" value="Flow&#10;1. api-gateway forwards request to load-balancer over HTTPS&#10;2. load-balancer routes inference to Gemini Agent Platform over HTTPS&#10;3. api-gateway publishes event to Pub/Sub (async)&#10;4. Pub/Sub delivers event to ingest-function (async)&#10;5. ingest-function submits training job to GKE over HTTPS&#10;6. GKE registers trained model with Gemini Agent Platform over HTTPS&#10;7. Gemini Agent Platform reads metadata from Cloud SQL&#10;8. Gemini Agent Platform stores artifacts in Cloud Storage&#10;9. Gemini Agent Platform fetches credentials from Secret Manager" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+          <mxGeometry x="1230" y="120" width="280" height="324" as="geometry" />
         </mxCell>
         <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="1230" y="438" width="280" height="212" as="geometry" />
+          <mxGeometry x="1230" y="454" width="280" height="212" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

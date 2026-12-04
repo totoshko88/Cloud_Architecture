@@ -191,17 +191,17 @@ EDGES: list[Edge] = [
 
 FLOW_LINES = [
     "Flow",
-    "1. Corporate user resolves the public hosted zone",
+    "1. Corporate user resolves the public hosted zone (DNS query over UDP)",
     "2. Route 53 answers with the CloudFront distribution",
-    "3. CloudFront origin fetch to the public ALB",
-    "4. ALB routes to the AZ-a application tier",
-    "5. ALB routes to the AZ-b application tier",
+    "3. CloudFront origin fetch to the public ALB over HTTPS",
+    "4. ALB routes HTTPS to the AZ-a application tier",
+    "5. ALB routes HTTPS to the AZ-b application tier",
     "6. AZ-a application writes to the AZ-a writer",
     "7. AZ-b application writes to the AZ-b standby",
-    "8. Synchronous cross-AZ database replication",
-    "9. Application tier mounts the shared file system",
-    "10. ALB ships access logs to the bucket (async)",
-    "11. Database replicates to on-premises Oracle (async)",
+    "8. Synchronous cross-AZ database replication over TLS",
+    "9. Application tier mounts the shared file system over NFS",
+    "10. ALB ships access logs to the bucket over HTTPS (async)",
+    "11. Database replicates to on-premises Oracle over TLS (async)",
 ]
 
 # AWS provider container styles. Containers still use mxgraph.aws4.group for

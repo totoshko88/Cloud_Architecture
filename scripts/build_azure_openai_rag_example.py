@@ -131,7 +131,7 @@ CONTAINER_LABELS = {
 FLOW_LINES = (
     "Flow",
     "1. User sends HTTPS request to Application Gateway",
-    "2. App Gateway routes /chat to the API Function",
+    "2. App Gateway routes /chat to the API Function over HTTPS",
     "3. API Function publishes ingest job to Service Bus (async)",
     "4. Service Bus delivers message to Ingest Function (async)",
     "5. API Function embeds and completes via Azure OpenAI",

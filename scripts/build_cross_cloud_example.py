@@ -187,12 +187,12 @@ EDGES: list[Edge] = [
 
 FLOW_LINES = [
     "Flow",
-    "1. edge-gateway validates the caller via auth-lambda (AWS)",
-    "2. auth-lambda forwards the RAG prompt to Azure OpenAI (AWS to Azure)",
+    "1. edge-gateway validates the caller via auth-lambda over HTTPS (AWS)",
+    "2. auth-lambda forwards the RAG prompt to Azure OpenAI over HTTPS (AWS to Azure)",
     "3. openai-service publishes a completion event to Service Bus (async)",
-    "4. service-bus streams embeddings to Gemini Enterprise Agent Platform (Azure to GCP)",
+    "4. service-bus streams embeddings to Gemini Enterprise Agent Platform over HTTPS (Azure to GCP)",
     "5. gemini-agent-platform persists model artifacts to Cloud Storage (GCP)",
-    "6. cloud-storage returns a signed artifact URL to edge-gateway (GCP to AWS)",
+    "6. cloud-storage returns a signed artifact URL to edge-gateway over HTTPS (GCP to AWS)",
 ]
 
 # Extend the standard Legend with the per-provider brand anchors (the retired
