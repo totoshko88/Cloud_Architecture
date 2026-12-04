@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from rule_engine import text_metrics as _tm
@@ -561,6 +561,210 @@ def _default_label_pos(poly: Sequence[Point], label_pos: float | None) -> float:
     return 0.0
 
 
+def _separate_colliding_markers(
+    ids: list[str],
+    pos: dict[str, float],
+    anchor_of: Callable[[str], Point | None],
+    min_sep: float,
+    step: float,
+) -> None:
+    """Phase 1: slide colliding marker pairs apart, in place (extracted from :func:`resolve_marker_collisions`)."""
+    # Bounded: at most ``step`` fits (2 / step) times end-to-end; double it as a
+    # safety cap so a dense cluster still terminates deterministically.
+    max_iter = int(4.0 / step) + 2
+    for _ in range(max_iter):
+        moved_any = False
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                a, b = ids[i], ids[j]
+                pa, pb = anchor_of(a), anchor_of(b)
+                if pa is None or pb is None:
+                    continue
+                dist = ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2) ** 0.5
+                if dist >= min_sep - AXIS_EPS:
+                    continue
+                new_a = max(-1.0, min(1.0, pos[a] - step))
+                new_b = max(-1.0, min(1.0, pos[b] + step))
+                if new_a != pos[a] or new_b != pos[b]:
+                    pos[a], pos[b] = new_a, new_b
+                    moved_any = True
+        if not moved_any:
+            break
+
+
+def _slide_off_foreign_edges(
+    ids: list[str],
+    pos: dict[str, float],
+    anchor_of: Callable[[str], Point | None],
+    polys: Mapping[str, Sequence[Point]],
+    clearance: float,
+    step: float,
+    in_box: Callable[[Point], bool],
+    clear_of_markers: Callable[[str, Point], bool],
+    on_container_border: Callable[[Point], bool],
+    on_container_caption: Callable[[Point], bool],
+) -> None:
+    """Phase 2: slide a marker off a foreign edge or a node box, in place (extracted from :func:`resolve_marker_collisions`)."""
+    for eid in ids:
+        here = anchor_of(eid)
+        if here is None:
+            continue
+        # 1.10.12 (WS4): a marker printed on a node icon or caption slides too
+        # (diagram-standards → Numbered Flow Legend: "slide the marker along
+        # its edge clear of every caption"); a short drop under a two-line
+        # (wrapped) caption otherwise keeps its number on the service name.
+        if _dist_to_foreign_edges(here, eid, polys)[0] >= clearance - AXIS_EPS and not (
+            clearance > 0 and in_box(here)
+        ):
+            continue
+        start = pos[eid]
+        for k in range(1, 5):
+            chosen = None
+            for sign in (-1.0, 1.0):
+                cand = round(start + sign * k * step, 6)
+                if abs(cand) > _MARKER_SLIDE_LIMIT + 1e-9:
+                    continue
+                pos[eid] = cand
+                p = anchor_of(eid)
+                pos[eid] = start
+                if p is None:
+                    continue
+                if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
+                    continue
+                if (
+                    not clear_of_markers(eid, p)
+                    or in_box(p)
+                    or on_container_border(p)
+                    or on_container_caption(p)
+                ):
+                    continue
+                chosen = cand
+                break
+            if chosen is not None:
+                pos[eid] = chosen
+                break
+
+
+def _slide_off_container_border(
+    ids: list[str],
+    pos: dict[str, float],
+    anchor_of: Callable[[str], Point | None],
+    polys: Mapping[str, Sequence[Point]],
+    clearance: float,
+    step: float,
+    in_box: Callable[[Point], bool],
+    clear_of_markers: Callable[[str, Point], bool],
+    on_container_border: Callable[[Point], bool],
+    on_container_caption: Callable[[Point], bool],
+) -> None:
+    """Phase 3: slide a marker off a container border, in place (extracted from :func:`resolve_marker_collisions`)."""
+    # Phase 3 — slide a marker off a Boundary container BORDER (FEAT-002 /
+    # backlog G30). A numbered marker whose anchor lands within one grid step of
+    # an account / VPC / region frame prints the step number along the box edge
+    # (the owner's 09 marker-25-on-the-Sandbox-mgmt-box finding). It slides along
+    # its OWN edge, nearest candidate first (``pos ∓ k·step``, toward the source
+    # before the target, ``|pos| ≤`` :data:`_MARKER_SLIDE_LIMIT`), accepting the
+    # first spot that clears every container border AND every foreign segment,
+    # other marker, node icon and caption. When none qualifies the marker stays
+    # put and lint (``marker-on-container-border``) still reports it. Lint-only
+    # rule, so this nudge is the engine's own remedy — never a hand coordinate.
+    for eid in ids:
+        here = anchor_of(eid)
+        if here is None or not on_container_border(here):
+            continue
+        start = pos[eid]
+        # 1.13.0: a marker on a leg routed exactly one grid step (the sanctioned
+        # lane) beside a border is inside MARKER_BORDER_CLEARANCE along the
+        # whole leg, so it must slide OFF the leg: search the full slide range,
+        # nearest first, with the slide limit itself as the last stop either
+        # way (the k-grid alone can step past it).
+        # The pre-1.13.0 candidates (k = 1..4, in-limit only) come first and
+        # unchanged, so a marker it placed keeps its place.
+        tried: set = set()
+        seq = [
+            (k, sgn, round(start + sgn * k * step, 6)) for k in range(1, 5) for sgn in (-1.0, 1.0)
+        ]
+        seq = [(k, sgn, cpos) for k, sgn, cpos in seq if abs(cpos) <= _MARKER_SLIDE_LIMIT + 1e-9]
+        for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
+            for sgn in (-1.0, 1.0):
+                cpos = round(start + sgn * k * step, 6)
+                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
+                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
+                    if (cpos - start) * sgn <= 0:
+                        continue
+                seq.append((k, sgn, cpos))
+        for _k, _s, cand in seq:
+            if cand in tried:
+                continue
+            tried.add(cand)
+            pos[eid] = cand
+            p = anchor_of(eid)
+            pos[eid] = start
+            if p is None or on_container_border(p) or on_container_caption(p):
+                continue
+            if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
+                continue
+            if not clear_of_markers(eid, p) or in_box(p):
+                continue
+            pos[eid] = cand
+            break
+
+
+def _slide_off_container_caption(
+    ids: list[str],
+    pos: dict[str, float],
+    anchor_of: Callable[[str], Point | None],
+    polys: Mapping[str, Sequence[Point]],
+    clearance: float,
+    step: float,
+    in_box: Callable[[Point], bool],
+    clear_of_markers: Callable[[str, Point], bool],
+    on_container_border: Callable[[Point], bool],
+    on_container_caption: Callable[[Point], bool],
+) -> None:
+    """Phase 4: slide a marker off a container caption, in place (extracted from :func:`resolve_marker_collisions`)."""
+    # Phase 4 — slide a marker off a Boundary container CAPTION (1.13.0 phase 3
+    # item 16). A marker whose anchor lands inside an account / VPC / subnet
+    # caption text box prints the step number across the name (10's marker 4 on
+    # "private-app 1a", marker 9 on the Atlas peer caption). Same mechanics as
+    # phase 3: slide along its own edge, nearest first, accepting the first spot
+    # that clears every caption AND every border, foreign segment, marker and
+    # node box. When none qualifies the marker stays put and
+    # ``marker-on-container-caption`` reports it. Lint-only rule, so this is the
+    # engine's own remedy.
+    for eid in ids:
+        here = anchor_of(eid)
+        if here is None or not on_container_caption(here):
+            continue
+        start = pos[eid]
+        tried4: set = set()
+        for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
+            placed = False
+            for sgn in (-1.0, 1.0):
+                cpos = round(start + sgn * k * step, 6)
+                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
+                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
+                    if (cpos - start) * sgn <= 0:
+                        continue
+                if cpos in tried4:
+                    continue
+                tried4.add(cpos)
+                pos[eid] = cpos
+                p = anchor_of(eid)
+                pos[eid] = start
+                if p is None or on_container_caption(p) or on_container_border(p):
+                    continue
+                if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
+                    continue
+                if not clear_of_markers(eid, p) or in_box(p):
+                    continue
+                pos[eid] = cpos
+                placed = True
+                break
+            if placed:
+                break
+
+
 def resolve_marker_collisions(
     geo: DiagramGeometry,
     min_sep: float = MARKER_MIN_SEP,
@@ -620,27 +824,7 @@ def resolve_marker_collisions(
         return marker_anchor(poly, pos[eid])
 
     ids = sorted(pos)
-    # Bounded: at most ``step`` fits (2 / step) times end-to-end; double it as a
-    # safety cap so a dense cluster still terminates deterministically.
-    max_iter = int(4.0 / step) + 2
-    for _ in range(max_iter):
-        moved_any = False
-        for i in range(len(ids)):
-            for j in range(i + 1, len(ids)):
-                a, b = ids[i], ids[j]
-                pa, pb = anchor_of(a), anchor_of(b)
-                if pa is None or pb is None:
-                    continue
-                dist = ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2) ** 0.5
-                if dist >= min_sep - AXIS_EPS:
-                    continue
-                new_a = max(-1.0, min(1.0, pos[a] - step))
-                new_b = max(-1.0, min(1.0, pos[b] + step))
-                if new_a != pos[a] or new_b != pos[b]:
-                    pos[a], pos[b] = new_a, new_b
-                    moved_any = True
-        if not moved_any:
-            break
+    _separate_colliding_markers(ids, pos, anchor_of, min_sep, step)
 
     # Phase 2 — slide a marker off a foreign edge's line (1.10.7 D37).
     polys = _edge_polylines(geo)
@@ -712,135 +896,43 @@ def resolve_marker_collisions(
                         return True
         return False
 
-    for eid in ids:
-        here = anchor_of(eid)
-        if here is None:
-            continue
-        # 1.10.12 (WS4): a marker printed on a node icon or caption slides too
-        # (diagram-standards → Numbered Flow Legend: "slide the marker along
-        # its edge clear of every caption"); a short drop under a two-line
-        # (wrapped) caption otherwise keeps its number on the service name.
-        if _dist_to_foreign_edges(here, eid, polys)[0] >= clearance - AXIS_EPS and not (
-            clearance > 0 and in_box(here)
-        ):
-            continue
-        start = pos[eid]
-        for k in range(1, 5):
-            chosen = None
-            for sign in (-1.0, 1.0):
-                cand = round(start + sign * k * step, 6)
-                if abs(cand) > _MARKER_SLIDE_LIMIT + 1e-9:
-                    continue
-                pos[eid] = cand
-                p = anchor_of(eid)
-                pos[eid] = start
-                if p is None:
-                    continue
-                if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
-                    continue
-                if (
-                    not clear_of_markers(eid, p)
-                    or in_box(p)
-                    or on_container_border(p)
-                    or on_container_caption(p)
-                ):
-                    continue
-                chosen = cand
-                break
-            if chosen is not None:
-                pos[eid] = chosen
-                break
+    _slide_off_foreign_edges(
+        ids,
+        pos,
+        anchor_of,
+        polys,
+        clearance,
+        step,
+        in_box,
+        clear_of_markers,
+        on_container_border,
+        on_container_caption,
+    )
 
-    # Phase 3 — slide a marker off a Boundary container BORDER (FEAT-002 /
-    # backlog G30). A numbered marker whose anchor lands within one grid step of
-    # an account / VPC / region frame prints the step number along the box edge
-    # (the owner's 09 marker-25-on-the-Sandbox-mgmt-box finding). It slides along
-    # its OWN edge, nearest candidate first (``pos ∓ k·step``, toward the source
-    # before the target, ``|pos| ≤`` :data:`_MARKER_SLIDE_LIMIT`), accepting the
-    # first spot that clears every container border AND every foreign segment,
-    # other marker, node icon and caption. When none qualifies the marker stays
-    # put and lint (``marker-on-container-border``) still reports it. Lint-only
-    # rule, so this nudge is the engine's own remedy — never a hand coordinate.
-    for eid in ids:
-        here = anchor_of(eid)
-        if here is None or not on_container_border(here):
-            continue
-        start = pos[eid]
-        # 1.13.0: a marker on a leg routed exactly one grid step (the sanctioned
-        # lane) beside a border is inside MARKER_BORDER_CLEARANCE along the
-        # whole leg, so it must slide OFF the leg: search the full slide range,
-        # nearest first, with the slide limit itself as the last stop either
-        # way (the k-grid alone can step past it).
-        # The pre-1.13.0 candidates (k = 1..4, in-limit only) come first and
-        # unchanged, so a marker it placed keeps its place.
-        tried: set = set()
-        seq = [
-            (k, sgn, round(start + sgn * k * step, 6)) for k in range(1, 5) for sgn in (-1.0, 1.0)
-        ]
-        seq = [(k, sgn, cpos) for k, sgn, cpos in seq if abs(cpos) <= _MARKER_SLIDE_LIMIT + 1e-9]
-        for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
-            for sgn in (-1.0, 1.0):
-                cpos = round(start + sgn * k * step, 6)
-                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
-                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
-                    if (cpos - start) * sgn <= 0:
-                        continue
-                seq.append((k, sgn, cpos))
-        for _k, _s, cand in seq:
-            if cand in tried:
-                continue
-            tried.add(cand)
-            pos[eid] = cand
-            p = anchor_of(eid)
-            pos[eid] = start
-            if p is None or on_container_border(p) or on_container_caption(p):
-                continue
-            if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
-                continue
-            if not clear_of_markers(eid, p) or in_box(p):
-                continue
-            pos[eid] = cand
-            break
+    _slide_off_container_border(
+        ids,
+        pos,
+        anchor_of,
+        polys,
+        clearance,
+        step,
+        in_box,
+        clear_of_markers,
+        on_container_border,
+        on_container_caption,
+    )
 
-    # Phase 4 — slide a marker off a Boundary container CAPTION (1.13.0 phase 3
-    # item 16). A marker whose anchor lands inside an account / VPC / subnet
-    # caption text box prints the step number across the name (10's marker 4 on
-    # "private-app 1a", marker 9 on the Atlas peer caption). Same mechanics as
-    # phase 3: slide along its own edge, nearest first, accepting the first spot
-    # that clears every caption AND every border, foreign segment, marker and
-    # node box. When none qualifies the marker stays put and
-    # ``marker-on-container-caption`` reports it. Lint-only rule, so this is the
-    # engine's own remedy.
-    for eid in ids:
-        here = anchor_of(eid)
-        if here is None or not on_container_caption(here):
-            continue
-        start = pos[eid]
-        tried4: set = set()
-        for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
-            placed = False
-            for sgn in (-1.0, 1.0):
-                cpos = round(start + sgn * k * step, 6)
-                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9:
-                    cpos = round(sgn * _MARKER_SLIDE_LIMIT, 6)
-                    if (cpos - start) * sgn <= 0:
-                        continue
-                if cpos in tried4:
-                    continue
-                tried4.add(cpos)
-                pos[eid] = cpos
-                p = anchor_of(eid)
-                pos[eid] = start
-                if p is None or on_container_caption(p) or on_container_border(p):
-                    continue
-                if _dist_to_foreign_edges(p, eid, polys)[0] < clearance - AXIS_EPS:
-                    continue
-                if not clear_of_markers(eid, p) or in_box(p):
-                    continue
-                pos[eid] = cpos
-                placed = True
-                break
-            if placed:
-                break
+    _slide_off_container_caption(
+        ids,
+        pos,
+        anchor_of,
+        polys,
+        clearance,
+        step,
+        in_box,
+        clear_of_markers,
+        on_container_border,
+        on_container_caption,
+    )
 
     return {eid: round(pos[eid], 4) for eid in by_id if abs(pos[eid] - base[eid]) > 1e-9}

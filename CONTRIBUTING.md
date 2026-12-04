@@ -136,7 +136,7 @@ highest score in `src/` and `scripts/` at the time it was set. A new or edited
 function above it fails CI. To lower it: find the current top with
 `ruff check src scripts --select C901 --config 'lint.mccabe.max-complexity=0' --output-format concise`,
 split or simplify those functions, then set `max-complexity` to the new maximum
-in the same PR. Never raise it.
+in the same PR. Never raise it. Today it is 44 (`cli.py::_parse_drawio_page`); the next hottest are `check_corridor_sharing` (41), `embed_oci_stencil` and `_side_shapes` (35 each).
 
 ## Commit conventions
 

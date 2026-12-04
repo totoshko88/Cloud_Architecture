@@ -45,6 +45,7 @@ task 1.4, and the default path never references them (R1.6).
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -160,75 +161,14 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
     from plan_context import fresh_scoped  # type: ignore[no-redef]
 
 
-def _global_contacts(
+def _override_kind_contacts(
     spec: DiagramSpec,
     placed: dict[str, Box],
     containers: dict[str, Box],
-) -> tuple[dict[str, Contact], dict[str, Contact], dict[str, bool]]:
-    """Compute the legacy ten-pass GLOBAL contact result for every edge.
-
-    This is the extraction (scored-router 1.8.0 regression fix) of the ten
-    sequential global contact passes (``1``, ``1b``, ``1c``, ``1c2``, ``1d``,
-    ``2``, ``2b``, ``2b3``, ``2b4``, ``2c``) that ``_place_and_route`` ran inline
-    before routing. It returns ``(exits, entries, lane_sides)`` — the exact
-    exit/entry contacts and per-edge lane sides the rule-driven pipeline chooses
-    for the whole diagram *at once*, seeing every edge together.
-
-    It is a **pure function** of ``(spec, placed, containers)`` — no randomness,
-    no wall-clock, no dict-iteration-order dependence (every group is iterated in
-    ``sorted`` / declared order), so it is safe to call from both the legacy path
-    (:func:`_place_and_route`, which then routes greedily) and the scored solver
-    (which seeds each edge's rule-based variant from this global result, so the
-    solver's ``argmin`` can never do worse than the legacy route — Property 4 /
-    R3.10). Extracting it changes no legacy output: ``_place_and_route`` calls it
-    and routes from its result exactly as before, so every shipped ``.drawio``
-    stays byte-identical on the ``--legacy`` path (R1.5).
-    """
-    # 1. Select each edge's contact points via the ladder.
-    #
-    # SYS-A GUARD 2 pre-pass (1.11.0, G37): :func:`select_contacts` prefers a
-    # straight DOWNWARD exit (bottom-centre → top-centre) when the target is
-    # mostly below (owner Rule R3). The R5 opaque-caption mask keeps ONE such
-    # drop legible where it grazes the source's own caption, but it cannot
-    # disambiguate TWO different lines under one name (audit §3.4/§6). A downward
-    # drop passes through its SOURCE node's own caption band, so group the
-    # candidate downward edges by source and clear only ONE per source caption to
-    # drop; the rest fall back to the right/stair exit (a conscious keep-with-
-    # reason for the audit trail). Deterministic: the kept edge is the first in
-    # declared order, so the same spec always keeps the same edge.
-    _downward_candidates: dict[str, list[str]] = {}
-    for edge in spec.edges:
-        if _box_mostly_below(
-            placed[edge.source],
-            placed[edge.target],
-            [b for nid, b in placed.items() if nid not in (edge.source, edge.target)],
-        ):
-            _downward_candidates.setdefault(edge.source, []).append(edge.id)
-    allow_downward: set = set()
-    for _src_id, _eids in _downward_candidates.items():
-        # At most ONE edge per source caption takes the downward route (GUARD 2).
-        allow_downward.add(_eids[0])
-
-    exits: dict[str, Contact] = {}
-    entries: dict[str, Contact] = {}
-    # 1.13.0 (L2): thread each source node's external-fan exit-face hint
-    # (NodeSpec.exit_face) and whether the edge's target is external
-    # (NodeSpec.external, double-encoded as the external=1 style token the
-    # directional-contract lint reads). The override in select_contacts fires
-    # only when BOTH are set, so an exit_face-free spec is byte-identical.
-    _exit_face_of: dict[str, str | None] = {n.id: getattr(n, "exit_face", None) for n in spec.nodes}
-    _external_ids = {n.id for n in spec.nodes if getattr(n, "external", False)}
-    for edge in spec.edges:
-        ex, en = select_contacts(
-            edge,
-            placed,
-            allow_downward,
-            exit_face=_exit_face_of.get(edge.source),
-            target_external=edge.target in _external_ids,
-        )
-        exits[edge.id] = ex
-        entries[edge.id] = en
-
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+) -> None:
+    """Steps 1b: per-edge-kind contact overrides, in place (extracted from :func:`_global_contacts`)."""
     # 1b. Rule C: a cross-region hop runs over (or under) the row and descends
     #     into the target from ABOVE, so it enters the target's TOP face, not its
     #     left. Override the entry here where the edge class is known; the router
@@ -348,46 +288,15 @@ def _global_contacts(
                     exits[edge.id] = (0.5, 1.0)  # bottom-centre → left gap
                     entries[edge.id] = (0.0, 0.5)  # target LEFT face
 
-    # 1b2. Fan-out-row into a CONTENDED left-approach row → enter the TOP instead.
-    #      A fan-out-row hop enters its same-row target's LEFT face along that
-    #      row's centre line. When the node immediately LEFT of the target is the
-    #      *source* of a CROSS-REGION hop, that node's right-centre exit stub runs
-    #      on the very same centre line in the very same gap — so the fan-out's
-    #      left-approach stub and the cross-region exit stub overlap on it
-    #      (``check_corridor-sharing`` flags the pair). The repair loop cannot
-    #      separate them: the shared line is the target's own left-face row, pinned
-    #      by the contact, so bumping only walks the fan-out's drop column sideways
-    #      until it lands ON the cross-region rise — the ``l8``x``l10`` coincident
-    #      point at the AZ-1 db/obj gap. Entering the target's TOP-centre keeps the
-    #      fan-out off the contended centre line entirely (the same reasoning
-    #      :func:`select_contacts` already applies to a below-target that shares a
-    #      replication row), so the finding never arises. Narrow by construction:
-    #      only a left-entering fan-out-row whose target has a cross-region source
-    #      one column to its left on the same row is retargeted; everything else is
-    #      byte-unchanged.
-    xregion_sources = {
-        edge.source for edge in spec.edges if classify_edge(edge, placed) == "cross-region"
-    }
-    for edge in spec.edges:
-        if classify_edge(edge, placed) != "fan-out-row":
-            continue
-        if entries[edge.id] != (0.0, 0.5):  # only a LEFT-face fan-out entry
-            continue
-        tgt = placed[edge.target]
-        # The node one column-step to the target's left, on the same row.
-        left_neighbour = next(
-            (
-                b
-                for nid, b in placed.items()
-                if nid in xregion_sources
-                and abs((b.y + b.h / 2) - (tgt.y + tgt.h / 2)) < 1e-6
-                and abs(b.x + col_step() - tgt.x) < 1e-6
-            ),
-            None,
-        )
-        if left_neighbour is not None:
-            entries[edge.id] = (0.5, 0.0)  # top-centre → off the contended row
 
+def _two_sided_fanout_contacts(
+    spec: DiagramSpec,
+    placed: dict[str, Box],
+    order_index: dict[str, int],
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+) -> None:
+    """Steps 1c and 1c2: straight-drop bottom exits, in place (extracted from :func:`_global_contacts`)."""
     # 1c. Two-sided fan-out for a SOURCE node (v1.5.1, variant A). A node that is
     #     the *start* of several downward flows — a load balancer or DNS that
     #     fans out to two app tiers / two regions — reads more naturally when it
@@ -406,7 +315,6 @@ def _global_contacts(
     #     keep the right face. A single-edge source, or a fan-out with no
     #     directly-below branch, is untouched (stays all-right), so every existing
     #     diagram is byte-unchanged unless it has this precise shape.
-    order_index = {e.id: i for i, e in enumerate(spec.edges)}
     down_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
         s, t = placed[edge.source], placed[edge.target]
@@ -481,6 +389,16 @@ def _global_contacts(
             exits[eid] = (0.5, 1.0)  # bottom-centre
             entries[eid] = (0.5, 0.0)  # into the target's top-centre
 
+
+def _overflow_valve_contacts(
+    spec: DiagramSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    order_index: dict[str, int],
+    exits: dict[str, Contact],
+    entries: dict[str, Contact],
+) -> None:
+    """Step 1d: spill a crowded right face onto the bottom, in place (extracted from :func:`_global_contacts`)."""
     # 1d. Overflow valve (v1.5.1). A node's RIGHT face has room for only so many
     #     distinct fan-out lanes before their below-row corridors start crossing
     #     one another and the straight stub of an adjacent target (app→cache/db/obj:
@@ -538,25 +456,15 @@ def _global_contacts(
             exits[eid] = (0.5, 1.0)  # bottom face → own fan-out corridor
             entries[eid] = (0.0, 0.5)  # enter the target's LEFT face
 
-    # 1e. Face spill (1.10.7, M3). A face still carrying more than
-    #     MAX_SIDE_EXITS contacts would make the spread below raise
-    #     OverConnectedError and the whole layout fail. Move the surplus onto
-    #     the adjacent contract-legal face instead (exits right <-> bottom,
-    #     entries left <-> top), farthest other endpoint first. Only a face that
-    #     would have raised is touched, so every layout that succeeded before is
-    #     byte-unchanged; the error survives only when both faces are full.
-    spill_over_connected_faces(list(spec.edges), placed, exits, entries)
 
-    # 2. Spread same-side exits per source in EDGE-MARKER order: the first edge
-    #    (lowest marker) keeps the face centre, the 2nd/3rd shift to the quarters
-    #    (Req 5.3, "перший по центру"). Group by (source, exit-face).
-    order_of = {e.id: i for i, e in enumerate(spec.edges)}
-    marker_key = {e.id: e.marker for e in spec.edges}
-
-    def _mk(eid: str):
-        m = marker_key[eid]
-        return (0, int(m)) if m.isdigit() else (1, m)  # numeric markers first, in order
-
+def _spread_exit_bands(
+    spec: DiagramSpec,
+    placed: dict[str, Box],
+    order_index: dict[str, int],
+    exits: dict[str, Contact],
+    mk: Callable[[str], tuple[int, int | str]],
+) -> None:
+    """Step 2: spread same-side exits per source, in place (extracted from :func:`_global_contacts`)."""
     by_side: dict[tuple[str, str], list[str]] = {}
     for edge in spec.edges:
         side = _exit_side(exits[edge.id])
@@ -575,7 +483,7 @@ def _global_contacts(
         def _spread_key(eid: str):
             k = classify_edge(spec.edges[order_index[eid]], placed)
             straight_first = 0 if k == "straight" else 1
-            return (straight_first, _mk(eid))
+            return (straight_first, mk(eid))
 
         # 2a-bottom. Spatial ordering on the BOTTOM face (diagram-standards →
         #     *Fan-out exit ordering (spatial logic)*): when a node's bottom face
@@ -623,7 +531,7 @@ def _global_contacts(
                 # Within one direction, keep the marker-ordered spread's distinct
                 # bands so two same-direction siblings never merge on one band.
                 buckets: dict[float, list[str]] = {}
-                for eid in sorted(eids, key=_mk):
+                for eid in sorted(eids, key=mk):
                     buckets.setdefault(_band(eid), []).append(eid)
                 if all(len(v) == 1 for v in buckets.values()):
                     for eid in eids:
@@ -647,14 +555,152 @@ def _global_contacts(
                 eids,
                 key=lambda eid: (
                     exit_direction_key(spec.edges[order_index[eid]], placed, side),
-                    _mk(eid),
+                    mk(eid),
                 ),
             )
         else:
-            eids_sorted = sorted(eids, key=_mk)
+            eids_sorted = sorted(eids, key=mk)
         group = [(eid, exits[eid]) for eid in eids_sorted]
         for eid, pt in spread_contacts(group):
             exits[eid] = pt
+
+
+def _global_contacts(
+    spec: DiagramSpec,
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+) -> tuple[dict[str, Contact], dict[str, Contact], dict[str, bool]]:
+    """Compute the legacy ten-pass GLOBAL contact result for every edge.
+
+    This is the extraction (scored-router 1.8.0 regression fix) of the ten
+    sequential global contact passes (``1``, ``1b``, ``1c``, ``1c2``, ``1d``,
+    ``2``, ``2b``, ``2b3``, ``2b4``, ``2c``) that ``_place_and_route`` ran inline
+    before routing. It returns ``(exits, entries, lane_sides)`` — the exact
+    exit/entry contacts and per-edge lane sides the rule-driven pipeline chooses
+    for the whole diagram *at once*, seeing every edge together.
+
+    It is a **pure function** of ``(spec, placed, containers)`` — no randomness,
+    no wall-clock, no dict-iteration-order dependence (every group is iterated in
+    ``sorted`` / declared order), so it is safe to call from both the legacy path
+    (:func:`_place_and_route`, which then routes greedily) and the scored solver
+    (which seeds each edge's rule-based variant from this global result, so the
+    solver's ``argmin`` can never do worse than the legacy route — Property 4 /
+    R3.10). Extracting it changes no legacy output: ``_place_and_route`` calls it
+    and routes from its result exactly as before, so every shipped ``.drawio``
+    stays byte-identical on the ``--legacy`` path (R1.5).
+    """
+    # 1. Select each edge's contact points via the ladder.
+    #
+    # SYS-A GUARD 2 pre-pass (1.11.0, G37): :func:`select_contacts` prefers a
+    # straight DOWNWARD exit (bottom-centre → top-centre) when the target is
+    # mostly below (owner Rule R3). The R5 opaque-caption mask keeps ONE such
+    # drop legible where it grazes the source's own caption, but it cannot
+    # disambiguate TWO different lines under one name (audit §3.4/§6). A downward
+    # drop passes through its SOURCE node's own caption band, so group the
+    # candidate downward edges by source and clear only ONE per source caption to
+    # drop; the rest fall back to the right/stair exit (a conscious keep-with-
+    # reason for the audit trail). Deterministic: the kept edge is the first in
+    # declared order, so the same spec always keeps the same edge.
+    _downward_candidates: dict[str, list[str]] = {}
+    for edge in spec.edges:
+        if _box_mostly_below(
+            placed[edge.source],
+            placed[edge.target],
+            [b for nid, b in placed.items() if nid not in (edge.source, edge.target)],
+        ):
+            _downward_candidates.setdefault(edge.source, []).append(edge.id)
+    allow_downward: set = set()
+    for _src_id, _eids in _downward_candidates.items():
+        # At most ONE edge per source caption takes the downward route (GUARD 2).
+        allow_downward.add(_eids[0])
+
+    exits: dict[str, Contact] = {}
+    entries: dict[str, Contact] = {}
+    # 1.13.0 (L2): thread each source node's external-fan exit-face hint
+    # (NodeSpec.exit_face) and whether the edge's target is external
+    # (NodeSpec.external, double-encoded as the external=1 style token the
+    # directional-contract lint reads). The override in select_contacts fires
+    # only when BOTH are set, so an exit_face-free spec is byte-identical.
+    _exit_face_of: dict[str, str | None] = {n.id: getattr(n, "exit_face", None) for n in spec.nodes}
+    _external_ids = {n.id for n in spec.nodes if getattr(n, "external", False)}
+    for edge in spec.edges:
+        ex, en = select_contacts(
+            edge,
+            placed,
+            allow_downward,
+            exit_face=_exit_face_of.get(edge.source),
+            target_external=edge.target in _external_ids,
+        )
+        exits[edge.id] = ex
+        entries[edge.id] = en
+
+    _override_kind_contacts(spec, placed, containers, exits, entries)
+
+    # 1b2. Fan-out-row into a CONTENDED left-approach row → enter the TOP instead.
+    #      A fan-out-row hop enters its same-row target's LEFT face along that
+    #      row's centre line. When the node immediately LEFT of the target is the
+    #      *source* of a CROSS-REGION hop, that node's right-centre exit stub runs
+    #      on the very same centre line in the very same gap — so the fan-out's
+    #      left-approach stub and the cross-region exit stub overlap on it
+    #      (``check_corridor-sharing`` flags the pair). The repair loop cannot
+    #      separate them: the shared line is the target's own left-face row, pinned
+    #      by the contact, so bumping only walks the fan-out's drop column sideways
+    #      until it lands ON the cross-region rise — the ``l8``x``l10`` coincident
+    #      point at the AZ-1 db/obj gap. Entering the target's TOP-centre keeps the
+    #      fan-out off the contended centre line entirely (the same reasoning
+    #      :func:`select_contacts` already applies to a below-target that shares a
+    #      replication row), so the finding never arises. Narrow by construction:
+    #      only a left-entering fan-out-row whose target has a cross-region source
+    #      one column to its left on the same row is retargeted; everything else is
+    #      byte-unchanged.
+    xregion_sources = {
+        edge.source for edge in spec.edges if classify_edge(edge, placed) == "cross-region"
+    }
+    for edge in spec.edges:
+        if classify_edge(edge, placed) != "fan-out-row":
+            continue
+        if entries[edge.id] != (0.0, 0.5):  # only a LEFT-face fan-out entry
+            continue
+        tgt = placed[edge.target]
+        # The node one column-step to the target's left, on the same row.
+        left_neighbour = next(
+            (
+                b
+                for nid, b in placed.items()
+                if nid in xregion_sources
+                and abs((b.y + b.h / 2) - (tgt.y + tgt.h / 2)) < 1e-6
+                and abs(b.x + col_step() - tgt.x) < 1e-6
+            ),
+            None,
+        )
+        if left_neighbour is not None:
+            entries[edge.id] = (0.5, 0.0)  # top-centre → off the contended row
+
+    order_index = {e.id: i for i, e in enumerate(spec.edges)}
+    _two_sided_fanout_contacts(spec, placed, order_index, exits, entries)
+
+    _overflow_valve_contacts(spec, placed, containers, order_index, exits, entries)
+
+    # 1e. Face spill (1.10.7, M3). A face still carrying more than
+    #     MAX_SIDE_EXITS contacts would make the spread below raise
+    #     OverConnectedError and the whole layout fail. Move the surplus onto
+    #     the adjacent contract-legal face instead (exits right <-> bottom,
+    #     entries left <-> top), farthest other endpoint first. Only a face that
+    #     would have raised is touched, so every layout that succeeded before is
+    #     byte-unchanged; the error survives only when both faces are full.
+    spill_over_connected_faces(list(spec.edges), placed, exits, entries)
+
+    # 2. Spread same-side exits per source in EDGE-MARKER order: the first edge
+    #    (lowest marker) keeps the face centre, the 2nd/3rd shift to the quarters
+    #    (Req 5.3, "перший по центру"). Group by (source, exit-face).
+    order_of = {e.id: i for i, e in enumerate(spec.edges)}
+    marker_key = {e.id: e.marker for e in spec.edges}
+
+    def _mk(eid: str):
+        m = marker_key[eid]
+        return (0, int(m)) if m.isdigit() else (1, m)  # numeric markers first, in order
+
+    _spread_exit_bands(spec, placed, order_index, exits, _mk)
 
     # 2b. Spread shared ENTRY faces per target the same way: the first edge
     #     entering a given target face keeps its centre, the rest shift off it, so
