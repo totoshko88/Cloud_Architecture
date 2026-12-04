@@ -198,11 +198,11 @@ def _wrap_external_bands(placed: dict[str, Box], spec: DiagramSpec) -> dict[str,
 
     # Band extent of each group: its slot cells (pitch-wide, centred on each
     # column) across, icon + caption band down.
-    def _footprint(box: Box) -> tuple[int, int, int, int]:
+    def _footprint(box: Box) -> tuple[float, float, float, float]:
         cx = box.x + box.w / 2.0
         return (cx - half, box.y, cx + half, box.y + box.h + LABEL_BAND)
 
-    group_bbox: dict[str, tuple[int, int, int, int]] = {}
+    group_bbox: dict[str, tuple[float, float, float, float]] = {}
     for gid, ids in groups.items():
         xs1 = min(_footprint(placed[i])[0] for i in ids)
         ys1 = min(_footprint(placed[i])[1] for i in ids)
@@ -223,17 +223,17 @@ def _wrap_external_bands(placed: dict[str, Box], spec: DiagramSpec) -> dict[str,
     external_ids_all = {i for ids in groups.values() for i in ids}
     _node_x = {nid: b.x for nid, b in placed.items()}
 
-    def _affinity(gid: str) -> tuple[int, float, int]:
+    def _affinity(gid: str) -> tuple[int, float, float]:
         members = set(groups[gid])
-        targets = []
+        targets: list[float | None] = []
         for e in spec.edges:
             if e.source in members and e.target not in external_ids_all:
                 targets.append(_node_x.get(e.target))
             elif e.target in members and e.source not in external_ids_all:
                 targets.append(_node_x.get(e.source))
-        targets = [x for x in targets if x is not None]
-        if targets:
-            return (0, sum(targets) / len(targets), group_bbox[gid][0])
+        known_x = [x for x in targets if x is not None]
+        if known_x:
+            return (0, sum(known_x) / len(known_x), group_bbox[gid][0])
         # No account/SEP edge: sort after all linked groups, by own x.
         return (1, float(group_bbox[gid][0]), group_bbox[gid][0])
 
@@ -882,7 +882,9 @@ def compact_external_bands(
         return (1, 0.0, declared[bid])
 
     def _rows(order: list, budget: float) -> list:
-        rows, cur, used = [], [], 0.0
+        rows: list = []
+        cur: list = []
+        used = 0.0
         for bid in order:
             w = containers[bid].w
             if cur and used + pad + w > budget:

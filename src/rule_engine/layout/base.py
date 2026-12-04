@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextvars as _contextvars
 import functools as _functools
+from typing import Any
 
 try:  # package-relative import when used as ``rule_engine.layout.base``
     from ..diagram_layout import (
@@ -784,8 +785,8 @@ def _node_az_band(spec: DiagramSpec) -> dict[str, int]:
     """
     az_ord = _az_ordinals(spec)
     sub_ord = _subnet_ordinals(spec)  # G40, 1.12.0
-    kind_of = {c.id: c.kind for c in spec.containers}
-    parent_of = {c.id: c.parent for c in spec.containers}
+    kind_of: dict[str | None, str] = {c.id: c.kind for c in spec.containers}
+    parent_of: dict[str | None, str | None] = {c.id: c.parent for c in spec.containers}
     svc_vpcs = _vpcs_with_service_row(spec)
     band: dict[str, int] = {}
     for node in spec.nodes:
@@ -796,13 +797,13 @@ def _node_az_band(spec: DiagramSpec) -> dict[str, int]:
             # band (one az per region → the az band collapses to 0, so the
             # subnet ordinal IS the North-South tier band 0..3). Gated on a kind
             # no shipped spec declares, so the HA goldens never enter this branch.
-            band[node.id] = sub_ord.get(cid, 0)
+            band[node.id] = sub_ord.get(cid, 0) if cid is not None else 0
         elif k == "az":
             # The HIGH R2-1 service-row offset: when the VPC carries a direct
             # service row, the AZ bands descend below it (band 0 reserved). Kept
             # so a VPC-edge band does not collide with public_subnet at band 0.
             offset = 1 if parent_of.get(cid) in svc_vpcs else 0
-            band[node.id] = az_ord.get(cid, 0) + offset
+            band[node.id] = (az_ord.get(cid, 0) if cid is not None else 0) + offset
         else:
             band[node.id] = 0
     return band
@@ -887,7 +888,7 @@ def _top_lane_containers(spec: DiagramSpec) -> set:
     scores better. A pure function of the spec."""
     if not getattr(spec, "caption_lanes", False):
         return set()
-    kind_of = {c.id: c.kind for c in spec.containers}
+    kind_of: dict[str | None, str] = {c.id: c.kind for c in spec.containers}
     band_of = _node_az_band(spec)
     within = _band_within(spec)
     nodes = {n.id: n for n in spec.nodes}
@@ -1210,10 +1211,10 @@ def _place_loose_regional(
     remaining = list(loose_ids)
     placed_stack: list[str] = []
 
-    def _neighbours(nid: str) -> list[tuple[int, object]]:
+    def _neighbours(nid: str) -> list[tuple[int, Any]]:
         return [(i, e) for i, e in enumerate(edges) if nid in (e.source, e.target)]
 
-    def _other(e, nid: str) -> str:
+    def _other(e: Any, nid: str) -> str:
         return e.target if e.source == nid else e.source
 
     def _free(x: int, y: int) -> bool:
@@ -1514,11 +1515,15 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
             # Directly above a banded node the feeder must also clear the network
             # boundary's own top band (caption strip + pad) with its footprint.
             feeder_y = None if first_banded is None else first_banded - FEEDER_RISE
-            above_ok = feeder_y is not None and all(
-                feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
-                >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
-                for (_x, y) in free_xy.values()
-                if y < first_banded
+            above_ok = (
+                first_banded is not None
+                and feeder_y is not None
+                and all(
+                    feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
+                    >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
+                    for (_x, y) in free_xy.values()
+                    if y < first_banded
+                )
             )
             feeder: list = []
             for m in list(single):
@@ -1545,6 +1550,7 @@ def _place_base(spec: DiagramSpec, base_x: int, base_y: int) -> dict[str, Box]:
                 if banded_x[anchor] in taken_above:
                     continue
                 taken_above.add(banded_x[anchor])
+                assert feeder_y is not None  # feeder is non-empty only when above_ok
                 regional_y[m.id] = feeder_y
                 regional_abs_x[m.id] = banded_x[anchor]
                 regional_col[m.id] = 0

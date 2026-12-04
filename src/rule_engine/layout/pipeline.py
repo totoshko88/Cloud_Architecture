@@ -164,7 +164,7 @@ def _global_contacts(
     spec: DiagramSpec,
     placed: dict[str, Box],
     containers: dict[str, Box],
-) -> tuple[dict[str, Contact], dict[str, Contact], dict[str, bool | None]]:
+) -> tuple[dict[str, Contact], dict[str, Contact], dict[str, bool]]:
     """Compute the legacy ten-pass GLOBAL contact result for every edge.
 
     This is the extraction (scored-router 1.8.0 regression fix) of the ten
@@ -495,8 +495,8 @@ def _global_contacts(
     #     bottom; enter left), so edge-direction is unaffected.
     right_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
-        ex, ey = exits[edge.id]
-        is_right = ex is not None and ex >= 0.5 and (ey is None or ey < 1.0)
+        rx, ry = exits[edge.id]
+        is_right = rx is not None and rx >= 0.5 and (ry is None or ry < 1.0)
         s, t = placed[edge.source], placed[edge.target]
         if is_right and t.x > s.x:  # a right-going fan-out edge
             right_by_src.setdefault(edge.source, []).append(edge.id)
@@ -709,8 +709,8 @@ def _global_contacts(
     #     already-distinct bands stand.
     _left_bottom_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
-        ex, ey = exits[edge.id]
-        if ey is None or ey < 1.0:
+        _bx, by = exits[edge.id]
+        if by is None or by < 1.0:
             continue  # not a bottom exit
         nx, _ny = entries[edge.id]
         if nx is not None and nx <= 0.0:  # left-corridor branch
@@ -945,7 +945,7 @@ def _route_all_legacy(
     containers: dict[str, Box],
     exits: dict[str, Contact],
     entries: dict[str, Contact],
-    lane_sides: dict[str, bool | None],
+    lane_sides: dict[str, bool],
 ) -> list[PlacedEdge]:
     """Route every edge greedily from the global contacts — the LEGACY geometry.
 
@@ -1705,8 +1705,10 @@ def _contain_escaping_routes(candidate: PlacedDiagram) -> PlacedDiagram:
     parent_of = {c.id: c.parent for c in candidate.spec.containers}
     for cid in sorted(containers):
         child_id = cid
-        while parent_of.get(child_id) in containers:
-            pid = parent_of[child_id]
+        while True:
+            pid = parent_of.get(child_id)
+            if pid is None or pid not in containers:
+                break
             child, parent = containers[child_id], containers[pid]
             x0 = min(parent.x, child.x - CONTAINER_PAD)
             y0 = min(parent.y, child.y - CONTAINER_PAD)
