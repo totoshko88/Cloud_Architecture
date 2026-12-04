@@ -230,6 +230,7 @@ def _lay_variant(
     # For any other variant, honour the plan's lane side (:func:`_lane_above_for_plan`),
     # falling back to the global per-edge lane side only for a rule-based route
     # with no precomputed legacy geometry (a synthetic caller / property test).
+    lane_above: bool | None
     if variant.plan is RoutePlan.RULE_BASED and lane_side_override is not None:
         lane_above = lane_side_override
     else:
@@ -644,7 +645,7 @@ def solve_placement(spec: DiagramSpec, *, strict: bool = False) -> PlacedDiagram
         from .pipeline import LayoutError
         from .pipeline import layout as _layout
     except ImportError:  # pragma: no cover - flat-module execution fallback
-        from layout.pipeline import LayoutError
+        from layout.pipeline import LayoutError  # type: ignore[no-redef]  # flat-module fallback rebinds the name
         from layout.pipeline import layout as _layout  # type: ignore[no-redef]
 
     variants = _variants.generate_placement_variants(spec)

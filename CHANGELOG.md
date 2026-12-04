@@ -3,6 +3,8 @@
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
 ## [Unreleased]
+### Changed
+- **mypy ratchet: `rule_engine.layout.base`, `.pipeline`, `.place`, `.solver` and `.variants` leave the ignore list** (18 entries to 13). 34 errors fixed with annotations, narrowing and one `Mapping` parameter; one narrow `# type: ignore[no-redef]` on the flat-module import fallback in `layout/solver.py`. No behaviour change, goldens byte-identical.
 ### Fixed
 - **`release.py publish` can no longer end quietly after the merge without a pushed tag.** After the tag push it reads the tag back with `git ls-remote` and prints `verified: origin vX.Y.Z -> <sha>`; a push that exits 0 but leaves no tag on origin is BLOCKING with the resume command. Ctrl-C at any step exits 130 with `INTERRUPTED`, the `status` command and the resume command (`publish --skip-preflight --yes`); a push timeout after the merge was already BLOCKING and is now tested. `status` prints `PR merged, tag vX.Y.Z missing on origin: run publish to finish`. The final OK line names the run to watch and says release.yml re-runs the full CI (about 30 minutes) before the GitHub Release is published. Tests: `tests/test_release_publish.py`.
 - `publish --dry-run` no longer prints the `<merge-commit>` placeholder in its OK line: it prints the real commit when the PR is merged, else "unknown until merge".

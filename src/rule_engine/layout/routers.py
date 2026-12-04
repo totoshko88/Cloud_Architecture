@@ -29,7 +29,7 @@ Dependencies, all leaf or already-defined by import time (no cycle):
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 try:  # package-relative import when used as ``rule_engine.layout.routers``
     from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP, STAIR_STEP  # noqa: F401
@@ -1223,7 +1223,7 @@ def decide_converging_corridors(
     containers: dict[str, Box] | None,
     exits: dict[str, Contact],
     entries: dict[str, Contact],
-    lane_sides: dict[str, bool | None],
+    lane_sides: Mapping[str, bool | None],
 ) -> dict[str, float]:
     """Order the loop corridors of edges that CONVERGE on one target's top face.
 

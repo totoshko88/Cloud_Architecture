@@ -55,7 +55,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 try:  # package-relative import when used as ``rule_engine.layout.variants``
     from .base import LANE_INDEX, ROW_STEP
@@ -177,7 +177,7 @@ def _rule_based_contacts(
     placed: dict[str, Box],
     containers: dict[str, Box],
     kind: str,
-) -> Contact:
+) -> tuple[Contact, Contact]:
     """Return the ``(exit, entry)`` the rule-driven pipeline picks for ``edge``.
 
     This mirrors :func:`rule_engine.layout.pipeline._place_and_route`'s per-kind
@@ -891,7 +891,7 @@ class PlacementVariant:
     rank: int
     params: tuple[tuple[str, object], ...] = field(default=())
 
-    def param(self, key: str, default: object = None) -> object:
+    def param(self, key: str, default: Any = None) -> Any:
         """Read one applied-move parameter by ``key`` (``default`` if absent)."""
         for k, v in self.params:
             if k == key:
@@ -1272,7 +1272,9 @@ def apply_placement_move(spec: DiagramSpec, variant: PlacementVariant) -> Diagra
         region = next((c.region for c in spec.containers if c.id == container_id), None)
         if region is None:
             return spec  # unknown container — no-op (guarded away by the generator)
-        new_slots = {n.id: n.slot + columns for n in spec.nodes if n.region == region}
+        new_slots: dict[str, int] = {
+            n.id: n.slot + columns for n in spec.nodes if n.region == region
+        }
         return _rebuild_spec(spec, new_slots)
 
     if variant.move is PlacementMove.SHIFT_NEIGHBOUR:
@@ -1290,7 +1292,7 @@ def apply_placement_move(spec: DiagramSpec, variant: PlacementVariant) -> Diagra
             for n in spec.nodes
             if n.lane == node.lane and n.region == node.region and n.id != node.id
         ]
-        new_slots: dict[str, int] = {node_id: target_slot}
+        new_slots = {node_id: target_slot}
         if columns > 0:
             for peer in sorted(peers, key=lambda p: p.slot):
                 if peer.slot >= target_slot and peer.slot < target_slot + columns:
