@@ -273,6 +273,47 @@ def pin_problems(root: Path = REPO) -> list[str]:
     return problems
 
 
+_BULLET_RE = re.compile(r"^\s*[-*] +(.+?)\s*$", re.MULTILINE)
+_SECTION_VERSION_RE = re.compile(r"^##\s*\[v?(\d+\.\d+\.\d+)\]", re.MULTILINE)
+
+
+def released_section_problems(text: str, version: str) -> list[str]:
+    """The previous release's section must not gain bullets after its tag.
+
+    Each bullet of the newest older ``## [X.Y.Z]`` section must also be in
+    ``git show vX.Y.Z:CHANGELOG.md`` (the section being released is skipped: it has no tag yet).
+    shortcut: only the previous release is checked, because older sections carry edits made
+    before this gate existed (1.0.0 to 1.11.0 would all fail); extend the loop once they are
+    reconciled. Bullets are compared by their first line, so a reworded bullet counts as added.
+    """
+    older = [v for v in _SECTION_VERSION_RE.findall(text) if v != version]
+    if not older:
+        return []
+    old = older[0]
+    tag = f"v{old}"
+    shown = _capture(["git", "show", f"{tag}:CHANGELOG.md"])
+    if shown.returncode != 0:
+        return []  # no such tag in this clone (or the file did not exist yet)
+    was = set(_BULLET_RE.findall(_section_body(shown.stdout, old)))
+    added = [b for b in _BULLET_RE.findall(_section_body(text, old)) if b not in was]
+    if not added:
+        return []
+    return [
+        f"CHANGELOG [{old}] gained {len(added)} bullet(s) after tag {tag}, e.g. "
+        f"{shorten(added[0], 60)!r}; a released section is frozen: move them under the "
+        f"section being released, or revert them (git show {tag}:CHANGELOG.md)"
+    ]
+
+
+def _section_body(text: str, version: str) -> str:
+    m = re.search(
+        r"^##\s*\[v?" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^##\s*\[|\Z)",
+        text,
+        re.MULTILINE | re.DOTALL,
+    )
+    return m.group(1) if m else ""
+
+
 def resolve_workers(value: str | None = None) -> str:
     """pytest-xdist worker count: ``value``, else ``RELEASE_PYTEST_WORKERS``, else ``auto``."""
     raw = (value or os.environ.get("RELEASE_PYTEST_WORKERS") or "auto").strip()
@@ -395,6 +436,12 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 
     report("version pins", pin_problems())
     report("changelog dates", changelog_date_problems(CHANGELOG.read_text(encoding="utf-8")))
+    report(
+        "released changelog sections",
+        released_section_problems(
+            CHANGELOG.read_text(encoding="utf-8"), read_pyproject_version(REPO)
+        ),
+    )
     env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
     for name, cmd in _gate_steps(args.fast, getattr(args, "workers", None)):
         result = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True)
@@ -817,6 +864,11 @@ def render_status(st: ReleaseState, python: str = "python") -> str:
         else "release.yml    no run for this tag"
     )
     lines += [f"note           {n}" for n in st.notes]
+    if st.merged and not (st.merge_sha and st.tag_remote == st.merge_sha):
+        lines.append(
+            f"WARNING        PR merged, tag {st.tag} missing on origin: run publish to finish "
+            f"({resume_command()})"
+        )
     lines.append(
         "steps          " + "  ".join(f"{s}:{'done' if done[s] else 'todo'}" for s in STEPS)
     )
@@ -1011,6 +1063,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         problems.append(restage_error)
     problems += pin_problems()
     problems += changelog_date_problems(CHANGELOG.read_text(encoding="utf-8"))
+    problems += released_section_problems(CHANGELOG.read_text(encoding="utf-8"), version)
     problems += environment_problems()
     try:
         st = collect_state(version, version)
@@ -1057,9 +1110,29 @@ def cmd_publish(args: argparse.Namespace) -> int:
     except Blocked as exc:
         print(f"BLOCKING: {exc}")
         return 1
+    except KeyboardInterrupt:
+        print(
+            f"\nINTERRUPTED: publish stopped part-way. The PR may already be merged and {tag} "
+            f"may not be pushed. Check: {sys.executable} scripts/release.py status\n"
+            f"Resume (safe to re-run): {resume_command()}"
+        )
+        return 130
     if not args.dry_run:
         notes.unlink(missing_ok=True)
-    print(f"\nOK: {tag} tagged on {short_sha(merge_sha)} and pushed; release.yml is running.")
+    shown = short_sha(merge_sha)
+    if args.dry_run:
+        where = (
+            "the PR's merge commit (unknown until merge)"
+            if merge_sha == "<merge-commit>"
+            else shown
+        )
+        print(f"\nOK (dry run): would tag {tag} on {where}; nothing was changed.")
+        return 0
+    print(f"\nOK: {tag} tagged on {shown} and verified on origin (git ls-remote).")
+    print(
+        "release.yml now re-runs the full CI (about 30 minutes) and only then publishes the "
+        f"GitHub Release.\nWatch: gh run list --workflow release.yml --branch {tag}"
+    )
     return 0
 
 
@@ -1110,8 +1183,9 @@ def _run_steps(
     merge_sha = "<merge-commit>" if dry and not st.merge_sha else st.merge_sha
     if not merge_sha:
         raise Blocked(
-            f"PR merged but no merge commit was reported; find it with: gh pr view {number} "
-            f"--json mergeCommit, then: git tag -a {tag} <sha> -m {shlex.quote(title)}"
+            f"PR #{number or '?'} is merged or merging but no merge commit was reported yet; wait "
+            f"a minute and resume with: {resume_command()}\n(by hand: gh pr view {number} "
+            f"--json mergeCommit, then: git tag -a {tag} <sha> -m {shlex.quote(title)})"
         )
     try:
         if not (done["tag"] and done["main"]):
@@ -1123,6 +1197,14 @@ def _run_steps(
         if not skip("main"):
             run(["git", "checkout", "main"])
             run(["git", "merge", "--ff-only", "FETCH_HEAD"])
+        if not dry:
+            remote = _remote_tag_commit(tag)
+            if remote != merge_sha:
+                raise Blocked(
+                    f"origin has {tag} at {short_sha(remote or 'nothing')} after the push, "
+                    f"expected {short_sha(merge_sha)}"
+                )
+            print(f"  verified: origin {tag} -> {short_sha(remote)}")
     except (SystemExit, Blocked) as exc:
         raise Blocked(
             f"PR #{number or '?'} is already MERGED ({short_sha(merge_sha)}); tagging {tag} did not "

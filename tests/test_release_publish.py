@@ -90,6 +90,8 @@ class World:
             return out(json.dumps({"headRefOid": head, "statusCheckRollup": roll}))
         if c.startswith("gh run list"):
             return out(json.dumps(self.runs))
+        if c.startswith("git show v"):
+            return out("", 128)  # no older tag in the model: the frozen-section gate skips
         raise AssertionError(f"unexpected read-only command: {c}")
 
     # -- mutations (applied by _Callable below) ------------------------ #
@@ -451,7 +453,9 @@ def test_dry_run_writes_the_release_notes_and_prints_the_path(world, capsys):
 def test_final_ok_line_has_no_cut_placeholder(world, capsys):
     publish("dry_run")
     out = capsys.readouterr().out
-    assert "<merge-commi " not in out and "<merge-commit>" in out
+    assert "<merge-commi " not in out.replace("<merge-commit>", "")
+    ok = [ln for ln in out.splitlines() if ln.startswith("OK")]
+    assert ok and "<merge-commit>" not in ok[0] and "unknown until merge" in ok[0]
 
 
 def test_status_note_off_a_release_branch_is_accurate(world, capsys):
@@ -552,3 +556,131 @@ def test_timeout_from_environment(monkeypatch):
     assert release.network_timeout(5) == 5.0
     monkeypatch.setenv("RELEASE_NETWORK_TIMEOUT", "junk")
     assert release.network_timeout() == release.DEFAULT_NETWORK_TIMEOUT
+
+
+# --------------------------------------------------------------------------- #
+# 1.17 fixes: a merged PR never ends quietly without a pushed tag
+# --------------------------------------------------------------------------- #
+
+
+def test_success_reads_the_tag_back_from_origin_and_prints_run_hint(world, capsys):
+    assert publish("skip_preflight") == 0
+    out = capsys.readouterr().out
+    assert f"verified: origin {TAG} -> {MERGE[:12]}" in out
+    assert "about 30 minutes" in out and f"--branch {TAG}" in out
+
+
+def test_push_that_leaves_no_tag_on_origin_fails_loudly(world, capsys, monkeypatch):
+    real = world._apply
+
+    def lose_tag_push(cmd: list[str]) -> None:
+        if " ".join(cmd) != f"git push origin {TAG}":
+            real(cmd)  # the push "succeeds" (exit 0) but origin gets nothing
+
+    monkeypatch.setattr(world, "_apply", lose_tag_push)
+    assert publish("skip_preflight") == 1
+    out = capsys.readouterr().out
+    assert "already MERGED" in out and "scripts/release.py publish --skip-preflight --yes" in out
+    assert world.prs[-1]["state"] == "MERGED" and world.tag_remote is None
+
+
+def test_ctrl_c_after_merge_exits_130_with_resume_command(world, capsys, monkeypatch):
+    real = world._apply
+
+    armed = [True]
+
+    def interrupt(cmd: list[str]) -> None:
+        if armed[0] and " ".join(cmd) == f"git push origin {TAG}":
+            armed[0] = False  # Ctrl-C once; the resume run is left alone
+            raise KeyboardInterrupt
+        real(cmd)
+
+    monkeypatch.setattr(world, "_apply", interrupt)
+    assert publish("skip_preflight") == 130
+    out = capsys.readouterr().out
+    assert "INTERRUPTED" in out and "scripts/release.py status" in out
+    assert "scripts/release.py publish --skip-preflight --yes" in out
+    assert world.prs[-1]["state"] == "MERGED" and world.tag_remote is None
+    world.mutations.clear()
+    assert publish("skip_preflight") == 0  # the resume finishes the job
+    assert world.tag_remote == MERGE
+
+
+def test_push_timeout_after_merge_is_blocking_with_resume(world, capsys, monkeypatch):
+    real = world._apply
+
+    def hang(cmd: list[str]) -> None:
+        if " ".join(cmd) == f"git push origin {TAG}":
+            raise release.Blocked(release._timeout_message(cmd, 120))
+        real(cmd)
+
+    monkeypatch.setattr(world, "_apply", hang)
+    assert publish("skip_preflight") == 1
+    out = capsys.readouterr().out
+    assert "already MERGED" in out and "did not finish in 120s" in out
+    assert "scripts/release.py publish --skip-preflight --yes" in out
+
+
+def test_status_says_merged_tag_missing_run_publish(world, capsys):
+    world.open_pr("MERGED")
+    assert release.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert f"PR merged, tag {TAG} missing on origin: run publish to finish" in out
+
+
+def test_status_after_full_release_has_no_missing_tag_warning(world, capsys):
+    world.open_pr("MERGED")
+    world.tag_local = world.tag_remote = MERGE
+    world.on_main = True
+    release.main(["status"])
+    assert "missing on origin" not in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# released CHANGELOG sections are frozen after their tag
+# --------------------------------------------------------------------------- #
+
+_TAGGED = "# Changelog\n\n## [1.1.0] - 2026-01-02\n### Fixed\n- fixed a\n- fixed b\n\n## [1.0.0] - 2026-01-01\n- first\n"
+
+
+def _git_show(monkeypatch, tagged: dict[str, str]):
+    def cap(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        tag = cmd[2].split(":")[0]
+        text = tagged.get(tag)
+        return subprocess.CompletedProcess(cmd, 0 if text is not None else 128, text or "", "")
+
+    monkeypatch.setattr(release, "_capture", cap)
+
+
+def test_released_section_with_a_new_bullet_is_blocked(monkeypatch):
+    _git_show(monkeypatch, {"v1.0.0": _TAGGED, "v1.1.0": _TAGGED})
+    now = _TAGGED.replace("- fixed b\n", "- fixed b\n- sneaked in\n")
+    problems = release.released_section_problems(now, "1.2.0")
+    assert len(problems) == 1 and "[1.1.0]" in problems[0] and "sneaked in" in problems[0]
+    assert "git show v1.1.0:CHANGELOG.md" in problems[0]
+    # older sections than the previous release are not judged (pre-gate history)
+    assert (
+        release.released_section_problems(_TAGGED.replace("- first\n", "- first\n- x\n"), "1.2.0")
+        == []
+    )
+
+
+def test_unchanged_untagged_and_released_sections_pass(monkeypatch):
+    _git_show(monkeypatch, {})  # no v1.1.0 tag in this clone
+    assert release.released_section_problems(_TAGGED, "1.2.0") == []
+    # the section being released is lenient even when a tag of that name exists
+    _git_show(monkeypatch, {"v1.1.0": "# Changelog\n", "v1.0.0": _TAGGED})
+    assert release.released_section_problems(_TAGGED, "1.1.0") == []
+
+
+def test_removed_bullets_are_not_flagged(monkeypatch):
+    _git_show(monkeypatch, {"v1.1.0": _TAGGED})
+    assert release.released_section_problems(_TAGGED.replace("- fixed b\n", ""), "1.2.0") == []
+
+
+def test_publish_blocks_on_a_frozen_section_edit(world, capsys, monkeypatch):
+    monkeypatch.setattr(
+        release, "released_section_problems", lambda t, v: ["CHANGELOG [1.0.0] gained"]
+    )
+    assert publish("skip_preflight") == 1
+    assert "gained" in capsys.readouterr().out and world.prs == []

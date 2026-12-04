@@ -2,6 +2,12 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Fixed
+- **`release.py publish` can no longer end quietly after the merge without a pushed tag.** After the tag push it reads the tag back with `git ls-remote` and prints `verified: origin vX.Y.Z -> <sha>`; a push that exits 0 but leaves no tag on origin is BLOCKING with the resume command. Ctrl-C at any step exits 130 with `INTERRUPTED`, the `status` command and the resume command (`publish --skip-preflight --yes`); a push timeout after the merge was already BLOCKING and is now tested. `status` prints `PR merged, tag vX.Y.Z missing on origin: run publish to finish`. The final OK line names the run to watch and says release.yml re-runs the full CI (about 30 minutes) before the GitHub Release is published. Tests: `tests/test_release_publish.py`.
+- `publish --dry-run` no longer prints the `<merge-commit>` placeholder in its OK line: it prints the real commit when the PR is merged, else "unknown until merge".
+- **Preflight and `publish` block a frozen CHANGELOG edit:** a bullet in the previous release's section that is not in `git show vX.Y.Z:CHANGELOG.md` (it gained text after its tag) fails with the section, the bullet and the revert command. The section being released is exempt; only the previous release is checked because older sections carry pre-gate edits.
+
 ## [1.16.0] - 2026-12-03
 **Theme: release.py hardening, one-pass orthogonalise, new lint rules.** Also the geometry package split, a C901 ratchet and a mypy ratchet. One deliberate golden change: `examples/kubernetes/01-kubernetes-architecture-landscape.drawio` and its `.drawio.png` (two waypoints of one edge move 10px); every other example is byte-identical (`scripts/regen_examples.py --check` fresh under `PYTHONHASHSEED` 0 and 1). This closes the known remainder recorded under 1.15.0. After `release.py bump`, run `pip install -e .` in your checkout: the installed package metadata still says the previous version until you do.
 ### Added
