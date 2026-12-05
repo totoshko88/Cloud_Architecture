@@ -140,7 +140,7 @@ def find_ruleset(
 
 def _isfile(candidate: str | None) -> bool:
     try:
-        return bool(candidate) and os.path.isfile(candidate)
+        return candidate is not None and bool(candidate) and os.path.isfile(candidate)
     except OSError:
         return False
 

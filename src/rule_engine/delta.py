@@ -322,7 +322,7 @@ def _index_snapshot(
         # Keep the first resource seen for each identity so a duplicate does not
         # overwrite it; the duplicate is reported explicitly, not merged.
         if key not in index:
-            index[key] = entry  # type: ignore[assignment]
+            index[key] = entry
     duplicates = {key: n for key, n in counts.items() if n > 1}
     return index, duplicates
 

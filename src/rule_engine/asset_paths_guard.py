@@ -350,13 +350,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     # a missing manifest means fetch_assets has not decoded the library yet.
     present_manifest = [r for r in stencil_refs if r.manifest_exists]
     bad_slugs = [r for r in present_manifest if not r.slug_present]
-    skipped_manifests = sorted({r.manifest for r in stencil_refs if not r.manifest_exists})
+    skipped_manifests = sorted({m.manifest for m in stencil_refs if not m.manifest_exists})
     if bad_slugs:
         print(
             "BLOCKING: mapping stencil slug(s) not found in the decoded manifest:", file=sys.stderr
         )
-        for r in bad_slugs:
-            print(f"    - {r.mapping} [{r.resource}] -> {r.manifest}#{r.slug}", file=sys.stderr)
+        for bad in bad_slugs:
+            print(
+                f"    - {bad.mapping} [{bad.resource}] -> {bad.manifest}#{bad.slug}",
+                file=sys.stderr,
+            )
         print(
             "Run scripts/fetch_assets.py to (re)decode the library, or fix the slug "
             "in the mapping.",

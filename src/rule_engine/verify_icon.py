@@ -54,6 +54,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
 from rule_engine.icon_refs import (
@@ -236,7 +237,7 @@ def _discover_examples(workspace_root: Path) -> list[str]:
 
 
 def _print_report(report: dict[str, object]) -> None:
-    for r in report["references"]:
+    for r in cast("list[dict[str, Any]]", report["references"]):
         mark = _mark(r["status"])
         cell = r.get("cell_id", "")
         print(f"[{mark}] {r['kind']:>12} {r['reference']}  ({cell}: {r['detail']})")

@@ -202,10 +202,13 @@ def _parse_xml(data: str, *, path: str, page: str | None) -> _Node:
     def _reject_dtd(*_args: object, **_kwargs: object) -> None:
         raise DrawioParseError("dtd-or-entity-declaration", path=path, page=page)
 
-    parser.StartDoctypeDeclHandler = _reject_dtd  # type: ignore[assignment]
-    parser.EntityDeclHandler = _reject_dtd  # type: ignore[assignment]
-    parser.ExternalEntityRefHandler = _reject_dtd  # type: ignore[assignment]
-    parser.UnparsedEntityDeclHandler = _reject_dtd  # type: ignore[assignment]
+    def _reject_external_entity(*_args: object, **_kwargs: object) -> int:
+        raise DrawioParseError("dtd-or-entity-declaration", path=path, page=page)
+
+    parser.StartDoctypeDeclHandler = _reject_dtd
+    parser.EntityDeclHandler = _reject_dtd
+    parser.ExternalEntityRefHandler = _reject_external_entity
+    parser.UnparsedEntityDeclHandler = _reject_dtd
     with contextlib.suppress(
         AttributeError, expat.ExpatError
     ):  # pragma: no cover - platform dependent

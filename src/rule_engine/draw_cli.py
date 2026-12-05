@@ -314,6 +314,7 @@ def _container_style(kind: str, provider: str) -> str:
     ``mappings/<provider>-icons.yaml`` via :func:`icon_resolver.resolve_container`,
     so it is offline and authoritative.
     """
+    preferred: tuple[str, ...]
     if kind == "account":
         preferred = ("boundary",)
     elif kind == "az":
