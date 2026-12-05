@@ -164,6 +164,29 @@ Lint a single file (the same invocation the `lint-on-save` hook uses):
 rule-engine-lint --file examples/aws/01-aws-agent-platform.drawio --fail-on error,critical
 ```
 
+Machine-readable output: `--format json` prints the result list
+(`schemas/lint-output.schema.json`); `--format sarif` prints a SARIF 2.1.0 log.
+Rule ids are the stable rule codes, `CRITICAL`/`ERROR` map to SARIF `error` and
+`WARNING` to `warning`, paths are workspace-relative POSIX paths, and cell ids
+appear as `logicalLocations`. The output is sorted and carries no timestamps or
+host paths; pin `--today YYYY-MM-DD` for a reproducible `stale-diagram` result.
+Exit codes are the same for every format.
+
+```bash
+rule-engine-lint --all --format sarif > rule-engine-lint.sarif
+```
+
+To show findings as GitHub code-scanning alerts (example; not part of this
+repository's workflows):
+
+```yaml
+- run: rule-engine-lint --all --format sarif > rule-engine-lint.sarif || true
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: rule-engine-lint.sarif
+    category: rule-engine-lint
+```
+
 Validate the example normalized resources against the schema:
 
 ```bash
