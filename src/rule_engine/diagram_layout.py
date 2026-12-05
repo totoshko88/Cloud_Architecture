@@ -38,7 +38,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, cast
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 from rule_engine.plan_context import fresh_scoped
@@ -420,7 +420,7 @@ def _resolve_role_badges(nodes: Sequence[Node], title: str) -> list[Node]:
     for n in nodes:
         g = info.get(n.role) if n.role else None
         shared = bool(g and len(roles_by_family.get(g["family"], ())) > 1)
-        if shared:
+        if g is not None and shared:
             out.append(replace(n, badge=n.badge or g["badge"] or None))
         else:
             out.append(replace(n, role=None))
@@ -899,7 +899,7 @@ def embed_oci_stencil(
     cells = _CELL_RE.findall(stencil_xml)
 
     # Guard the pack-shape assumption: the top-level group must be id="2".
-    cell_ids = {(_ID_RE.search(c).group(1)) for c in cells if _ID_RE.search(c)}
+    cell_ids = {m.group(1) for c in cells if (m := _ID_RE.search(c))}
     if _OCI_GROUP_CELL_ID not in cell_ids:
         raise OciStencilError(
             f"OCI stencil for node {node_id!r} has no group cell "
@@ -1062,7 +1062,7 @@ def embed_oci_stencil(
 
     out: list[str] = []
     for cell in kept:
-        oid = _ID_RE.search(cell).group(1)
+        oid = cast(re.Match[str], _ID_RE.search(cell)).group(1)
         new_id = id_map[oid]
         pm = _PARENT_RE.search(cell)
         old_parent = pm.group(1) if pm else "1"
@@ -1195,8 +1195,8 @@ def _clear_container_captions(
         s, t = boxes.get(e.source), boxes.get(e.target)
         if s is None or t is None:
             continue
-        pl = [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)]
-        pl += [tuple(p) for p in e.points]
+        pl: list[tuple[float, float]] = [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)]
+        pl += [(p[0], p[1]) for p in e.points]
         pl.append((t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h))
         polylines.append(pl)
     out: list[Boundary] = []
@@ -1528,7 +1528,9 @@ def _local_background(n: Node, boundaries: Sequence[Boundary]) -> str:
             best = b
     if best is None:
         return "#FFFFFF"
-    return re.search(r"(?:^|;)fillColor=(#[0-9A-Fa-f]{6})", _boundary_style(best)).group(1)
+    return cast(
+        re.Match[str], re.search(r"(?:^|;)fillColor=(#[0-9A-Fa-f]{6})", _boundary_style(best))
+    ).group(1)
 
 
 def boundary_cell(b: Boundary) -> str:
@@ -1606,7 +1608,7 @@ def flow_group_cells(
             continue
         x0 = min(n.x for n in boxes) - _FLOW_GROUP_PAD
         y0 = min(n.y for n in boxes) - _FLOW_GROUP_PAD - _FLOW_GROUP_CAPTION
-        x1 = max(n.x + ICON_SIZE for n in boxes) + _FLOW_GROUP_PAD
+        x1: float = max(n.x + ICON_SIZE for n in boxes) + _FLOW_GROUP_PAD
         y1 = max(n.y + ICON_SIZE + caption_band(n.label) for n in boxes) + _FLOW_GROUP_PAD
         # 1.13.0: never narrower than its caption (spacingLeft 6 + text + pads),
         # so a one-member group does not truncate or overflow its name.
@@ -1660,7 +1662,7 @@ def band_group_cells(
             continue
         x0 = min(n.x for n in boxes) - _BAND_GROUP_PAD
         y0 = min(n.y for n in boxes) - _BAND_GROUP_PAD - _BAND_GROUP_CAPTION
-        x1 = max(n.x + ICON_SIZE for n in boxes) + _BAND_GROUP_PAD
+        x1: float = max(n.x + ICON_SIZE for n in boxes) + _BAND_GROUP_PAD
         y1 = max(n.y + ICON_SIZE + caption_band(n.label) for n in boxes) + _BAND_GROUP_PAD
         # Never truncate the caption: widen the box to the right so the full
         # caption text fits within it (the band group's whole purpose over a
@@ -2140,7 +2142,7 @@ def theme43_legend_placement(
     tops = [b.y for b in boundaries] + [n.y for n in nodes]
     bottoms = [b.y + b.h for b in boundaries] + [n.y + ICON_SIZE for n in nodes]
     # Mode B clears the real body bottom: node captions and edge waypoints too.
-    low = list(bottoms)
+    low: list[float] = list(bottoms)
     low += [n.y + ICON_SIZE + caption_band(n.label) for n in nodes]
     low += [p[1] for e in edges for p in (e.points or ())]
     body_left = min(lefts, default=0)
@@ -2321,7 +2323,7 @@ def build_diagram(
     boundaries = fit_boundary_captions(
         boundaries, nodes, edges, legend_x if legend_mode != "row-below" else None
     )
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "diagram_id": diagram_id,
         "diagram_name": diagram_name,
         "title": title,
@@ -2749,7 +2751,7 @@ def _edge_polyline(e: Edge, boxes: dict[str, tuple[float, float]]) -> list[tuple
         return []
     return (
         [(s[0] + e.exit[0] * ICON_SIZE, s[1] + e.exit[1] * ICON_SIZE)]
-        + [tuple(p) for p in e.points]
+        + [(p[0], p[1]) for p in e.points]
         + [(t[0] + e.entry[0] * ICON_SIZE, t[1] + e.entry[1] * ICON_SIZE)]
     )
 
@@ -2787,7 +2789,7 @@ def _edge_slots(
     is set to the local fill so the line passes behind the name."""
     from rule_engine.geometry import Box, caption_lines, node_caption_box, segment_crosses_box
 
-    boxes = {n.id: (n.x, n.y) for n in nodes}
+    boxes: dict[str, tuple[float, float]] = {n.id: (n.x, n.y) for n in nodes}
     filled = [(i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))]
     captions = {
         n.id: node_caption_box(Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE), n.label)

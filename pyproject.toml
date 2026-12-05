@@ -200,11 +200,3 @@ ignore_missing_imports = true
 no_implicit_optional = true
 warn_unused_ignores = true
 warn_redundant_casts = true
-
-# Ratchet: these modules still fail `mypy` and are excluded for now. Fix a module,
-# delete its line, and the gate then protects it. New modules are checked from day one.
-[[tool.mypy.overrides]]
-module = [
-    "rule_engine.diagram_layout",
-]
-ignore_errors = true
