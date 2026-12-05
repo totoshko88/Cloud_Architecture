@@ -29,21 +29,25 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import yaml
 
@@ -123,6 +127,66 @@ def default_opener() -> urllib.request.OpenerDirector:
 
 
 # ---------------------------------------------------------------------------
+# Bounded retry for transient network failures
+# ---------------------------------------------------------------------------
+
+# 4 attempts, deterministic exponential backoff (no jitter): sleeps of 2s, 4s,
+# 8s between them, 14s of waiting in the worst case. Pins, hash checks and the
+# HTTPS-only rule are untouched: only the transfer itself is retried.
+RETRY_ATTEMPTS = 4
+RETRY_BASE_DELAY = 2.0
+
+_T = TypeVar("_T")
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """True for a network failure worth another attempt.
+
+    HTTP 5xx and 429 retry; every other HTTP status (404, 403, ...) does not.
+    Integrity (``PackPinError``) and HTTPS (``InsecureURLError``) failures are
+    ``RuntimeError`` and never retry.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500 or exc.code == 429
+    return isinstance(
+        exc,
+        urllib.error.URLError
+        | ConnectionError
+        | TimeoutError
+        | socket.gaierror
+        | http.client.IncompleteRead,
+    )
+
+
+def _with_retry(
+    attempt: Callable[[], _T],
+    *,
+    provider: str,
+    attempts: int = RETRY_ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> _T:
+    """Run ``attempt`` up to ``attempts`` times on transient errors.
+
+    The last error is re-raised unchanged, so the final failure message is the
+    one the caller always printed.
+    """
+    for n in range(1, attempts + 1):
+        try:
+            return attempt()
+        except Exception as exc:
+            if n >= attempts or not _is_transient(exc):
+                raise
+            delay = RETRY_BASE_DELAY * 2 ** (n - 1)
+            print(
+                f"  [{provider}] transient error, retrying (attempt {n}/{attempts} failed, "
+                f"waiting {delay:g}s): {exc}",
+                file=sys.stderr,
+            )
+            sleep(delay)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------
 # Download / unpack
 # ---------------------------------------------------------------------------
 
@@ -167,6 +231,8 @@ def _download_verified(
     provider: str = "?",
     opener: urllib.request.OpenerDirector | None = None,
     timeout: int = 120,
+    attempts: int = RETRY_ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Path:
     """Download ``url``, verify against ``pin``, and land it at ``<sha256>.zip``.
 
@@ -197,19 +263,27 @@ def _download_verified(
 
     op = opener or default_opener()
     req = urllib.request.Request(url, headers={"User-Agent": "rule-engine-asset-fetcher"})
-    h = hashlib.sha256()
-    size = 0
     tmp = tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False)  # noqa: SIM115
     tmp_path = Path(tmp.name)
-    try:
+
+    def _stream() -> tuple[Any, int]:
+        # Each attempt restarts from an empty temp file and a fresh digest.
+        tmp.seek(0)
+        tmp.truncate()
+        h = hashlib.sha256()
+        n = 0
         with op.open(req, timeout=timeout) as resp:
             while True:
                 chunk = resp.read(1 << 16)
                 if not chunk:
                     break
                 h.update(chunk)
-                size += len(chunk)
+                n += len(chunk)
                 tmp.write(chunk)
+        return h, n
+
+    try:
+        h, size = _with_retry(_stream, provider=provider, attempts=attempts, sleep=sleep)
         tmp.close()
         actual_sha = h.hexdigest()
         if size != expected_size or actual_sha != expected_sha:
@@ -234,6 +308,8 @@ def _download_no_pin(
     *,
     opener: urllib.request.OpenerDirector | None = None,
     timeout: int = 120,
+    attempts: int = RETRY_ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Path:
     """Download ``url`` over HTTPS with **no** pin to verify against.
 
@@ -255,13 +331,19 @@ def _download_no_pin(
         dir=cache_dir, prefix="download-", suffix=".zip", delete=False
     )
     tmp_path = Path(tmp.name)
-    try:
+
+    def _stream() -> None:
+        tmp.seek(0)
+        tmp.truncate()
         with op.open(req, timeout=timeout) as resp:
             while True:
                 chunk = resp.read(1 << 16)
                 if not chunk:
                     break
                 tmp.write(chunk)
+
+    try:
+        _with_retry(_stream, provider="update-pins", attempts=attempts, sleep=sleep)
         tmp.close()
         return tmp_path
     except BaseException:
