@@ -27,7 +27,7 @@ import copy
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import yaml
 
@@ -170,7 +170,7 @@ def _load_mapping_cached(provider: str) -> dict[str, Any]:
     return data
 
 
-def _require_str(value: Any) -> bool:
+def _require_str(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and value != ""
 
 

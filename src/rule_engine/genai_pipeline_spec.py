@@ -39,7 +39,7 @@ def genai_spec(*, api_global: bool) -> DiagramSpec:
     """
     if api_global:
         # OCI: API Gateway is global/edge (front door in the account edge row).
-        nodes = _NODES
+        nodes: tuple[NodeSpec, ...] = _NODES
     else:
         # GCP: Apigee is regional, so the front door is a member of the region.
         # 1.10.6: nothing else changes. The engine places every regional service

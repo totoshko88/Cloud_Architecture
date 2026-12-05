@@ -154,7 +154,11 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 def _installed_below_pin(installed: str, expected: str | None) -> bool:
     """True when a power pin is set and the installed engine is older than it."""
-    return bool(expected) and _version_tuple(installed) < _version_tuple(expected)
+    return (
+        expected is not None
+        and bool(expected)
+        and _version_tuple(installed) < _version_tuple(expected)
+    )
 
 
 def version_warnings(lock: dict, installed: str, expected: str | None) -> list[str]:

@@ -404,8 +404,8 @@ def _subtree_has_stencil(page: Page, root_id: str) -> bool:
         if cid in seen:
             continue
         seen.add(cid)
-        cell = page.cells.get(cid)
-        if cell is not None and _STENCIL_RE.search(cell.style or ""):
+        found = page.cells.get(cid)
+        if found is not None and _STENCIL_RE.search(found.style or ""):
             return True
         stack.extend(children.get(cid, ()))
     return False

@@ -331,9 +331,10 @@ def assert_version_triple_consistent(repo_root: str | Path) -> str:
     """
     versions = version_triple(repo_root)
     distinct = set(versions.values())
-    if None in distinct or len(distinct) != 1:
+    agreed = distinct.pop() if len(distinct) == 1 else None
+    if agreed is None:
         raise VersionMismatchError(versions)
-    return distinct.pop()
+    return agreed
 
 
 # ---------------------------------------------------------------------------

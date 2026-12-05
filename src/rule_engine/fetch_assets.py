@@ -27,7 +27,7 @@ Exit codes: 0 success; 2 usage/config error; 1 one or more providers failed.
 from __future__ import annotations
 
 import argparse
-import base64
+import binascii
 import hashlib
 import http.client
 import json
@@ -109,7 +109,7 @@ class _HTTPSOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     enforces HTTPS at *every* redirect step, not just the initial URL (R6.2).
     """
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlsplit(newurl).scheme != "https":
             raise InsecureURLError(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -530,7 +530,7 @@ def extract_oci_stencils(library_xml: Path) -> dict[str, dict[str, Any]]:
             continue
         try:
             decoded = _decode_drawio_payload(payload)
-        except (ValueError, zlib.error, base64.binascii.Error):
+        except (ValueError, zlib.error, binascii.Error):
             continue
         out.setdefault(
             slug,
