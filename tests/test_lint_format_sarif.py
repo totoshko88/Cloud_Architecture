@@ -37,9 +37,24 @@ def _f(rule: str, severity: str, offenders=(), reason: str = "r") -> dict:
     return {"rule": rule, "severity": severity, "offenders": list(offenders), "reason": reason}
 
 
+VERSION_PLACEHOLDER = "<engine-version>"
+
+
+def _with_placeholder_version(out: str) -> str:
+    """Swap the engine version for a stable placeholder, keeping the bytes otherwise."""
+    log = json.loads(out)
+    log["runs"][0]["tool"]["driver"]["version"] = VERSION_PLACEHOLDER
+    return dumps(log) + ("\n" if out.endswith("\n") else "")
+
+
 def test_format_sarif_matches_golden(capsys, monkeypatch):
     out = _run(capsys, monkeypatch, "--file", EXAMPLE, "--format", "sarif")
-    assert out == GOLDEN.read_text(encoding="utf-8")
+    assert json.loads(out)["runs"][0]["tool"]["driver"]["version"] == rule_engine.__version__
+    assert _with_placeholder_version(out) == GOLDEN.read_text(encoding="utf-8")
+
+
+def test_sarif_golden_pins_no_engine_version():
+    assert rule_engine.__version__ not in GOLDEN.read_text(encoding="utf-8")
 
 
 def test_sarif_structure(capsys, monkeypatch):

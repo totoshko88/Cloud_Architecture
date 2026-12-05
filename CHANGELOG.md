@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Changed
+- **The SARIF golden no longer pins the engine version.** `tests/fixtures/lint_sarif_generic_01.sarif` holds `<engine-version>` in `tool.driver.version`; `test_format_sarif_matches_golden` swaps the real value for the placeholder before the byte comparison and asserts separately that it equals `rule_engine.__version__`, so `release.py bump` no longer breaks it. New guard `tests/test_no_version_pinned_fixtures.py` fails when a tracked file under `tests/fixtures` or `examples` contains the current version. SARIF output is unchanged.
+
 ## [1.17.0] - 2026-12-05
 **Theme: release.py tag check, SARIF output, edge-protocol clean examples.** Also a mypy ratchet for the layout package and a C901 ratchet lowered from 75 to 44. One deliberate golden change: 16 `.drawio` files and their 16 `.drawio.png` rasters under `examples/` (aws/01, aws/02 landscape and summary, aws/03, azure/01, azure/02 landscape and summary, cross-cloud/01, gcp/01, gcp/02 landscape and summary, kubernetes/01 landscape and summary, oci/01, oci/02 landscape and summary) change only in the text of one `Flow` cell, so `edge-protocol` is quiet on the examples; no geometry or edge changes, every other example is byte-identical (`scripts/regen_examples.py --check` fresh under `PYTHONHASHSEED` 0 and 1). After `release.py bump`, run `pip install -e .` in your checkout.
 ### Added
