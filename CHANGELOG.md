@@ -4,6 +4,7 @@ All notable changes to the Rule Engine are recorded here, per released version, 
 
 ## [Unreleased]
 ### Changed
+- **The icon-pack fetcher retries transient network errors.** `_download_verified` and `_download_no_pin` (`src/rule_engine/fetch_assets.py`) make up to 4 attempts with fixed 2s/4s/8s backoff (no jitter, 14s of waiting at most) on `URLError`, `ConnectionError`, `TimeoutError`, DNS errors, truncated reads and HTTP 5xx/429, and log each retry to stderr as `[provider] transient error, retrying (attempt N/4 ...)`. HTTP 4xx other than 429, a pin/hash mismatch and a non-HTTPS URL or redirect are never retried; HTTPS-only, the pinned sha256/size check and the final error message and exit code are unchanged. Each attempt restarts from an empty temp file and a fresh digest. Cause: a one-off `[Errno 101] Network is unreachable` failed the `determinism` job on PR #47. Tests: `tests/test_fetch_assets_retry.py`.
 - **The SARIF golden no longer pins the engine version.** `tests/fixtures/lint_sarif_generic_01.sarif` holds `<engine-version>` in `tool.driver.version`; `test_format_sarif_matches_golden` swaps the real value for the placeholder before the byte comparison and asserts separately that it equals `rule_engine.__version__`, so `release.py bump` no longer breaks it. New guard `tests/test_no_version_pinned_fixtures.py` fails when a tracked file under `tests/fixtures` or `examples` contains the current version. SARIF output is unchanged.
 
 ## [1.17.0] - 2026-12-05
