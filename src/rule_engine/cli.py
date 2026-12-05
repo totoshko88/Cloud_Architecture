@@ -27,8 +27,9 @@ Options
 --workspace-root PATH
     Override the workspace root used to locate the ruleset and to scan for
     artifacts (defaults to the current working directory).
---format {text,json}
-    Output format (default ``text``). ``json`` emits the full lint result list
+--format {text,json,sarif}
+    Output format (default ``text``). ``sarif`` emits a SARIF 2.1.0 log
+    (``rule_engine.sarif``) for code-scanning tools. ``json`` emits the full lint result list
     on stdout instead of the human-readable ``[BLOCKED]``/``[OK]`` lines. Every
     record carries ``file``, ``label`` and ``findings``; each finding carries
     ``rule`` (the stable code), ``severity``, ``offenders`` (cell ids) and
@@ -1351,10 +1352,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "sarif"),
         default="text",
         help="output format (default: text); json is the machine-readable "
-        "result list described by schemas/lint-output.schema.json",
+        "result list described by schemas/lint-output.schema.json; "
+        "sarif is a SARIF 2.1.0 log",
     )
     parser.add_argument(
         "--today",
@@ -1406,7 +1408,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     today = today or date.today().isoformat()
 
     workspace_root = args.workspace_root or os.getcwd()
-    as_json = args.json or args.format == "json"
+    as_sarif = args.format == "sarif"
+    as_json = args.json or args.format == "json" or as_sarif
 
     # R10.2 / Requirement 7 AC14: the Lint_CLI and the Contract locate the
     # ruleset the same way and fail closed when it is absent. ``require_ruleset``
@@ -1414,7 +1417,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # raises ``RulesetUnavailableError``, which maps to exit 2 — every artifact
     # is blocked from publication, and no output is emitted.
     try:
-        require_ruleset(workspace_root=workspace_root)
+        ruleset_path = require_ruleset(workspace_root=workspace_root)
     except RulesetUnavailableError as exc:
         print(
             f"rule-engine-lint: {exc}. Every artifact is blocked from publication.",
@@ -1483,7 +1486,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if as_json:
         json_results.sort(key=lambda r: (str(r["file"]), str(r.get("label") or "")))
-        print(json.dumps(json_results, indent=2, sort_keys=True))
+        if as_sarif:
+            from .sarif import build_sarif, dumps
+
+            with open(ruleset_path, encoding="utf-8") as fh:
+                print(dumps(build_sarif(json_results, fh.read(), workspace_root)))
+        else:
+            print(json.dumps(json_results, indent=2, sort_keys=True))
 
     return EXIT_BLOCKED if any_failed else EXIT_OK
 

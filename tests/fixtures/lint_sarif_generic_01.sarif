@@ -1,0 +1,826 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "kind": "member",
+                  "name": "e7"
+                },
+                {
+                  "kind": "member",
+                  "name": "tool-invoker"
+                }
+              ],
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "examples/generic/01-generic-reference-architecture.drawio",
+                  "uriBaseId": "%SRCROOT%"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "edge-crosses-own-label"
+          },
+          "ruleId": "edge-crosses-label",
+          "ruleIndex": 22
+        }
+      ],
+      "tool": {
+        "driver": {
+          "name": "rule-engine-lint",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "access-aggregation",
+              "name": "access-aggregation",
+              "shortDescription": {
+                "text": "An access diagram (companion diagram_type resolves to TypeProfile.lint_profile == access) whose drawn node count exceeds the access profile's node_cap (default..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "arrow-style",
+              "name": "arrow-style",
+              "shortDescription": {
+                "text": "A diagram edge uses a filled/heavy arrowhead (or an unspecified head that defaults to filled), or a stroke width below 1pt."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "back-edges",
+              "name": "back-edges",
+              "shortDescription": {
+                "text": "At least 3 edges, and more than a third of the routable edges, run against the flow axis (target wholly left of its source;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "canvas-quality",
+              "name": "canvas-quality",
+              "shortDescription": {
+                "text": "A lint-clean diagram that nonetheless wastes the canvas or runs a wild aspect (Theme 25)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "collinear-edges",
+              "name": "collinear-edges",
+              "shortDescription": {
+                "text": "Two unrelated edges whose parallel legs (each at least two grid steps long) sit under two grid steps apart with overlapping extents, so the two lines read as..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "colour-blind",
+              "name": "colour-blind",
+              "shortDescription": {
+                "text": "Two semantic colours (edge strokes, overlay rings, overlay-marked boxes) that are distinct to normal vision (CIE76 \u0394E \u2265 25) but merge (\u0394E < 10) under a..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "companion-doc",
+              "name": "companion-doc",
+              "shortDescription": {
+                "text": "A .drawio file has no matching .diagram.md Companion Document."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "companion-elements",
+              "name": "companion-elements",
+              "shortDescription": {
+                "text": "On a flow diagram with a companion .diagram.md:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "companion-marker-ref",
+              "name": "companion-marker-ref",
+              "shortDescription": {
+                "text": "The companion prose (outside ## Flow, fenced code and backticks) cites a marker number ((10), marker 7, step 3, flow 2) that is neither a Flow step nor an edge..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "container-caption-overflow",
+              "name": "container-caption-overflow",
+              "shortDescription": {
+                "text": "A Boundary container's caption (longest line x 7.0px/char + the style's spacingLeft + spacingRight + 2 x spacing) is wider than the box, so the text runs past..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "container-dead-space",
+              "name": "container-dead-space",
+              "shortDescription": {
+                "text": "A Boundary container is sized far larger than its direct children:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "container-overlap",
+              "name": "container-overlap",
+              "shortDescription": {
+                "text": "Two sibling (non-nested) Boundary/Network-Boundary containers overlap."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "container-padding",
+              "name": "container-padding",
+              "shortDescription": {
+                "text": "A container border sits flush against or straddles a child node (no grid-step padding), reason padding;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "container-style",
+              "name": "container-style",
+              "shortDescription": {
+                "text": "A Boundary / Network Boundary container that is recognised as one of its provider's declared containers (by its AWS grIcon, else its..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "corridor-sharing",
+              "name": "corridor-sharing",
+              "shortDescription": {
+                "text": "Two unrelated long edges run in the same straight horizontal/vertical corridor (same grid line, overlapping extent)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "data-classification",
+              "name": "data-classification",
+              "shortDescription": {
+                "text": "A dataflow diagram (companion diagram_type resolves to TypeProfile.lint_profile == dataflow) names a data store flagged as PII..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "detour-hook",
+              "name": "detour-hook",
+              "shortDescription": {
+                "text": "An edge's routed (Manhattan) length exceeds 2.5 \u00d7 the straight Manhattan distance between its contacts \u2014 it loops out and back instead of going where it is..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-approach",
+              "name": "edge-approach",
+              "shortDescription": {
+                "text": "Two consecutive points of a route are not axis-aligned (diagonal-leg), or the leg touching a contact does not meet its face head-on (exit-leg-\u2026 / entry-leg-\u2026)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-bends",
+              "name": "edge-bends",
+              "shortDescription": {
+                "text": "An edge with more than 5 direction changes (the shipped examples peak at 4)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-bidirectional",
+              "name": "edge-bidirectional",
+              "shortDescription": {
+                "text": "A diagram edge is double-headed:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crosses-container",
+              "name": "edge-crosses-container",
+              "shortDescription": {
+                "text": "A routed edge's polyline passes through the interior of a Boundary container that neither endpoint belongs to \u2014 e.g."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crosses-container-label",
+              "name": "edge-crosses-container-label",
+              "shortDescription": {
+                "text": "A routed edge's polyline runs along a Boundary container's top caption band (a corridor slicing a vpc-\u2026/az-\u2026 label)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crosses-label",
+              "name": "edge-crosses-label",
+              "shortDescription": {
+                "text": "A routed edge's polyline crosses an unrelated node's label band (the caption strip drawn beneath the icon, as wide as its text at 7.0px/char and never narrower..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crosses-legend",
+              "name": "edge-crosses-legend",
+              "shortDescription": {
+                "text": "A routed edge runs through, or along within one grid step of, a Flow / Legend box."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crosses-title",
+              "name": "edge-crosses-title",
+              "shortDescription": {
+                "text": "A routed edge runs through, or along within one grid step of, the reserved title band at the top of the canvas (the title text cell)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crossing-avoidable",
+              "name": "edge-crossing-avoidable",
+              "shortDescription": {
+                "text": "A crossing that a single legal face swap removes:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-crossing-excess",
+              "name": "edge-crossing-excess",
+              "shortDescription": {
+                "text": "The diagram's edge-crossing count exceeds a per-diagram cap proportional to the edge count (ceil(0.25 \u00d7 E)), reason crossings-over-cap:X/E."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-direction",
+              "name": "edge-direction",
+              "shortDescription": {
+                "text": "An edge with explicit contact points does not exit its source right/bottom and enter its target left/top."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-endpoint",
+              "name": "edge-endpoint",
+              "shortDescription": {
+                "text": "An edge references a non-existent source/target, or has neither (missing-source, missing-target, dangling-source:<id>, dangling-target:<id>)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-escapes-container",
+              "name": "edge-escapes-container",
+              "shortDescription": {
+                "text": "A routed edge whose two endpoints share a Boundary container leaves that container's interior \u2014 a run stepping out of the innermost box holding both endpoints..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-float",
+              "name": "edge-float",
+              "shortDescription": {
+                "text": "An edge declares no explicit exit/entry contact point (floats its connection to the perimeter router)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-jog",
+              "name": "edge-jog",
+              "shortDescription": {
+                "text": "An edge between two directly facing nodes (the next node on the same row, or directly below in the same column, with nothing between) is drawn with a jog..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-label",
+              "name": "edge-label",
+              "shortDescription": {
+                "text": "A diagram edge has no non-empty label."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-on-container-border",
+              "name": "edge-on-container-border",
+              "shortDescription": {
+                "text": "A routed edge has a long, axis-aligned leg that coincides with a Boundary container border it does not belong to \u2014 a grid-aligned corridor (a whole grid..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-protocol",
+              "name": "edge-protocol",
+              "shortDescription": {
+                "text": "An edge whose endpoints sit in different Boundary container sets (it crosses a VPC, subnet, account, region or trust-zone border) and whose label, or the Flow..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "edge-routing",
+              "name": "edge-routing",
+              "shortDescription": {
+                "text": "A diagram edge is not orthogonally routed, crosses a node icon, shares a corridor with a parallel edge, overlaps a label/legend, or two edges leave/enter one..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "entry-thirds",
+              "name": "entry-thirds",
+              "shortDescription": {
+                "text": "More than three edges arrive on one target face, or two arrivals on one face sit closer than ~\u2155 of the face (they stack on one contact point \u2014 the entry-side..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "exit-thirds",
+              "name": "exit-thirds",
+              "shortDescription": {
+                "text": "A node fans out more than three edges on one side, or two same-side exits sit closer than ~\u2155 of the side (they merge into one doubled line)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "flow-legend",
+              "name": "flow-legend",
+              "shortDescription": {
+                "text": "A diagram uses numeric flow markers on edges but has no Flow legend cell covering every marker (reason uncovered-markers:<N,...>, offenders marker-<N>)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "flow-step-undrawn",
+              "name": "flow-step-undrawn",
+              "shortDescription": {
+                "text": "A numbered Flow step (N."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "frontmatter",
+              "name": "frontmatter",
+              "shortDescription": {
+                "text": "A generated KB document breaks the kb-frontmatter.md contract:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "geometric-containment",
+              "name": "geometric-containment",
+              "shortDescription": {
+                "text": "A node drawn geometrically INSIDE a Boundary it is not a structural member of (Theme 27) \u2014 the \"lint-clean but structurally wrong\" class, e.g."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "graph-islands",
+              "name": "graph-islands",
+              "shortDescription": {
+                "text": "A landscape whose connected nodes split into more than one connected component (islands with no edge between them)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "grid-alignment",
+              "name": "grid-alignment",
+              "shortDescription": {
+                "text": "A diagram node's absolute x or y is not a whole multiple of the grid step (default 10)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "icon-resolved",
+              "name": "icon-resolved",
+              "shortDescription": {
+                "text": "A diagram icon is an unresolved placeholder, or a resIcon/grIcon/azure2/OCI-slug reference is an unknown id per the committed manifests (aws4-icons.json..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "indistinguishable-role-glyphs",
+              "name": "indistinguishable-role-glyphs",
+              "shortDescription": {
+                "text": "Two or more different roles on one canvas draw the same glyph, or near-identical ones (the mapping's glyph_family), and at least two of those roles carry no..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "ip-range",
+              "name": "ip-range",
+              "shortDescription": {
+                "text": "On-diagram text in a Network_Diagram carries a public IP literal (a routable global IPv4/IPv6 that is neither a documentation range \u2014 192.0.2.0/24..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "legend-boundary-coverage",
+              "name": "legend-boundary-coverage",
+              "shortDescription": {
+                "text": "A Legend names a boundary that is not drawn:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "legend-placement",
+              "name": "legend-placement",
+              "shortDescription": {
+                "text": "A Flow / Legend box does not sit in the right margin, at least one grid step past the outermost container's right edge, or overlaps a Boundary container, or is..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "legend-present",
+              "name": "legend-present",
+              "shortDescription": {
+                "text": "A diagram has no Legend, identified structurally (a text cell whose first non-empty line is Legend) rather than by any occurrence of the word legend."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "line-contrast",
+              "name": "line-contrast",
+              "shortDescription": {
+                "text": "An edge's strokeColor (default #000000) has a contrast ratio below 3:1 against the white page (WCAG 1.4.11)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "marker-collision",
+              "name": "marker-collision",
+              "shortDescription": {
+                "text": "Two edge flow-markers (the numbered labels) render closer than the merge threshold (MARKER_MIN_SEP = 24px) and overprint into one number."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "marker-label-collision",
+              "name": "marker-label-collision",
+              "shortDescription": {
+                "text": "A numbered flow-marker's rendered anchor falls inside a node's caption rectangle (centred under the icon, as wide as its text at 7.0px/char), so the number..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "marker-on-container-border",
+              "name": "marker-on-container-border",
+              "shortDescription": {
+                "text": "A numbered flow-marker's rendered anchor falls strictly closer than MARKER_BORDER_CLEARANCE = 16px (the 10px badge radius + 6px;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "marker-on-container-caption",
+              "name": "marker-on-container-caption",
+              "shortDescription": {
+                "text": "A numbered flow-marker's rendered anchor falls inside a Boundary container's left-aligned caption text box (container_caption_geom, inclusive with AXIS_EPS)..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "marker-on-group-border",
+              "name": "marker-on-group-border",
+              "shortDescription": {
+                "text": "A numbered flow-marker's rendered anchor falls strictly closer than MARKER_BORDER_CLEARANCE (16px) to the frame of a decorative flowgroup- / bandgroup- box..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "mermaid-type",
+              "name": "mermaid-type",
+              "shortDescription": {
+                "text": "Mermaid is used for a diagram type other than sequence, flow, or state."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "min-font-size",
+              "name": "min-font-size",
+              "shortDescription": {
+                "text": "A diagram carries on-diagram text below the 12px minimum font size."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "node-connectivity",
+              "name": "node-connectivity",
+              "shortDescription": {
+                "text": "A role-bearing node is drawn with zero incident edges and carries no overlay marker explaining why."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "node-count",
+              "name": "node-count",
+              "shortDescription": {
+                "text": "Too many nodes for the diagram class:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "node-label-length",
+              "name": "node-label-length",
+              "shortDescription": {
+                "text": "A service-node label exceeds the length cap:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "node-naming",
+              "name": "node-naming",
+              "shortDescription": {
+                "text": "Two nodes with the same normalised label under one container (reason duplicate-labels:<labels>), or a diagram whose multi-word or identifier labels use two or..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "node-overlap",
+              "name": "node-overlap",
+              "shortDescription": {
+                "text": "Two diagram node icon boxes overlap (intersecting rectangles), reason overlap;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "node-quote",
+              "name": "node-quote",
+              "shortDescription": {
+                "text": "A non-draw.io (.puml/.mmd) node identifier contains a space or any character outside [A-Za-z0-9_-] and is not enclosed in double quotes."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "orphan-landscape",
+              "name": "orphan-landscape",
+              "shortDescription": {
+                "text": "A landscape-class diagram declares no valid summary_of cross-link to a flow summary."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "overlay-legend-coverage",
+              "name": "overlay-legend-coverage",
+              "shortDescription": {
+                "text": "A diagram carries an overlay marker (findings/state vocabulary) whose term does not appear as a whole token in a Legend line."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "overlay-rendered",
+              "name": "overlay-rendered",
+              "shortDescription": {
+                "text": "The Legend and the canvas disagree about an overlay (1.14.0, RE-FB-001):"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "parse-error",
+              "name": "parse-error",
+              "shortDescription": {
+                "text": "A .drawio file does not parse as XML, a Diagram_Page cannot be decompressed, geometry construction raises, or the document declares a DTD / entity."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "scope-placement",
+              "name": "scope-placement",
+              "shortDescription": {
+                "text": "A node drawn geometrically inside a boundary stricter than its EFFECTIVE role scope allows, independent of the declared container (1.11.0 ITEM A):"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "secret-safety",
+              "name": "secret-safety",
+              "shortDescription": {
+                "text": "A snapshot file (any text file under inventory-, not only .json) carries a secret detected from parsed content \u2014 a credential-suffixed key or a secret-shaped..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "sibling-size-uniformity",
+              "name": "sibling-size-uniformity",
+              "shortDescription": {
+                "text": "Sibling Boundary containers (same tightest parent) aligned in a column (left edges within one grid step) or a row (tops within one grid step) that hold the..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "id": "source-format",
+              "name": "source-format",
+              "shortDescription": {
+                "text": "A diagram is authored in a non-canonical source (.puml / .mmd);"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "stale-diagram",
+              "name": "stale-diagram",
+              "shortDescription": {
+                "text": "The companion's next_review_date is before the date injected by the caller (--today, default today's local date, resolved only in the CLI)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "structural-integrity",
+              "name": "structural-integrity",
+              "shortDescription": {
+                "text": "An edge source/target id resolves to no placeable box (edge-unresolved-source/-target), or a node carries a non-positive-area geometry (node-no-geometry)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "supporting-data-edges",
+              "name": "supporting-data-edges",
+              "shortDescription": {
+                "text": "A node marked overlay=supporting (an ops / observability service declared NOT a data-flow step) carries at least one edge whose label is a numbered flow marker..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "text-contrast",
+              "name": "text-contrast",
+              "shortDescription": {
+                "text": "A labelled cell's fontColor (default #000000) has a WCAG 2.x contrast ratio below 4.5:1 (3:1 for large text:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "text-padding",
+              "name": "text-padding",
+              "shortDescription": {
+                "text": "A filled+stroked text/legend/note box does not set uniform inner padding (spacing{Left,Right,Top,Bottom})."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "title-versioned",
+              "name": "title-versioned",
+              "shortDescription": {
+                "text": "A diagram title cell has no version identifier or no date, matched structurally against the full title format (not a vN token appearing anywhere)."
+              }
+            }
+          ],
+          "version": "1.16.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}
