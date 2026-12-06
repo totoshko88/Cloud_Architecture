@@ -1,0 +1,65 @@
+# Static IaC ingest (`rule-engine-ingest`)
+
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. This first version reads **CloudFormation** (YAML or JSON). Terraform, Bicep, SAM and VPC/subnet containers are not part of it.
+
+## Use
+
+```bash
+rule-engine-ingest --from cloudformation --input stack.yaml --out out/ \
+    --boundary-id my-stack --region eu-west-1
+rule-engine-check-snapshot --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
+rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000 \
+    --provider aws --type landscape --relationships out/relationships.json --out out/diagram
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--input FILE` | Template file, repeatable. Regular files only; symbolic links, directories and missing files are refused. |
+| `--out DIR` | Receives `inventory-aws-<boundary>-<region>-<stamp>/` and `relationships.json`. Nothing is overwritten. |
+| `--boundary-id`, `--region` | Folder-name segments and manifest values (`cloudformation`, `unspecified` by default). Letters, digits, `_ . -`. |
+| `--stamp YYYY-MM-DD_HHMM` | Folder stamp. Default is the fixed `2026-01-01_0000`, never the clock, so output is reproducible. |
+| `--strict-types` | Exit 2 when any resource type is unmapped. |
+| `--max-bytes`, `--max-resources` | Input budgets (10 MiB, 5000). |
+
+Exit codes: `0` written, `2` usage error, unsafe or over-budget input, or `--strict-types` with an unmapped type. A summary goes to stderr; the paths of the Snapshot and of `relationships.json` go to stdout.
+
+## What is written
+
+- Domain files such as `compute.json` and `storage.json` (`{"service": ..., "resources": [...]}`) and one `resources/<domain>-<id>/resource.json` per drawn resource, in the Normalized Resource shape. `id` and `name` are the template's logical id. `resource_type` comes from `mappings/iac-types.yaml`.
+- `00-MANIFEST.md` with the seven mandatory fields and an exact `file_count`.
+- `failures.json`: `failures` lists every resource that is **not drawn** with its reason (`unmapped`, `ignored`, `plumbing`, `container`, `opaque-nested-stack`); `notes` lists template-level findings (`conditional`, `unresolved-reference`, `unknown-tag`, `transform-not-expanded`). Every template resource is either drawn or in `failures`, never both and never neither. The Snapshot gate and `rule-engine-reconcile` skip this file.
+- `relationships.json` next to the Snapshot folder (not inside it, because the Snapshot gate counts list items in every root JSON file): a list of `{source, target, label, kind}`. `rule-engine-draw` reads `source`, `target` and `label`.
+
+## Type table
+
+`mappings/iac-types.yaml` has one row per native type, with exactly one of `role` (drawn, plus the `domain` file it lands in), `container`, `plumbing`, `ignore` or `opaque`. It holds CloudFormation (`AWS::...`) and Terraform (`aws_...`) spellings; only the first is read today. A type that is not listed is reported as `unmapped`. It is never drawn as a look-alike icon and never dropped silently. Where `profiles/terminology.yaml` also resolves a type, a test checks that both give the same role. To add a type, add a row; no code changes.
+
+## Edges
+
+A reference becomes an edge only between two **drawn** resources.
+
+- Direct reference (`Ref`, `Fn::GetAtt`, `Fn::Sub`): the referencing resource is the source (`kind: reference`, label `uses`).
+- Through **plumbing** (listener, target group, record set, event-source mapping): the plumbing is not a node. The drawn resources it connects are joined from the earlier lane to the later one, and not at all inside one lane (`kind: via-plumbing`, label `routes to`).
+- Identity, control and container resources (`ignore`, `container`) never carry an edge. `DependsOn` is ordering and is not an edge. One edge per pair of resources.
+
+Edges carry a text label on purpose. `rule-engine-draw` turns a missing label into a numbered marker but writes no Flow list for it, and a numbered marker without a Flow list is a `flow-legend` ERROR.
+
+## Safety
+
+The parser reads bytes and builds data. It does not fetch, run or evaluate anything.
+
+- YAML goes through a `SafeLoader` subclass. Short-form tags (`!Ref`, `!GetAtt`, `!Sub`, ...) are mapped to their long form; an unknown tag is kept and reported. `!!python/...` tags are refused.
+- Budgets are checked before the document is built: file size, nesting depth (50) and the number of nodes **counting every visit of an aliased node** (200000), which stops alias bombs and recursive aliases. Duplicate keys, multiple YAML documents and a repeated logical id across files are refused.
+- No template value is copied into the Snapshot. A resource keeps its logical id, its type, literal `Tags` (redacted) and a SHA-256 digest of its properties computed with secret-named keys dropped. Parameter defaults, including `NoEcho` ones, are never read.
+- Before anything is written, every file is checked with the shared secret detector; a hit aborts with exit 2 and nothing is written.
+- `tests/test_iac_security_guards.py` scans the package source: no `subprocess`, `socket`, `urllib`, `os`, `eval`, `exec`, `yaml.load`, and only the input reader and the type table open files.
+
+## Known limits
+
+- **Flat diagram.** There are no VPC, subnet or AZ boxes. `AWS::EC2::VPC` and `Subnet` are reported as `container`. `rule-engine-draw` draws one account box and, from a Snapshot, no containers.
+- **Types without a role** (DynamoDB, SNS, API Gateway, ECS, NAT/IGW and others) are reported, not drawn, because the engine has 16 roles. They need a wider role vocabulary first.
+- **More than 50 drawn resources**: `rule-engine-draw --type landscape` refuses with a split request. Collapsing replicas and splitting by VPC is not implemented.
+- `Condition` resources are drawn as normal and noted; there is no overlay for "may not exist" yet. `Transform` (SAM) is not expanded, nested stacks are not fetched, `Fn::ForEach` and `Fn::Transform` are not expanded.
+- Unconnected nodes are common (a bucket nothing references) and give `node-connectivity` / `graph-islands` WARNINGs. They are not hidden or linked by invented edges.
+- The raster export of `rule-engine-draw` needs the draw.io CLI and the icon packs and is skipped when they are absent; the `.drawio` and `.diagram.md` are still written.
+- Reference-derived edges are a reading of the template, not a statement about runtime traffic.

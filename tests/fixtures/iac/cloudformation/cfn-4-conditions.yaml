@@ -1,0 +1,34 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Condition, nested stack, unresolved reference, unknown tag, Fn::Sub
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+Conditions:
+  IsProd: !Equals [!Ref Env, prod]
+Resources:
+  Replica:
+    Type: AWS::RDS::DBInstance
+    Condition: IsProd
+    Properties:
+      Engine: postgres
+  Primary:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+  Child:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: https://example.invalid/child.yaml
+  App:
+    Type: AWS::Lambda::Function
+    Properties:
+      Environment:
+        Variables:
+          PRIMARY: !Sub "postgres://${Primary}/app"
+          LITERAL: !Sub "${!NotAReference}"
+          MISSING: !Ref NoSuchResource
+          REGION: !Ref AWS::Region
+          ENV: !Ref Env
+          MAGIC: !Frobnicate something
