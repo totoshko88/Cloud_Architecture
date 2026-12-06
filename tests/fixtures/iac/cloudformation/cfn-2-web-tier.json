@@ -1,0 +1,51 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "The web tier of cfn-1, written in JSON with the long intrinsic forms",
+  "Parameters": {
+    "DbPassword": {"Type": "String", "NoEcho": true}
+  },
+  "Resources": {
+    "Vpc": {"Type": "AWS::EC2::VPC", "Properties": {"CidrBlock": "10.0.0.0/16"}},
+    "Distribution": {
+      "Type": "AWS::CloudFront::Distribution",
+      "Properties": {
+        "DistributionConfig": {
+          "Enabled": true,
+          "Origins": [{"Id": "alb", "DomainName": {"Fn::GetAtt": ["LoadBalancer", "DNSName"]}}]
+        }
+      }
+    },
+    "LoadBalancer": {"Type": "AWS::ElasticLoadBalancingV2::LoadBalancer", "Properties": {}},
+    "Listener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {"Ref": "LoadBalancer"},
+        "DefaultActions": [{"Type": "forward", "TargetGroupArn": {"Ref": "TargetGroup"}}]
+      }
+    },
+    "TargetGroup": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {"VpcId": {"Ref": "Vpc"}}
+    },
+    "WebServers": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "Properties": {"MinSize": "2", "MaxSize": "4", "TargetGroupARNs": [{"Ref": "TargetGroup"}]}
+    },
+    "Database": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {"Engine": "postgres", "MasterUserPassword": {"Ref": "DbPassword"}}
+    },
+    "AssetsBucket": {"Type": "AWS::S3::Bucket"},
+    "Worker": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Environment": {
+          "Variables": {
+            "BUCKET": {"Ref": "AssetsBucket"},
+            "DB_HOST": {"Fn::GetAtt": ["Database", "Endpoint.Address"]}
+          }
+        }
+      }
+    }
+  }
+}

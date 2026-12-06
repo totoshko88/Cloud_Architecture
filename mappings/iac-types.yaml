@@ -1,0 +1,111 @@
+# IaC native type -> how `rule-engine-ingest` treats it (PR 1: CloudFormation).
+#
+# One row per spelling. Exactly one of these keys per row:
+#   role:      one of the 16 diagram roles (constants.RESOURCE_TYPES); the
+#              resource becomes a Snapshot resource and is drawn. `domain` names
+#              the <domain>.json file it lands in (inventory-standards.md §6).
+#   container: a network/grouping resource (VPC, subnet). Not drawn in PR 1
+#              (no topology yet); reported in failures.json as `container`.
+#   plumbing:  glue (listener, target group, record set, event-source mapping).
+#              Never a node: the drawn resources it connects are joined instead.
+#   ignore:    identity/control/attachment resources that are never a node and
+#              never carry an edge (IAM, security groups, log groups, ...).
+#   opaque:    a nested stack that is not fetched; reported, never expanded.
+# A type that is not listed is `unmapped`: reported in failures.json, never
+# drawn as a look-alike and never dropped silently.
+#
+# Terraform `aws_*` spellings sit next to the CloudFormation ones so a later
+# Terraform front end only adds a parser. Where profiles/terminology.yaml also
+# resolves a type, a test asserts both give the same role.
+aws:
+  # ---- drawn roles -------------------------------------------------------
+  AWS::EC2::Instance: {role: compute_instance, domain: compute}
+  AWS::AutoScaling::AutoScalingGroup: {role: compute_instance, domain: compute}
+  AWS::Lambda::Function: {role: serverless_fn, domain: serverless}
+  AWS::S3::Bucket: {role: object_store, domain: storage}
+  AWS::EFS::FileSystem: {role: file_system, domain: storage}
+  AWS::RDS::DBInstance: {role: managed_sql, domain: database}
+  AWS::RDS::DBCluster: {role: managed_sql, domain: database}
+  AWS::ElastiCache::CacheCluster: {role: cache, domain: database}
+  AWS::ElastiCache::ReplicationGroup: {role: cache, domain: database}
+  AWS::SQS::Queue: {role: message_queue, domain: messaging}
+  AWS::SecretsManager::Secret: {role: secrets_store, domain: secrets}
+  AWS::EKS::Cluster: {role: managed_k8s, domain: containers}
+  AWS::Bedrock::Agent: {role: llm_platform, domain: ai}
+  AWS::CloudFront::Distribution: {role: cdn, domain: edge}
+  AWS::Route53::HostedZone: {role: dns, domain: edge}
+  AWS::WAFv2::WebACL: {role: waf, domain: edge}
+  AWS::ElasticLoadBalancingV2::LoadBalancer: {role: lb, domain: loadbalancing}
+  AWS::ElasticLoadBalancing::LoadBalancer: {role: lb, domain: loadbalancing}
+  aws_instance: {role: compute_instance, domain: compute}
+  aws_autoscaling_group: {role: compute_instance, domain: compute}
+  aws_lambda_function: {role: serverless_fn, domain: serverless}
+  aws_s3_bucket: {role: object_store, domain: storage}
+  aws_efs_file_system: {role: file_system, domain: storage}
+  aws_db_instance: {role: managed_sql, domain: database}
+  aws_rds_cluster: {role: managed_sql, domain: database}
+  aws_elasticache_cluster: {role: cache, domain: database}
+  aws_elasticache_replication_group: {role: cache, domain: database}
+  aws_sqs_queue: {role: message_queue, domain: messaging}
+  aws_secretsmanager_secret: {role: secrets_store, domain: secrets}
+  aws_eks_cluster: {role: managed_k8s, domain: containers}
+  aws_cloudfront_distribution: {role: cdn, domain: edge}
+  aws_route53_zone: {role: dns, domain: edge}
+  aws_wafv2_web_acl: {role: waf, domain: edge}
+  aws_lb: {role: lb, domain: loadbalancing}
+  aws_alb: {role: lb, domain: loadbalancing}
+  aws_elb: {role: lb, domain: loadbalancing}
+
+  # ---- containers (not drawn yet) ---------------------------------------
+  AWS::EC2::VPC: {container: vpc}
+  AWS::EC2::Subnet: {container: subnet}
+  aws_vpc: {container: vpc}
+  aws_subnet: {container: subnet}
+
+  # ---- plumbing: joins the drawn resources it connects -------------------
+  AWS::ElasticLoadBalancingV2::Listener: {plumbing: true}
+  AWS::ElasticLoadBalancingV2::ListenerRule: {plumbing: true}
+  AWS::ElasticLoadBalancingV2::TargetGroup: {plumbing: true}
+  AWS::Route53::RecordSet: {plumbing: true}
+  AWS::Route53::RecordSetGroup: {plumbing: true}
+  AWS::Lambda::EventSourceMapping: {plumbing: true}
+  AWS::SNS::Subscription: {plumbing: true}
+  aws_lb_listener: {plumbing: true}
+  aws_lb_target_group: {plumbing: true}
+  aws_lb_target_group_attachment: {plumbing: true}
+  aws_route53_record: {plumbing: true}
+  aws_lambda_event_source_mapping: {plumbing: true}
+
+  # ---- ignored: identity, control, attachments ---------------------------
+  AWS::IAM::Role: {ignore: true}
+  AWS::IAM::Policy: {ignore: true}
+  AWS::IAM::ManagedPolicy: {ignore: true}
+  AWS::IAM::InstanceProfile: {ignore: true}
+  AWS::EC2::SecurityGroup: {ignore: true}
+  AWS::EC2::SecurityGroupIngress: {ignore: true}
+  AWS::EC2::SecurityGroupEgress: {ignore: true}
+  AWS::EC2::RouteTable: {ignore: true}
+  AWS::EC2::Route: {ignore: true}
+  AWS::EC2::SubnetRouteTableAssociation: {ignore: true}
+  AWS::EC2::VPCGatewayAttachment: {ignore: true}
+  AWS::EC2::InternetGateway: {ignore: true}
+  AWS::EC2::NatGateway: {ignore: true}
+  AWS::EC2::EIP: {ignore: true}
+  AWS::EC2::LaunchTemplate: {ignore: true}
+  AWS::AutoScaling::LaunchConfiguration: {ignore: true}
+  AWS::KMS::Key: {ignore: true}
+  AWS::KMS::Alias: {ignore: true}
+  AWS::Logs::LogGroup: {ignore: true}
+  AWS::Lambda::Permission: {ignore: true}
+  AWS::S3::BucketPolicy: {ignore: true}
+  AWS::SQS::QueuePolicy: {ignore: true}
+  AWS::CloudWatch::Alarm: {ignore: true}
+  AWS::SSM::Parameter: {ignore: true}
+  aws_iam_role: {ignore: true}
+  aws_iam_policy: {ignore: true}
+  aws_security_group: {ignore: true}
+  aws_cloudwatch_log_group: {ignore: true}
+  aws_kms_key: {ignore: true}
+
+  # ---- opaque: never fetched --------------------------------------------
+  AWS::CloudFormation::Stack: {opaque: true}

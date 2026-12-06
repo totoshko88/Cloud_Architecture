@@ -1,0 +1,33 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Types the type table does not draw - they are reported, never dropped
+Resources:
+  Events:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+  Topic:
+    Type: AWS::SNS::Topic
+  Api:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: public-api
+  Handler:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Environment:
+        Variables:
+          TABLE: !Ref Events
+          TOPIC: !Ref Topic
+  HandlerRole:
+    Type: AWS::IAM::Role
+  HandlerLogs:
+    Type: AWS::Logs::LogGroup
+  Store:
+    Type: AWS::S3::Bucket
+  Reader:
+    Type: AWS::Lambda::Function
+    Properties:
+      Environment:
+        Variables:
+          BUCKET: !Ref Store

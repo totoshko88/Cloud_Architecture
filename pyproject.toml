@@ -123,6 +123,10 @@ rule-engine-fetch-assets = "rule_engine.fetch_assets:main"
 # instead of guessing colors and boundary placement. --check reports what is
 # missing; run this FIRST when generating artifacts in an empty workspace.
 rule-engine-init = "rule_engine.init_workspace:main"
+# Static IaC ingest: read a CloudFormation template as data (no network,
+# no subprocess) and write an inventory Snapshot + relationships.json that
+# rule-engine-draw consumes unchanged. Unmapped types are reported, never drawn.
+rule-engine-ingest = "rule_engine.iac.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

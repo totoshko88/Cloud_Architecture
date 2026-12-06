@@ -150,6 +150,10 @@ This exposes the console scripts used by the Kiro hooks and the CI pipeline:
 - `rule-engine-check-snapshot` — enforce the inventory Snapshot folder shape
   (folder name, the seven manifest fields, one JSON per service domain, one
   subfolder per enumerated resource)
+- `rule-engine-ingest` — read a CloudFormation template as data (no network, no
+  subprocess) and write an inventory Snapshot plus `relationships.json` for
+  `rule-engine-draw`; types it cannot draw are reported, never dropped
+  ([`docs/iac-ingest.md`](docs/iac-ingest.md))
 - `rule-engine-index-assets` / `rule-engine-check-asset-paths` — asset indexing / path guard
 
 Lint every artifact in the workspace and fail on any ERROR or CRITICAL finding:

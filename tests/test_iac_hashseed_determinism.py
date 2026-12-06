@@ -1,0 +1,63 @@
+"""The ingest and the diagram drawn from it must not depend on ``PYTHONHASHSEED``.
+
+One subprocess per seed ingests every CloudFormation fixture, draws each Snapshot
+(without the raster export) and hashes every byte written; the digests must be
+equal. Modelled on ``tests/test_lint_hashseed_determinism.py``.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "iac" / "cloudformation"
+SEEDS = ("0", "1", "12345")
+
+_CODE = """
+import hashlib, sys, tempfile
+from pathlib import Path
+from rule_engine.iac.cli import main
+from rule_engine.draw_cli import generate
+import json
+
+digest = hashlib.sha256()
+for template in sorted(Path(sys.argv[1]).glob("cfn-*")):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        assert main(["--from", "cloudformation", "--input", str(template), "--out", str(out),
+                     "--boundary-id", "b", "--region", "us-east-1"]) == 0
+        (snap,) = sorted(out.glob("inventory-*"))
+        rels = json.loads((out / "relationships.json").read_text())
+        generate(snap, "aws", "landscape", out / "dia", rels, export=False)
+        for path in sorted(out.rglob("*")):
+            if path.is_file():
+                digest.update(path.relative_to(out).as_posix().encode())
+                digest.update(path.read_bytes())
+print(digest.hexdigest())
+"""
+
+
+def _digest(seed: str) -> str:
+    env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(ROOT / "src")}
+    proc = subprocess.run(
+        [sys.executable, "-c", _CODE, str(FIXTURES)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip().splitlines()[-1]
+
+
+def test_fixtures_exist() -> None:
+    assert len(list(FIXTURES.glob("cfn-*"))) == 4
+
+
+def test_ingest_and_draw_are_byte_identical_across_hash_seeds() -> None:
+    digests = {seed: _digest(seed) for seed in SEEDS}
+    assert len(set(digests.values())) == 1, digests

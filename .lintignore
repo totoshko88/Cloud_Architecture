@@ -1,0 +1,3 @@
+# Hand-authored documents that are not engine-generated KB pages (one fnmatch
+# glob per line, relative to the workspace root; see rule_engine.cli).
+docs/iac-ingest.md
