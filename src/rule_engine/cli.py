@@ -64,6 +64,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
+from . import contrast as _contrast
 from . import edge_metrics as _edge_metrics
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
@@ -612,7 +613,13 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
                 font_sizes.append(int(float(fs)))
 
     style_cells = [
-        {"id": str(cid), "edge": cell.edge, "label": bool(cell.label), "style": cell.style_map}
+        {
+            "id": str(cid),
+            "edge": cell.edge,
+            "label": bool(cell.label),
+            "style": cell.style_map,
+            "backdrop": _contrast.backdrop_for(cells, cid, page.background),
+        }
         for cid, cell in cells.items()
         if (cell.vertex or cell.edge) and not str(cid).startswith(("overlayring-", "rolebadge-"))
     ]

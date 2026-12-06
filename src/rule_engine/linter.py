@@ -2503,7 +2503,7 @@ def _check_text_contrast(a: Artifact):
 
 
 def _check_line_contrast(a: Artifact):
-    """line-contrast: an edge stroke below 3:1 against the white page (WARNING, 1.15.0)."""
+    """line-contrast: an edge stroke below 3:1 against its backdrop (page background or filled parent)."""
     if not _is_diagram(a) or not a.style_cells:
         return False
     found = _contrast.line_contrast_findings(a.style_cells)
