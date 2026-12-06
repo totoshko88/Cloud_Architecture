@@ -70,7 +70,7 @@ from . import kb_validator as _kb_validator
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from .constants import is_boundary_container_style as _is_boundary_container_style
 from .constants import is_text_cell_style as _is_text_cell_style
-from .drawio_model import DrawioParseError, Page, parse_drawio
+from .drawio_model import Cell, DrawioParseError, Page, parse_drawio
 from .linter import (
     Artifact,
     Edge,
@@ -384,30 +384,10 @@ def _load_companion_frontmatter(
     return fm, False
 
 
-def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
-    """Best-effort parse of a ``.drawio`` XML source into a diagram Artifact.
-
-    Only **top-level** diagram nodes are counted. A vertex is a node when it is
-    parented to the root layer or to a Boundary/Network-Boundary container; a
-    vertex parented to another node — for example the sub-cells of an embedded
-    icon/stencil group that carry a provider glyph — is that node's internal
-    geometry, not a separate node, so it is excluded from ``node_names``,
-    ``icons`` and the node count.
-    """
-    cells = page.cells
-
-    # Boundary/Network-Boundary containers hold nodes but are themselves the
-    # stack/network frame. A vertex whose parent is the root layer or one of
-    # these containers is a top-level node. Container detection (REVIEW.md C4)
-    # is the shared rule in constants.is_boundary_container_style, so node
-    # counting here and the geometry-aware layout checks cannot drift.
-    boundary_ids = {
-        cid
-        for cid, cell in cells.items()
-        if cell.vertex and _is_boundary_container_style(cid, cell.style)
-    }
-    node_container_parents = {_ROOT_LAYER_ID} | boundary_ids
-
+def _scan_legend_flow_title(
+    cells: Mapping[str, Cell],
+) -> tuple[list[str] | None, list[str], str | None, str | None]:
+    """Find the Legend lines, aggregated Flow lines and the title cell (label, id)."""
     # Structural Legend and title detection (honest-gates R1.11, R1.12). The
     # Legend is the text cell whose first non-empty line, casefolded, is
     # ``legend``; the Flow cell the one whose first line is ``flow``. The title
@@ -447,9 +427,16 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
                 else:
                     title_cell = cell.label
                     title_cell_id = cid
+    return legend_lines, flow_legend_lines, title_cell, title_cell_id
 
-    has_legend = legend_lines is not None
 
+def _collect_nodes_edges(
+    cells: Mapping[str, Cell],
+    boundary_ids: set[str],
+    node_container_parents: set[str],
+    title_cell_id: str | None,
+) -> tuple[list[str], list[tuple[str, str, str]], list[Any], list[Edge], list[str]]:
+    """Collect node names/cells, icons, edges and broken edge endpoints."""
     # Nodes, edges and icons over the parsed cells. A text cell (title, legend,
     # flow, free label) is never a node; a boundary container is not itself a
     # counted node; a vertex nested inside another node (an embedded glyph /
@@ -505,6 +492,114 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         # Classify the icon so an unresolved placeholder trips icon-resolved
         # (REVIEW.md C2). A node with no style at all is itself unresolved.
         icons.append(_icon_descriptor_for_style(cell.style))
+    return node_names, node_cells, icons, edges, edge_endpoints
+
+
+def _companion_class_fields(
+    fm: dict[str, Any] | None,
+) -> tuple[str, str | None, str | None, str | None]:
+    """Read diagram_class, summary_of, detailed_view and diagram_type from frontmatter."""
+    diagram_class = "flow"
+    summary_of = None
+    detailed_view = None
+    diagram_type = None
+    if fm:
+        _cls = str(fm.get("diagram_class", "") or "").strip().lower()
+        if _cls in ("flow", "landscape"):
+            diagram_class = _cls
+        _so = fm.get("summary_of")
+        summary_of = str(_so).strip() if _so else None
+        _dv = fm.get("detailed_view")
+        detailed_view = str(_dv).strip() if _dv else None
+        # ``diagram_type`` is descriptive companion metadata (Requirement 6),
+        # not the enforced class — but ``ip-range`` (Part C) scopes on it: a
+        # network / infrastructure / deployment diagram is a Network_Diagram.
+        _dt = fm.get("diagram_type")
+        diagram_type = str(_dt).strip() if _dt else None
+    return diagram_class, summary_of, detailed_view, diagram_type
+
+
+def _overlay_coverage(
+    cells: Mapping[str, Cell], legend_lines: list[str] | None, title_cell: str | None
+) -> tuple[list[str], list[str], list[str] | None, list[str], Any]:
+    """Overlay markers, Legend-covered terms, declared shaped terms, unrendered rings."""
+    # Overlay vocabulary coverage (R1.12). Overlay markers come from the
+    # ``overlay`` style key of each cell; a term is documented only when it
+    # appears as a whole token in the structurally-detected Legend lines.
+    overlay_markers: list[str] = []
+    for cell in cells.values():
+        term = cell.style_map.get("overlay")
+        if term:
+            overlay_markers.append(term)
+    legend_overlay_terms: list[str] = []
+    if legend_lines is not None:
+        # The ``Legend`` heading names the box; it documents nothing, so a marker
+        # spelled ``legend`` must not count as covered by it.
+        body = list(legend_lines)
+        if body and body[0].strip().casefold() == _LEGEND_HEADING:
+            body = body[1:]
+        legend_tokens = {
+            tok.casefold() for line in body for tok in re.split(r"[^A-Za-z0-9_\-]+", line) if tok
+        }
+        for term in set(overlay_markers):
+            if term.casefold() in legend_tokens:
+                legend_overlay_terms.append(term)
+    # overlay-rendered (1.14.0, RE-FB-001): which shaped overlay terms the
+    # Legend defines, and which marked nodes lack their visible ring cell.
+    legend_declared_overlays: list[str] | None = None
+    unrendered_overlays: list[str] = []
+    from rule_engine.constants import OVERLAY_RING_PREFIX as _RING
+    from rule_engine.diagram_layout import OVERLAY_TERMS as _SHAPED
+
+    if legend_lines is not None:
+        legend_declared_overlays = _legend_defined_terms(legend_lines, _SHAPED)
+    indistinguishable_roles = _indistinguishable_roles(cells, title_cell or "")
+    ring_ids = {cid for cid in cells if str(cid).startswith(_RING)}
+    for cid, cell in cells.items():
+        term = cell.style_map.get("overlay")
+        if term in _SHAPED and not str(cid).startswith(_RING):
+            if f"{_RING}{cid}" not in ring_ids:
+                unrendered_overlays.append(f"{cid}:{term}")
+    return (
+        overlay_markers,
+        legend_overlay_terms,
+        legend_declared_overlays,
+        unrendered_overlays,
+        indistinguishable_roles,
+    )
+
+
+def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
+    """Best-effort parse of a ``.drawio`` XML source into a diagram Artifact.
+
+    Only **top-level** diagram nodes are counted. A vertex is a node when it is
+    parented to the root layer or to a Boundary/Network-Boundary container; a
+    vertex parented to another node — for example the sub-cells of an embedded
+    icon/stencil group that carry a provider glyph — is that node's internal
+    geometry, not a separate node, so it is excluded from ``node_names``,
+    ``icons`` and the node count.
+    """
+    cells = page.cells
+
+    # Boundary/Network-Boundary containers hold nodes but are themselves the
+    # stack/network frame. A vertex whose parent is the root layer or one of
+    # these containers is a top-level node. Container detection (REVIEW.md C4)
+    # is the shared rule in constants.is_boundary_container_style, so node
+    # counting here and the geometry-aware layout checks cannot drift.
+    boundary_ids = {
+        cid
+        for cid, cell in cells.items()
+        if cell.vertex and _is_boundary_container_style(cid, cell.style)
+    }
+    node_container_parents = {_ROOT_LAYER_ID} | boundary_ids
+
+    legend_lines, flow_legend_lines, title_cell, title_cell_id = _scan_legend_flow_title(cells)
+
+    has_legend = legend_lines is not None
+
+    node_names, node_cells, icons, edges, edge_endpoints = _collect_nodes_edges(
+        cells, boundary_ids, node_container_parents, title_cell_id
+    )
 
     # Harvest every fontSize token so the ``min-font-size`` rule can flag text
     # below the accessibility floor. The parsed model preserves each cell's raw
@@ -567,62 +662,16 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             flow_source = "companion"
         else:
             flow_source = "missing"
-    diagram_class = "flow"
-    summary_of = None
-    detailed_view = None
-    diagram_type = None
     review_date = _edge_metrics.frontmatter_review_date(fm)
-    if fm:
-        _cls = str(fm.get("diagram_class", "") or "").strip().lower()
-        if _cls in ("flow", "landscape"):
-            diagram_class = _cls
-        _so = fm.get("summary_of")
-        summary_of = str(_so).strip() if _so else None
-        _dv = fm.get("detailed_view")
-        detailed_view = str(_dv).strip() if _dv else None
-        # ``diagram_type`` is descriptive companion metadata (Requirement 6),
-        # not the enforced class — but ``ip-range`` (Part C) scopes on it: a
-        # network / infrastructure / deployment diagram is a Network_Diagram.
-        _dt = fm.get("diagram_type")
-        diagram_type = str(_dt).strip() if _dt else None
+    diagram_class, summary_of, detailed_view, diagram_type = _companion_class_fields(fm)
 
-    # Overlay vocabulary coverage (R1.12). Overlay markers come from the
-    # ``overlay`` style key of each cell; a term is documented only when it
-    # appears as a whole token in the structurally-detected Legend lines.
-    overlay_markers: list[str] = []
-    for cell in cells.values():
-        term = cell.style_map.get("overlay")
-        if term:
-            overlay_markers.append(term)
-    legend_overlay_terms: list[str] = []
-    if legend_lines is not None:
-        # The ``Legend`` heading names the box; it documents nothing, so a marker
-        # spelled ``legend`` must not count as covered by it.
-        body = list(legend_lines)
-        if body and body[0].strip().casefold() == _LEGEND_HEADING:
-            body = body[1:]
-        legend_tokens = {
-            tok.casefold() for line in body for tok in re.split(r"[^A-Za-z0-9_\-]+", line) if tok
-        }
-        for term in set(overlay_markers):
-            if term.casefold() in legend_tokens:
-                legend_overlay_terms.append(term)
-    # overlay-rendered (1.14.0, RE-FB-001): which shaped overlay terms the
-    # Legend defines, and which marked nodes lack their visible ring cell.
-    legend_declared_overlays: list[str] | None = None
-    unrendered_overlays: list[str] = []
-    from rule_engine.constants import OVERLAY_RING_PREFIX as _RING
-    from rule_engine.diagram_layout import OVERLAY_TERMS as _SHAPED
-
-    if legend_lines is not None:
-        legend_declared_overlays = _legend_defined_terms(legend_lines, _SHAPED)
-    indistinguishable_roles = _indistinguishable_roles(cells, title_cell or "")
-    ring_ids = {cid for cid in cells if str(cid).startswith(_RING)}
-    for cid, cell in cells.items():
-        term = cell.style_map.get("overlay")
-        if term in _SHAPED and not str(cid).startswith(_RING):
-            if f"{_RING}{cid}" not in ring_ids:
-                unrendered_overlays.append(f"{cid}:{term}")
+    (
+        overlay_markers,
+        legend_overlay_terms,
+        legend_declared_overlays,
+        unrendered_overlays,
+        indistinguishable_roles,
+    ) = _overlay_coverage(cells, legend_lines, title_cell)
 
     parse_errors: list[str] = []
     if companion_parse_failed:

@@ -594,60 +594,67 @@ def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[float]:
 Shape = tuple[Point, tuple[float, float], Point, tuple[float, float], list[Point]]
 
 
-def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
-    """Every side-corridor shape for ``e`` (right exit), unnormalised."""
+def _side_pq_shapes(
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    P: Point,
+    Q: Point,
+    qf: tuple[float, float],
+    xs: Sequence[float],
+) -> list[list[Point]]:
+    """Side-corridor route shapes for one (exit, entry) contact pair."""
     s, t = geo.nodes[e.source], geo.nodes[e.target]
     s_cap = _caption(geo, e.source)
     orig = list(e.points)
+    top = "top" in contact_faces(*qf)
+    shapes: list[list[Point]] = []
+    if top:
+        # Lanes above the target top; when the target is below, also
+        # lanes just under the source caption and the original lanes.
+        lanes = {_floor_grid(t.y - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)}
+        if t.y > P[1]:
+            floor = (s_cap.bottom if s_cap else s.bottom) + GRID
+            lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
+        lanes |= {p[1] for p in orig}
+        if Q[0] >= xs[0] and t.y - P[1] >= _STUB:
+            shapes.append([(Q[0], P[1])])  # L: run, drop in
+        for cx in xs:
+            for ly in sorted(lanes):
+                if abs(cx - Q[0]) < AXIS_EPS or t.y - ly < _STUB:
+                    continue
+                shapes.append([(cx, P[1]), (cx, ly), (Q[0], ly)])
+    else:
+        if abs(Q[1] - P[1]) < AXIS_EPS and t.x - P[0] >= _STUB:
+            shapes.append([])  # straight
+        for cx in xs:
+            if t.x - cx >= _STUB:
+                shapes.append([(cx, P[1]), (cx, Q[1])])  # Z
+        lanes = {p[1] for p in orig}
+        floor = max(t.bottom, s_cap.bottom if s_cap else s.bottom) + GRID
+        lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
+        lanes |= {_floor_grid(min(s.y, t.y) - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)}
+        for cx in xs:
+            for ly in sorted(lanes):
+                for k in range(3, 7):
+                    lx = t.x - k * GRID
+                    shapes.append([(cx, P[1]), (cx, ly), (lx, ly), (lx, Q[1])])
+    # Prefix swap: right exit + corridor re-joining the original route.
+    if orig and e.exit[1] is not None and e.exit[1] >= 1.0 - 1e-9:
+        lane = orig[0][1]
+        for cx in xs:
+            shapes.append([(cx, P[1]), (cx, lane)] + orig[1:])
+            if len(orig) >= 2 and leg_axis(orig[0], orig[1]) == "H":
+                for k in range(1, _LANE_STEPS + 1):
+                    for ly in (lane - k * GRID, lane + k * GRID):
+                        shapes.append([(cx, P[1]), (cx, ly), (orig[1][0], ly)] + orig[2:])
+    return shapes
+
+
+def _side_reentry_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
+    """Re-entry shapes: approach a different target face when the entry strikes its caption."""
+    s, t = geo.nodes[e.source], geo.nodes[e.target]
+    orig = list(e.points)
     out: list[Shape] = []
-    xs = _corridor_xs(geo, e)
-    for P, pf in _exit_options(geo, e):
-        for Q, qf in _entry_options(geo, e):
-            top = "top" in contact_faces(*qf)
-            shapes: list[list[Point]] = []
-            if top:
-                # Lanes above the target top; when the target is below, also
-                # lanes just under the source caption and the original lanes.
-                lanes = {_floor_grid(t.y - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)}
-                if t.y > P[1]:
-                    floor = (s_cap.bottom if s_cap else s.bottom) + GRID
-                    lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
-                lanes |= {p[1] for p in orig}
-                if Q[0] >= xs[0] and t.y - P[1] >= _STUB:
-                    shapes.append([(Q[0], P[1])])  # L: run, drop in
-                for cx in xs:
-                    for ly in sorted(lanes):
-                        if abs(cx - Q[0]) < AXIS_EPS or t.y - ly < _STUB:
-                            continue
-                        shapes.append([(cx, P[1]), (cx, ly), (Q[0], ly)])
-            else:
-                if abs(Q[1] - P[1]) < AXIS_EPS and t.x - P[0] >= _STUB:
-                    shapes.append([])  # straight
-                for cx in xs:
-                    if t.x - cx >= _STUB:
-                        shapes.append([(cx, P[1]), (cx, Q[1])])  # Z
-                lanes = {p[1] for p in orig}
-                floor = max(t.bottom, s_cap.bottom if s_cap else s.bottom) + GRID
-                lanes |= {_ceil_grid(floor) + k * GRID for k in range(_LANE_STEPS + 1)}
-                lanes |= {
-                    _floor_grid(min(s.y, t.y) - _STUB) - k * GRID for k in range(_LANE_STEPS + 1)
-                }
-                for cx in xs:
-                    for ly in sorted(lanes):
-                        for k in range(3, 7):
-                            lx = t.x - k * GRID
-                            shapes.append([(cx, P[1]), (cx, ly), (lx, ly), (lx, Q[1])])
-            # Prefix swap: right exit + corridor re-joining the original route.
-            if orig and e.exit[1] is not None and e.exit[1] >= 1.0 - 1e-9:
-                lane = orig[0][1]
-                for cx in xs:
-                    shapes.append([(cx, P[1]), (cx, lane)] + orig[1:])
-                    if len(orig) >= 2 and leg_axis(orig[0], orig[1]) == "H":
-                        for k in range(1, _LANE_STEPS + 1):
-                            for ly in (lane - k * GRID, lane + k * GRID):
-                                shapes.append([(cx, P[1]), (cx, ly), (orig[1][0], ly)] + orig[2:])
-            for pts in shapes:
-                out.append((P, pf, Q, qf, pts))
     # Re-entry: keep the exit and the route's lanes, but approach a different
     # (left / top) target face when the current entry strikes the target's own
     # caption (an arrival through the bottom face, e.g. a pinned callback).
@@ -671,6 +678,16 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
                         for k in range(2, 2 + _LANE_STEPS + 1):
                             lx = _floor_grid(t.x - k * GRID)
                             out.append((P0, pf0, Q, qf, pre + [(lx, last[1]), (lx, Q[1])]))
+    return out
+
+
+def _side_leg_shifts(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
+    """Leg-shift shapes: slide each interior leg that cuts an own caption sideways."""
+    s, t = geo.nodes[e.source], geo.nodes[e.target]
+    s_cap = _caption(geo, e.source)
+    orig = list(e.points)
+    out: list[Shape] = []
+    exit_fr, entry_fr = _pinned(e.exit), _pinned(e.entry)
     # Leg shift: keep both contacts, slide each interior leg that cuts an own
     # caption sideways by whole grid steps.
     if exit_fr is not None and entry_fr is not None:
@@ -695,6 +712,20 @@ def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
                     else:
                         continue
                     out.append((P0, pf0, Q0, qf0, moved))
+    return out
+
+
+def _side_shapes(geo: DiagramGeometry, e: EdgeGeom) -> list[Shape]:
+    """Every side-corridor shape for ``e`` (right exit), unnormalised."""
+    out: list[Shape] = []
+    xs = _corridor_xs(geo, e)
+    for P, pf in _exit_options(geo, e):
+        for Q, qf in _entry_options(geo, e):
+            shapes = _side_pq_shapes(geo, e, P, Q, qf, xs)
+            for pts in shapes:
+                out.append((P, pf, Q, qf, pts))
+    out.extend(_side_reentry_shapes(geo, e))
+    out.extend(_side_leg_shifts(geo, e))
     return out
 
 

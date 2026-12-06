@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from rule_engine.geometry.captions import (
     _CAPTION_TEXT_CHAR_W,
     caption_band,
@@ -698,6 +701,76 @@ def check_edge_float(geo: DiagramGeometry) -> list[str]:
     return sorted(out)
 
 
+def _corridor_segments_of(
+    geo: DiagramGeometry, e: EdgeGeom, grid: int
+) -> list[tuple[str, float, float, float]]:
+    """Return ('h'|'v', line, lo, hi) long straight segments from an edge's waypoints."""
+    pts: list[tuple[float, float]] = list(e.points)
+    # Prepend/append real contact points when the node boxes are known.
+    if e.source in geo.nodes and e.exit[0] is not None and e.exit[1] is not None:
+        s = geo.nodes[e.source]
+        pts = [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)] + pts
+    if e.target in geo.nodes and e.entry[0] is not None and e.entry[1] is not None:
+        t = geo.nodes[e.target]
+        pts = pts + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
+    segs: list[tuple[str, float, float, float]] = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
+        if abs(y1 - y0) <= 1 and abs(x1 - x0) > 2 * grid:  # horizontal long run
+            segs.append(("h", round(y0), min(x0, x1), max(x0, x1)))
+        elif abs(x1 - x0) <= 1 and abs(y1 - y0) > 2 * grid:  # vertical long run
+            segs.append(("v", round(x0), min(y0, y1), max(y0, y1)))
+    return segs
+
+
+def _segments_merge(
+    edge_segs: dict[str, list[tuple[str, float, float, float]]],
+    a: str,
+    b: str,
+    shares_endpoint: bool,
+    trunk_lines: set[Any],
+    chain_node: str | None,
+    chain_lines: set[Any],
+    _trunk_span: Callable[[str, str, str, float], tuple[float, float]],
+    _chain_span: Callable[[str, str, str, str, float], tuple[float, float]],
+) -> bool:
+    """Whether edges ``a`` and ``b`` run merged on a shared corridor segment."""
+    shared = False
+    for oa, la, loa, hia in edge_segs[a]:
+        for ob, lb, lob, hib in edge_segs[b]:
+            if oa != ob or la != lb:
+                continue
+            # Overlap length on the shared corridor line. A non-positive
+            # overlap means the segments only touch at an endpoint (the
+            # sanctioned stub-then-branch), so it is not a merged run.
+            overlap = min(hia, hib) - max(loa, lob)
+            if overlap <= 0:
+                continue
+            # A shared-endpoint pair is exempt ONLY on the trunk line
+            # (the stub incident to the common node), and ONLY over the
+            # sub-interval the stub actually spans from the contact. Two
+            # edges leaving one node on the same corridor line but running
+            # in OPPOSITE directions (GCP ``hub→sql`` left vs ``hub→obj``
+            # right, both on y=690) overlap PAST the shared stub — that is
+            # a merge, not a trunk. Subtract the trunk span from the
+            # overlap and flag whatever is left.
+            if shares_endpoint and (oa, la) in trunk_lines:
+                lo_ov, hi_ov = max(loa, lob), min(hia, hib)
+                t_lo, t_hi = _trunk_span(a, b, oa, la)
+                # Overlap entirely within the shared stub → sanctioned.
+                if t_lo <= lo_ov and hi_ov <= t_hi:
+                    continue
+            if chain_node is not None and (oa, la) in chain_lines:
+                c_lo, c_hi = _chain_span(a, b, chain_node, oa, la)
+                lo_ov, hi_ov = max(loa, lob), min(hia, hib)
+                if c_lo <= lo_ov and hi_ov <= c_hi:
+                    continue
+            shared = True
+            break
+        if shared:
+            break
+    return shared
+
+
 def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple[str, str]]:
     """Return id pairs of edges that share a straight horizontal/vertical corridor.
 
@@ -713,26 +786,7 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
     (a straight source→target line) contributes its endpoints when both contact
     points are known via the connected node boxes."""
 
-    # Build the set of straight segments each edge occupies.
-    def segments_of(e: EdgeGeom) -> list[tuple[str, float, float, float]]:
-        """Return ('h'|'v', line, lo, hi) segments from an edge's waypoints."""
-        pts: list[tuple[float, float]] = list(e.points)
-        # Prepend/append real contact points when the node boxes are known.
-        if e.source in geo.nodes and e.exit[0] is not None and e.exit[1] is not None:
-            s = geo.nodes[e.source]
-            pts = [(s.x + e.exit[0] * s.w, s.y + e.exit[1] * s.h)] + pts
-        if e.target in geo.nodes and e.entry[0] is not None and e.entry[1] is not None:
-            t = geo.nodes[e.target]
-            pts = pts + [(t.x + e.entry[0] * t.w, t.y + e.entry[1] * t.h)]
-        segs: list[tuple[str, float, float, float]] = []
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
-            if abs(y1 - y0) <= 1 and abs(x1 - x0) > 2 * grid:  # horizontal long run
-                segs.append(("h", round(y0), min(x0, x1), max(x0, x1)))
-            elif abs(x1 - x0) <= 1 and abs(y1 - y0) > 2 * grid:  # vertical long run
-                segs.append(("v", round(x0), min(y0, y1), max(y0, y1)))
-        return segs
-
-    edge_segs = {e.id: segments_of(e) for e in geo.edges}
+    edge_segs = {e.id: _corridor_segments_of(geo, e, grid) for e in geo.edges}
     src_of = {e.id: e.source for e in geo.edges}
     tgt_of = {e.id: e.target for e in geo.edges}
 
@@ -885,40 +939,17 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
             trunk_lines = (
                 _shared_stub_lines(a, b) & _shared_stub_lines(b, a) if shares_endpoint else set()
             )
-            shared = False
-            for oa, la, loa, hia in edge_segs[a]:
-                for ob, lb, lob, hib in edge_segs[b]:
-                    if oa != ob or la != lb:
-                        continue
-                    # Overlap length on the shared corridor line. A non-positive
-                    # overlap means the segments only touch at an endpoint (the
-                    # sanctioned stub-then-branch), so it is not a merged run.
-                    overlap = min(hia, hib) - max(loa, lob)
-                    if overlap <= 0:
-                        continue
-                    # A shared-endpoint pair is exempt ONLY on the trunk line
-                    # (the stub incident to the common node), and ONLY over the
-                    # sub-interval the stub actually spans from the contact. Two
-                    # edges leaving one node on the same corridor line but running
-                    # in OPPOSITE directions (GCP ``hub→sql`` left vs ``hub→obj``
-                    # right, both on y=690) overlap PAST the shared stub — that is
-                    # a merge, not a trunk. Subtract the trunk span from the
-                    # overlap and flag whatever is left.
-                    if shares_endpoint and (oa, la) in trunk_lines:
-                        lo_ov, hi_ov = max(loa, lob), min(hia, hib)
-                        t_lo, t_hi = _trunk_span(a, b, oa, la)
-                        # Overlap entirely within the shared stub → sanctioned.
-                        if t_lo <= lo_ov and hi_ov <= t_hi:
-                            continue
-                    if chain_node is not None and (oa, la) in chain_lines:
-                        c_lo, c_hi = _chain_span(a, b, chain_node, oa, la)
-                        lo_ov, hi_ov = max(loa, lob), min(hia, hib)
-                        if c_lo <= lo_ov and hi_ov <= c_hi:
-                            continue
-                    shared = True
-                    break
-                if shared:
-                    break
+            shared = _segments_merge(
+                edge_segs,
+                a,
+                b,
+                shares_endpoint,
+                trunk_lines,
+                chain_node,
+                chain_lines,
+                _trunk_span,
+                _chain_span,
+            )
             if shared:
                 out.append(tuple(sorted((a, b))))  # type: ignore[arg-type]
     return sorted(set(out))
