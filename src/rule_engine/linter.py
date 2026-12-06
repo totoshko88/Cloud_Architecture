@@ -3495,7 +3495,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_BACK_EDGES, Severity.WARNING), _check_back_edges),
     (RuleSpec(RULE_STALE_DIAGRAM, Severity.WARNING), _check_stale_diagram),
     (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
-    (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
+    (RuleSpec(RULE_LINE_CONTRAST, Severity.ERROR), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),
     # edge-float: WARNING for flow, ERROR for landscape (every edge must pin its
     # contact points on a dense diagram).

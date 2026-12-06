@@ -538,7 +538,7 @@
             },
             {
               "defaultConfiguration": {
-                "level": "warning"
+                "level": "error"
               },
               "id": "line-contrast",
               "name": "line-contrast",
