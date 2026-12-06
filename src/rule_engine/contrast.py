@@ -6,14 +6,21 @@ cell instead of guessing.
 
 Backdrop model (conservative; the limits are the ones a style string can show):
 
-* the page background is white (``#FFFFFF``); the parsed ``Page`` carries no
-  ``background`` attribute, so a page with a dark background is out of scope;
+* the page background is ``mxGraphModel@background`` when it is a concrete
+  colour, white when it is absent or ``none``, and unknown (the cell is skipped)
+  when it is any other unresolvable value;
+* the *base* backdrop of a cell is the fill of its nearest ancestor container
+  (by ``parent``) that sets a concrete ``fillColor``, else the page background
+  (``backdrop_for``). An ancestor whose fill is unresolvable makes it unknown;
 * text drawn INSIDE a shape sits on that shape's ``fillColor`` when it is a
-  concrete colour, else on the page background;
+  concrete colour, else on the base backdrop;
 * text drawn OUTSIDE the shape (``verticalLabelPosition=bottom|top`` or
   ``labelPosition=left|right``, the layout of every service icon) sits on
-  ``labelBackgroundColor`` when set, else on the page background;
-* a parent container's fill is not looked at.
+  ``labelBackgroundColor`` when set, else on the base backdrop;
+* edge strokes are judged against the base backdrop.
+
+Known gap: containment is structural (``parent``), not geometric, so a node drawn
+on top of a filled box but parented to the root layer still sees the page.
 """
 
 from __future__ import annotations
@@ -123,7 +130,36 @@ def _is_large_text(style: Mapping[str, str]) -> bool:
     return size >= 18 or (size >= 14 and bold)
 
 
-def text_contrast_of(style: Mapping[str, str], is_edge: bool = False) -> tuple[float, bool] | None:
+_NO_BACKDROP: Any = object()  # sentinel: "use the white page default"
+
+
+def page_backdrop(background: str | None) -> RGB | None:
+    """Page colour for ``mxGraphModel@background``: white when absent/``none``,
+    the colour when concrete, ``None`` (unknown, skip) when unresolvable."""
+    if background is None or _is_none(background) or not background.strip():
+        return PAGE_BACKGROUND
+    return parse_color(background)
+
+
+def backdrop_for(cells: Mapping[str, Any], cell_id: str, background: str | None) -> RGB | None:
+    """Base backdrop of ``cell_id``: nearest filled ancestor, else the page."""
+    seen: set[str] = set()
+    cur = cells.get(cell_id)
+    while cur is not None and cur.parent and cur.parent not in seen:
+        seen.add(cur.parent)
+        anc = cells.get(cur.parent)
+        if anc is None:
+            break
+        fill = anc.style_map.get("fillColor")
+        if anc.vertex and fill is not None and not _is_none(fill):
+            return parse_color(fill)
+        cur = anc
+    return page_backdrop(background)
+
+
+def text_contrast_of(
+    style: Mapping[str, str], is_edge: bool = False, base: Any = _NO_BACKDROP
+) -> tuple[float, bool] | None:
     """``(ratio, large_text)`` of a cell's label, or ``None`` when not judged.
 
     Not judged: the text colour or the backdrop cannot be resolved, or the text
@@ -137,37 +173,46 @@ def text_contrast_of(style: Mapping[str, str], is_edge: bool = False) -> tuple[f
     fg = _resolve(style.get("fontColor"), DEFAULT_FONT)
     if not isinstance(fg, tuple):
         return None
-    backdrop: RGB | None | str = PAGE_BACKGROUND
+    page: RGB | None = PAGE_BACKGROUND if base is _NO_BACKDROP else base
+    if page is None:
+        return None
+    backdrop: RGB | None | str = page
     label_bg = style.get("labelBackgroundColor")
     if label_bg is not None and not _is_none(label_bg):
         backdrop = parse_color(label_bg)
     elif not is_edge and not _text_outside_shape(style) and "fillColor" in style:
         backdrop = _resolve(style.get("fillColor"), None)
         if backdrop == "none":
-            backdrop = PAGE_BACKGROUND
+            backdrop = page
     if not isinstance(backdrop, tuple):
         return None
     return contrast_ratio(fg, backdrop), _is_large_text(style)
 
 
-def line_contrast_of(style: Mapping[str, str]) -> float | None:
-    """Contrast of an edge stroke against the page background, or ``None``."""
+def line_contrast_of(style: Mapping[str, str], base: Any = _NO_BACKDROP) -> float | None:
+    """Contrast of an edge stroke against its base backdrop, or ``None``."""
+    page: RGB | None = PAGE_BACKGROUND if base is _NO_BACKDROP else base
+    if page is None:
+        return None
     stroke = _resolve(style.get("strokeColor"), DEFAULT_STROKE)
     if not isinstance(stroke, tuple):
         return None
-    return contrast_ratio(stroke, PAGE_BACKGROUND)
+    return contrast_ratio(stroke, page)
 
 
 def text_contrast_findings(cells: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
     """``(cell id, reason)`` for every labelled cell below its WCAG threshold.
 
-    Each ``cells`` entry is ``{"id", "edge": bool, "label": bool, "style": mapping}``.
+    Each ``cells`` entry is ``{"id", "edge": bool, "label": bool, "style": mapping}``
+    plus an optional ``"backdrop"`` (RGB, or ``None`` = unknown); absent means white.
     """
     out: list[tuple[str, str]] = []
     for cell in cells:
         if not cell.get("label"):
             continue
-        res = text_contrast_of(cell["style"], bool(cell.get("edge")))
+        res = text_contrast_of(
+            cell["style"], bool(cell.get("edge")), cell.get("backdrop", _NO_BACKDROP)
+        )
         if res is None:
             continue
         ratio, large = res
@@ -178,12 +223,12 @@ def text_contrast_findings(cells: Iterable[Mapping[str, Any]]) -> list[tuple[str
 
 
 def line_contrast_findings(cells: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
-    """``(edge id, reason)`` for every edge stroke below 3:1 against the page."""
+    """``(edge id, reason)`` for every edge stroke below 3:1 against its backdrop."""
     out: list[tuple[str, str]] = []
     for cell in cells:
         if not cell.get("edge"):
             continue
-        ratio = line_contrast_of(cell["style"])
+        ratio = line_contrast_of(cell["style"], cell.get("backdrop", _NO_BACKDROP))
         if ratio is not None and ratio < LINE_MIN_RATIO:
             out.append((str(cell["id"]), f"line-contrast:{ratio:.2f}<{LINE_MIN_RATIO:g}"))
     return sorted(out)
