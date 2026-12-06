@@ -186,9 +186,9 @@ ignore = [
 "scripts/**" = ["E501"]
 
 [tool.ruff.lint.mccabe]
-# Ratchet: the highest McCabe score in src/ and scripts/ today (cli.py
-# _parse_drawio_page). Lower it as hot functions are split; never raise it. See CONTRIBUTING.md.
-max-complexity = 44
+# Ratchet: the highest McCabe score in src/ and scripts/ today (layout/base.py
+# _place_regional_columns). Lower it as hot functions are split; never raise it. See CONTRIBUTING.md.
+max-complexity = 32
 
 [tool.ruff.format]
 quote-style = "double"

@@ -134,6 +134,101 @@ def _between_lane(source: NodeSpec, target: NodeSpec) -> str:
     return LANES[(a + b) // 2]
 
 
+def _assign_band_slots(
+    spec: DiagramSpec,
+    insert_at: dict[tuple[str, str, str], list[tuple[int, str]]],
+    pcx_for: dict[str, NodeSpec],
+) -> tuple[dict[str, int], dict[str, NodeSpec]]:
+    """Per-band slot shift for declared nodes and the final slot of each external pcx."""
+    band_members: dict[tuple[str, str, str], list[NodeSpec]] = {}
+    for n in spec.nodes:
+        band_members.setdefault((n.container or "", n.lane, n.region), []).append(n)
+
+    new_slot_of: dict[str, int] = {}
+    pcx_final: dict[str, NodeSpec] = {}
+    for band, anchors in insert_at.items():
+        members = sorted(band_members.get(band, []), key=lambda n: n.slot)
+        # Map anchor-slot -> list of pcx edge ids inserted before that slot.
+        before: dict[int, list[str]] = {}
+        for anchor_slot, eid in sorted(anchors):
+            before.setdefault(anchor_slot, []).append(eid)
+        cursor = 0
+        for m in members:
+            for eid in before.get(m.slot, []):
+                pcx_final[eid] = replace(pcx_for[eid], slot=cursor)
+                cursor += 1
+            new_slot_of[m.id] = cursor
+            cursor += 1
+    return new_slot_of, pcx_final
+
+
+def _rebuild_nodes(
+    spec: DiagramSpec,
+    ext_edges: list[EdgeSpec],
+    fallback_edges: list[EdgeSpec],
+    anchor_of: dict[str, NodeSpec],
+    pcx_final: dict[str, NodeSpec],
+    new_slot_of: dict[str, int],
+) -> list[NodeSpec]:
+    """Declared nodes (shifted), each pcx before its anchor, fallback pcx appended."""
+    new_nodes: list[NodeSpec] = []
+    pcx_before_anchor: dict[str, list[NodeSpec]] = {}
+    for e in ext_edges:
+        pcx_before_anchor.setdefault(anchor_of[e.id].id, []).append(pcx_final[e.id])
+    for n in spec.nodes:
+        for pcx in pcx_before_anchor.get(n.id, []):
+            new_nodes.append(pcx)
+        if n.id in new_slot_of:
+            new_nodes.append(replace(n, slot=new_slot_of[n.id]))
+        else:
+            new_nodes.append(n)
+    for e in fallback_edges:
+        new_nodes.append(pcx_final[e.id])
+    return new_nodes
+
+
+def _peering_leg_edges(spec: DiagramSpec, to_materialize: list[EdgeSpec]) -> list[EdgeSpec]:
+    """Replace each materialized peering edge by its two legs, keeping edge order."""
+    materialize_ids = {e.id for e in to_materialize}
+    new_edges: list[EdgeSpec] = []
+    for e in spec.edges:
+        if e.id not in materialize_ids:
+            new_edges.append(e)
+            continue
+        pcx_id = f"{e.id}-pcx"
+        # Two plain legs. The peering is now a RESOURCE (the vpc_peering icon),
+        # so the legs are ordinary (non-peering) edges; they keep the edge's
+        # dashed/kind_hint presentation so a network view can still draw them
+        # dashed if it declared so. 1.13.0 (task item 8): every leg is
+        # LABELLED (``edge-label``): leg ``-a`` keeps the edge's step marker
+        # when it has one, else the plain word ``peering``; leg ``-b`` is
+        # ``peering``. The word renders as a plain label, never a badge disc
+        # (``diagram_layout._marker_value``), and the numeric-marker passes
+        # ignore it. A container endpoint stays the leg's endpoint.
+        marker = (e.marker or "").strip()
+        new_edges.append(
+            replace(
+                e,
+                id=f"{e.id}-a",
+                source=e.source,
+                target=pcx_id,
+                peering=False,
+                marker=marker or PEERING_LEG_LABEL,
+            )
+        )
+        new_edges.append(
+            replace(
+                e,
+                id=f"{e.id}-b",
+                source=pcx_id,
+                target=e.target,
+                peering=False,
+                marker=PEERING_LEG_LABEL,
+            )
+        )
+    return new_edges
+
+
 def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     """Return ``spec`` with every node-to-node peering edge turned into a node.
 
@@ -261,25 +356,7 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     # Deterministic slot assignment per band: walk the declared nodes and the
     # pcx anchors together in slot order, assigning consecutive slots so each
     # pcx sits immediately before the peer it anchors to and no slot collides.
-    band_members: dict[tuple[str, str, str], list[NodeSpec]] = {}
-    for n in spec.nodes:
-        band_members.setdefault((n.container or "", n.lane, n.region), []).append(n)
-
-    new_slot_of: dict[str, int] = {}
-    pcx_final: dict[str, NodeSpec] = {}
-    for band, anchors in insert_at.items():
-        members = sorted(band_members.get(band, []), key=lambda n: n.slot)
-        # Map anchor-slot -> list of pcx edge ids inserted before that slot.
-        before: dict[int, list[str]] = {}
-        for anchor_slot, eid in sorted(anchors):
-            before.setdefault(anchor_slot, []).append(eid)
-        cursor = 0
-        for m in members:
-            for eid in before.get(m.slot, []):
-                pcx_final[eid] = replace(pcx_for[eid], slot=cursor)
-                cursor += 1
-            new_slot_of[m.id] = cursor
-            cursor += 1
+    new_slot_of, pcx_final = _assign_band_slots(spec, insert_at, pcx_for)
 
     # Fallback pcx (no external endpoint): the legacy region-less between-lane
     # placement, container-free, next free slot in the between band.
@@ -309,19 +386,7 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     # (possibly shifted) new slot; each external pcx is inserted immediately
     # before its anchor peer (so its leg is a short forward hop); fallback pcx
     # nodes are appended at the end.
-    new_nodes: list[NodeSpec] = []
-    pcx_before_anchor: dict[str, list[NodeSpec]] = {}
-    for e in ext_edges:
-        pcx_before_anchor.setdefault(anchor_of[e.id].id, []).append(pcx_final[e.id])
-    for n in spec.nodes:
-        for pcx in pcx_before_anchor.get(n.id, []):
-            new_nodes.append(pcx)
-        if n.id in new_slot_of:
-            new_nodes.append(replace(n, slot=new_slot_of[n.id]))
-        else:
-            new_nodes.append(n)
-    for e in fallback_edges:
-        new_nodes.append(pcx_final[e.id])
+    new_nodes = _rebuild_nodes(spec, ext_edges, fallback_edges, anchor_of, pcx_final, new_slot_of)
 
     # Carry each materialized peering edge's short peer-resource caption so the
     # renderer can discover it by pcx node id (G38, FEAT-003). The pcx node has
@@ -345,43 +410,7 @@ def materialize_peerings(spec: DiagramSpec) -> DiagramSpec:
     # Build the replacement edge list in the ORIGINAL edge order: a materialized
     # peering edge is replaced in place by its two legs; every other edge is kept
     # verbatim, so determinism and ordering are preserved.
-    materialize_ids = {e.id for e in to_materialize}
-    new_edges: list[EdgeSpec] = []
-    for e in spec.edges:
-        if e.id not in materialize_ids:
-            new_edges.append(e)
-            continue
-        pcx_id = f"{e.id}-pcx"
-        # Two plain legs. The peering is now a RESOURCE (the vpc_peering icon),
-        # so the legs are ordinary (non-peering) edges; they keep the edge's
-        # dashed/kind_hint presentation so a network view can still draw them
-        # dashed if it declared so. 1.13.0 (task item 8): every leg is
-        # LABELLED (``edge-label``): leg ``-a`` keeps the edge's step marker
-        # when it has one, else the plain word ``peering``; leg ``-b`` is
-        # ``peering``. The word renders as a plain label, never a badge disc
-        # (``diagram_layout._marker_value``), and the numeric-marker passes
-        # ignore it. A container endpoint stays the leg's endpoint.
-        marker = (e.marker or "").strip()
-        new_edges.append(
-            replace(
-                e,
-                id=f"{e.id}-a",
-                source=e.source,
-                target=pcx_id,
-                peering=False,
-                marker=marker or PEERING_LEG_LABEL,
-            )
-        )
-        new_edges.append(
-            replace(
-                e,
-                id=f"{e.id}-b",
-                source=pcx_id,
-                target=e.target,
-                peering=False,
-                marker=PEERING_LEG_LABEL,
-            )
-        )
+    new_edges = _peering_leg_edges(spec, to_materialize)
 
     return replace(
         spec,

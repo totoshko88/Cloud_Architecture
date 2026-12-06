@@ -882,31 +882,10 @@ class _IdAllocator:
         return f"{self.prefix}-g{self.n}"
 
 
-def embed_oci_stencil(
-    node_id: str,
-    stencil_xml: str,
-    stencil_w: float,
-    stencil_h: float,
-    parent_id: str,
-    box: int = ICON_SIZE,
-) -> str:
-    """Embed one extracted OCI stencil group as ``node_id``'s icon geometry.
-
-    Drops the root cells and the baked-in caption subtree, scales the icon-only
-    region uniformly into a ``box`` square, and re-parents the group under
-    ``node_id``. Returns the inner glyph cells (to place inside a group node).
-    """
-    cells = _CELL_RE.findall(stencil_xml)
-
-    # Guard the pack-shape assumption: the top-level group must be id="2".
-    cell_ids = {m.group(1) for c in cells if (m := _ID_RE.search(c))}
-    if _OCI_GROUP_CELL_ID not in cell_ids:
-        raise OciStencilError(
-            f"OCI stencil for node {node_id!r} has no group cell "
-            f'id="{_OCI_GROUP_CELL_ID}"; the extracted pack shape changed — '
-            "re-check scripts/fetch_assets.py stencil extraction."
-        )
-
+def _oci_scan_captions(
+    cells: list[str], stencil_h: float
+) -> tuple[dict[str, str], set[str], float]:
+    """Map cell id -> parent id, collect caption subtree ids, find the icon bottom."""
     parent_of: dict[str, str] = {}
     caption_ids: set[str] = set()
     icon_bottom = stencil_h
@@ -931,25 +910,13 @@ def embed_oci_stencil(
             if par in caption_ids and cid not in caption_ids:
                 caption_ids.add(cid)
                 changed = True
+    return parent_of, caption_ids, icon_bottom
 
-    # Scale by the GLYPH's real bounding box, not the stencil's declared size.
-    # The declared width/height include the baked-in caption (a long caption like
-    # "OCI Container Engine for Kubernetes" makes the stencil w=138 even though the
-    # glyph itself is ~84x84). Measuring the drawn shape cells (non-caption, with a
-    # ``shape=``/``stencil`` geometry) yields the actual glyph extent, so every
-    # provider glyph normalizes to the same visual size — matching the reference
-    # pack where all service icons share one standardized icon footprint.
-    #
-    # A shape cell's ``x``/``y`` are RELATIVE to its parent group. Most OCI
-    # stencils draw straight under the root (id="2"), so the local coordinate is
-    # already the root-frame one; but a few (``object-storage``, ``cdn``) wrap the
-    # glyph in an intermediate group offset by ~14px. Measuring those shapes in
-    # their LOCAL frame understates the glyph's true left edge, the centering pad
-    # then cannot cancel the wrapper's offset, and the glyph renders off-centre
-    # from the bottom label — the visible "model-storage" shift (docs/REVIEW.md
-    # D16). Accumulating every ancestor group's offset into a root-frame origin
-    # first makes the bbox — and thus the pad — correct for a flat OR a nested
-    # stencil (the accumulation is a no-op when the root is the only ancestor).
+
+def _oci_glyph_bbox(
+    cells: list[str], parent_of: dict[str, str], caption_ids: set[str]
+) -> tuple[float, float, float, float]:
+    """Root-frame bounding box (x0, y0, x1, y1) of the non-caption shape cells."""
     geom_x_of: dict[str, float] = {}
     geom_y_of: dict[str, float] = {}
     for cell in cells:
@@ -995,6 +962,55 @@ def embed_oci_stencil(
         y = (_num(g, "y") or 0.0) + aoy
         gx0, gy0 = min(gx0, x), min(gy0, y)
         gx1, gy1 = max(gx1, x + w), max(gy1, y + h)
+    return gx0, gy0, gx1, gy1
+
+
+def embed_oci_stencil(
+    node_id: str,
+    stencil_xml: str,
+    stencil_w: float,
+    stencil_h: float,
+    parent_id: str,
+    box: int = ICON_SIZE,
+) -> str:
+    """Embed one extracted OCI stencil group as ``node_id``'s icon geometry.
+
+    Drops the root cells and the baked-in caption subtree, scales the icon-only
+    region uniformly into a ``box`` square, and re-parents the group under
+    ``node_id``. Returns the inner glyph cells (to place inside a group node).
+    """
+    cells = _CELL_RE.findall(stencil_xml)
+
+    # Guard the pack-shape assumption: the top-level group must be id="2".
+    cell_ids = {m.group(1) for c in cells if (m := _ID_RE.search(c))}
+    if _OCI_GROUP_CELL_ID not in cell_ids:
+        raise OciStencilError(
+            f"OCI stencil for node {node_id!r} has no group cell "
+            f'id="{_OCI_GROUP_CELL_ID}"; the extracted pack shape changed — '
+            "re-check scripts/fetch_assets.py stencil extraction."
+        )
+
+    parent_of, caption_ids, icon_bottom = _oci_scan_captions(cells, stencil_h)
+
+    # Scale by the GLYPH's real bounding box, not the stencil's declared size.
+    # The declared width/height include the baked-in caption (a long caption like
+    # "OCI Container Engine for Kubernetes" makes the stencil w=138 even though the
+    # glyph itself is ~84x84). Measuring the drawn shape cells (non-caption, with a
+    # ``shape=``/``stencil`` geometry) yields the actual glyph extent, so every
+    # provider glyph normalizes to the same visual size — matching the reference
+    # pack where all service icons share one standardized icon footprint.
+    #
+    # A shape cell's ``x``/``y`` are RELATIVE to its parent group. Most OCI
+    # stencils draw straight under the root (id="2"), so the local coordinate is
+    # already the root-frame one; but a few (``object-storage``, ``cdn``) wrap the
+    # glyph in an intermediate group offset by ~14px. Measuring those shapes in
+    # their LOCAL frame understates the glyph's true left edge, the centering pad
+    # then cannot cancel the wrapper's offset, and the glyph renders off-centre
+    # from the bottom label — the visible "model-storage" shift (docs/REVIEW.md
+    # D16). Accumulating every ancestor group's offset into a root-frame origin
+    # first makes the bbox — and thus the pad — correct for a flat OR a nested
+    # stencil (the accumulation is a no-op when the root is the only ancestor).
+    gx0, gy0, gx1, gy1 = _oci_glyph_bbox(cells, parent_of, caption_ids)
 
     if gx1 > gx0 and gy1 > gy0:
         icon_w = gx1 - gx0
