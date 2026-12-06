@@ -242,7 +242,12 @@ def build_geometry(page: Page) -> DiagramGeometry:
     }
     node_parents = {_ROOT_LAYER_ID} | boundary_ids
 
-    for cid in boundary_ids:
+    # Document order (``cells`` is insertion-ordered), never set order: the
+    # container dict order feeds finding offender lists, which must not vary
+    # with PYTHONHASHSEED.
+    for cid in cells:
+        if cid not in boundary_ids:
+            continue
         cell = cells[cid]
         g = cell.geom
         if g and g.w:
