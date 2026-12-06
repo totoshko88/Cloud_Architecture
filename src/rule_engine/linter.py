@@ -2503,7 +2503,7 @@ def _check_text_contrast(a: Artifact):
 
 
 def _check_line_contrast(a: Artifact):
-    """line-contrast: an edge stroke below 3:1 against the white page (WARNING, 1.15.0)."""
+    """line-contrast: an edge stroke below 3:1 against its backdrop (page background or filled parent)."""
     if not _is_diagram(a) or not a.style_cells:
         return False
     found = _contrast.line_contrast_findings(a.style_cells)
@@ -3495,7 +3495,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_BACK_EDGES, Severity.WARNING), _check_back_edges),
     (RuleSpec(RULE_STALE_DIAGRAM, Severity.WARNING), _check_stale_diagram),
     (RuleSpec(RULE_TEXT_CONTRAST, Severity.WARNING), _check_text_contrast),
-    (RuleSpec(RULE_LINE_CONTRAST, Severity.WARNING), _check_line_contrast),
+    (RuleSpec(RULE_LINE_CONTRAST, Severity.ERROR), _check_line_contrast),
     (RuleSpec(RULE_CORRIDOR_SHARING, Severity.WARNING), _check_corridor_sharing),
     # edge-float: WARNING for flow, ERROR for landscape (every edge must pin its
     # contact points on a dense diagram).

@@ -138,6 +138,7 @@ class Page:
     grid_size: int  # mxGraphModel@gridSize, else 10 (R1.7)
     cells: Mapping[str, Cell]  # insertion-ordered
     compressed: bool
+    background: str | None = None  # mxGraphModel@background, raw (1.18.0)
 
 
 # --------------------------------------------------------------------------- #
@@ -519,6 +520,7 @@ def _page_from_model(
         grid_size=_grid_size(model_node, path=path, page=name),
         cells=cells,
         compressed=compressed,
+        background=model_node.attrs.get("background"),
     )
 
 

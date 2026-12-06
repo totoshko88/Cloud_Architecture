@@ -123,7 +123,7 @@ def test_line_contrast():
     vertex = {"id": "v", "edge": False, "label": False, "style": {"strokeColor": "#EEEEEE"}}
     assert [i for i, _ in c.line_contrast_findings([pale, dark, unknown, vertex])] == ["e1"]
     f = _rules(_art([pale, dark]))["line-contrast"]
-    assert f["offenders"] == ["e1"] and f["severity"] == "WARNING"
+    assert f["offenders"] == ["e1"] and f["severity"] == "ERROR"
 
 
 def test_artifact_without_style_cells_is_unjudged():

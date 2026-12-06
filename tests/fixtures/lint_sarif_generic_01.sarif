@@ -538,12 +538,12 @@
             },
             {
               "defaultConfiguration": {
-                "level": "warning"
+                "level": "error"
               },
               "id": "line-contrast",
               "name": "line-contrast",
               "shortDescription": {
-                "text": "An edge's strokeColor (default #000000) has a contrast ratio below 3:1 against the white page (WCAG 1.4.11)."
+                "text": "An edge's strokeColor (default #000000) has a contrast ratio below 3:1 against its backdrop (WCAG 1.4.11)."
               }
             },
             {
