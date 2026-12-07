@@ -36,6 +36,7 @@ task 8, in :mod:`rule_engine.draw_cli`; this module is only the translator.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -341,6 +342,7 @@ def spec_from_snapshot(
     provider: str,
     diagram_type: str,
     relationships: Sequence[Mapping[str, Any]] | None = None,
+    topology: Mapping[str, Any] | None = None,
 ) -> DiagramSpec:
     """Build a coordinate-free :class:`DiagramSpec` from a committed Snapshot.
 
@@ -376,6 +378,12 @@ def spec_from_snapshot(
     * ``simple`` / ``summary`` — the in-scope subset, capped at the ``flow`` node
       budget (12); the first 12 role-bearing resources by the same stable order.
 
+    ``topology`` (1.19.0, optional, ``simple`` / ``summary`` / ``landscape`` /
+    ``dataflow`` only) is the ``{containers, members}`` mapping that
+    ``rule-engine-ingest --topology`` writes: it nests the nodes in region, VPC
+    and subnet containers (see :func:`_apply_topology`). ``None`` (default) keeps
+    the single account box, byte-identical to before.
+
     Deterministic and offline: no wall-clock, no randomness, no dict-order
     dependence (Requirement 10.6, Decision D5).
     """
@@ -398,6 +406,8 @@ def spec_from_snapshot(
     boundary_id, region = _read_manifest(snap)
 
     resolved = _iter_snapshot_resources(snap, provider)
+    if topology is not None and diagram_type in ("context", "c4-container", "access"):
+        raise DrawError(f"--topology is not supported for diagram type {diagram_type!r}")
 
     # Coverage-by-type + over-budget guard (Requirement 10.4, 10.7).
     # 1.11.0 WS8: a dataflow diagram is a landscape-class as-built (completeness
@@ -497,6 +507,10 @@ def spec_from_snapshot(
     # of a resource identity) or by a raw resource identity we can map.
     edges = _edges_from_relationships(relationships, {n.id for n in nodes})
 
+    captions: tuple[tuple[str, str], ...] = ()
+    if topology is not None:
+        nodes, containers, captions = _apply_topology(nodes, containers, topology, region)
+
     axis = "north-south" if is_landscape else "left-right"
     diagram_id = f"{provider}-{_slug(boundary_id)}-{diagram_type}"
     diagram_name = diagram_id
@@ -511,7 +525,129 @@ def spec_from_snapshot(
         containers=containers,
         flow_lines=(),
         title=title,
+        container_captions=captions,
     )
+
+
+_TOPOLOGY_KINDS = ("vpc", "subnet")
+_TOPOLOGY_REGION_ID = "topo-region"
+
+
+def _topology_containers(topology: Mapping[str, Any]) -> list[tuple[str, str, str | None, str]]:
+    """Validate ``topology['containers']``: ``[(id, kind, parent, label)]`` in input order."""
+    raw = topology.get("containers") if isinstance(topology, Mapping) else None
+    if not isinstance(raw, list):
+        raise DrawError("topology needs a 'containers' list")
+    out: list[tuple[str, str, str | None, str]] = []
+    kinds: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise DrawError("topology container entries must be mappings")
+        cid, kind = str(item.get("id", "")), str(item.get("kind", ""))
+        parent = item.get("parent")
+        if not cid or cid in kinds:
+            raise DrawError(f"topology container id {cid!r} is empty or repeated")
+        if kind not in _TOPOLOGY_KINDS:
+            raise DrawError(f"topology container {cid!r}: kind must be one of {_TOPOLOGY_KINDS}")
+        if (kind == "vpc") != (parent is None):
+            raise DrawError(f"topology container {cid!r}: a vpc has no parent, a subnet has one")
+        kinds[cid] = kind
+        out.append(
+            (cid, kind, None if parent is None else str(parent), str(item.get("label", cid)))
+        )
+    for cid, _kind, parent, _ in out:
+        if parent is not None and kinds.get(parent) != "vpc":
+            raise DrawError(f"topology subnet {cid!r}: parent {parent!r} is not a declared vpc")
+    return out
+
+
+def _topology_members(topology: Mapping[str, Any], known: Mapping[str, str]) -> dict[str, str]:
+    """``{node id: topology container id}`` from ``topology['members']`` (unknown nodes skipped)."""
+    raw = topology.get("members", [])
+    if not isinstance(raw, list):
+        raise DrawError("topology 'members' must be a list")
+    members: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise DrawError("topology member entries must be mappings")
+        node, cid = _slug(str(item.get("node", ""))), str(item.get("container", ""))
+        if cid not in known:
+            raise DrawError(f"topology member {node!r}: unknown container {cid!r}")
+        members.setdefault(node, cid)
+    return members
+
+
+def _apply_topology(
+    nodes: Sequence[NodeSpec],
+    account: tuple[ContainerSpec, ...],
+    topology: Mapping[str, Any],
+    region_label: str,
+) -> tuple[list[NodeSpec], tuple[ContainerSpec, ...], tuple[tuple[str, str], ...]]:
+    """Nest ``nodes`` in account ⊃ region ⊃ VPC ⊃ subnet containers (1.19.0).
+
+    Placement follows the service scope table (provider-profiles): a
+    network-scoped role goes to its subnet (else its VPC), a regional role to the
+    region box outside every VPC, a global role (CDN, DNS, WAF) sits above the
+    region. A network role with no placement (or placed in a VPC that has subnets: the layout
+    engine overlaps VPC-direct nodes with subnet nodes) goes to the region box,
+    where the ``scope-placement`` layout warning reports it. A global role is an ``account-north`` band above the region.
+    Without a VPC the input is returned unchanged (flat account box).
+    """
+    from rule_engine.layout.base import ROLE_SCOPE
+
+    declared = _topology_containers(topology)
+    if not any(kind == "vpc" for _, kind, _, _ in declared):
+        return list(nodes), account, ()
+    cid_of = {cid: f"topo-{_slug(cid)}" for cid, _, _, _ in declared}
+    if len(set(cid_of.values())) != len(cid_of) or {n.id for n in nodes} & {
+        *cid_of.values(),
+        _TOPOLOGY_REGION_ID,
+    }:
+        raise DrawError("topology container ids collide with each other or with a node id")
+    kind_of = {cid: kind for cid, kind, _, _ in declared}
+    members = _topology_members(topology, kind_of)
+    subnetted = {parent for _, kind, parent, _ in declared if kind == "subnet"}
+    slot_by: dict[str, int] = {}
+    placed: list[NodeSpec] = []
+    for n in nodes:  # input order is the stable (lane, identity) order
+        scope = ROLE_SCOPE.get(n.role, "regional")
+        home = members.get(n.id)
+        band = "account-north" if scope == "global" else None
+        if home in subnetted:  # shortcut: the engine cannot place a VPC-direct node beside subnets
+            home = None
+        container = cid_of[home] if scope == "network" and home is not None else _TOPOLOGY_REGION_ID
+        if container == _TOPOLOGY_REGION_ID and band is None:
+            band = "south"  # region-direct nodes: one row under the VPC, not the columnar logic
+        slot = slot_by.get(n.lane, 0)
+        slot_by[n.lane] = slot + 1
+        placed.append(dataclasses.replace(n, region="a", slot=slot, container=container, band=band))
+    # Keep only containers that hold something (the engine rejects an empty one).
+    used = {n.container for n in placed}
+    kept_subnets = [d for d in declared if d[1] == "subnet" and cid_of[d[0]] in used]
+    parents = {d[2] for d in kept_subnets}
+    kept = [d for d in declared if d in kept_subnets]
+    kept += [d for d in declared if d[1] == "vpc" and (cid_of[d[0]] in used or d[0] in parents)]
+    if not any(kind == "vpc" for _, kind, _, _ in kept):
+        return list(nodes), account, ()  # nothing sits in a VPC: the flat account box
+    kept.sort(key=lambda d: (d[1] != "vpc", d[0]))  # VPCs first, then subnets, by id
+    containers = [
+        *account,
+        ContainerSpec(_TOPOLOGY_REGION_ID, "region", "a", account[0].id, "region"),
+        *(
+            ContainerSpec(
+                cid_of[cid],
+                kind,
+                "a",
+                _TOPOLOGY_REGION_ID if parent is None else cid_of[parent],
+                kind,
+            )
+            for cid, kind, parent, _ in kept
+        ),
+    ]
+    captions = [(_TOPOLOGY_REGION_ID, region_label)] + [
+        (cid_of[cid], f"{kind} {label}") for cid, kind, _, label in kept
+    ]
+    return placed, tuple(containers), tuple(captions)
 
 
 def _context_spec(

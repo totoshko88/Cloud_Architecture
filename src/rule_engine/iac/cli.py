@@ -60,6 +60,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--strict-types", action="store_true", help="exit 2 when any resource type is unmapped"
     )
+    p.add_argument(
+        "--topology",
+        action="store_true",
+        help="also write topology.json (VPC / subnet containers and node placement) "
+        "for `rule-engine-draw --topology`",
+    )
     p.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
     p.add_argument("--max-resources", type=int, default=DEFAULT_MAX_RESOURCES)
     return p
@@ -87,9 +93,11 @@ def _run(args: argparse.Namespace) -> int:
     graph = cloudformation.parse_files([Path(x) for x in args.input], limits)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = write_snapshot(graph, rows, out, boundary, region, stamp)
+    result = write_snapshot(graph, rows, out, boundary, region, stamp, args.topology)
     print(result.snapshot_dir)
     print(result.relationships_path)
+    if result.topology_path is not None:
+        print(result.topology_path)
     print("\n".join(_summary(result)), file=sys.stderr)
     unmapped = [d for d in result.plan.not_drawn if d.reason == "unmapped"]
     return EXIT_ERROR if args.strict_types and unmapped else EXIT_OK

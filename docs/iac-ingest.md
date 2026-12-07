@@ -1,6 +1,6 @@
 # Static IaC ingest (`rule-engine-ingest`)
 
-`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. This first version reads **CloudFormation** (YAML or JSON). Terraform, Bicep, SAM and VPC/subnet containers are not part of it.
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. This first version reads **CloudFormation** (YAML or JSON). Terraform, Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
 
 ## Use
 
@@ -19,6 +19,7 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
 | `--boundary-id`, `--region` | Folder-name segments and manifest values (`cloudformation`, `unspecified` by default). Letters, digits, `_ . -`. |
 | `--stamp YYYY-MM-DD_HHMM` | Folder stamp. Default is the fixed `2026-01-01_0000`, never the clock, so output is reproducible. |
 | `--strict-types` | Exit 2 when any resource type is unmapped. |
+| `--topology` | Also write `topology.json` (VPC and subnet containers and which node sits in which) when the template declares a VPC. Off by default. |
 | `--max-bytes`, `--max-resources` | Input budgets (10 MiB, 5000). |
 
 Exit codes: `0` written, `2` usage error, unsafe or over-budget input, or `--strict-types` with an unmapped type. A summary goes to stderr; the paths of the Snapshot and of `relationships.json` go to stdout.
@@ -54,9 +55,25 @@ The parser reads bytes and builds data. It does not fetch, run or evaluate anyth
 - Before anything is written, every file is checked with the shared secret detector; a hit aborts with exit 2 and nothing is written.
 - `tests/test_iac_security_guards.py` scans the package source: no `subprocess`, `socket`, `urllib`, `os`, `eval`, `exec`, `yaml.load`, and only the input reader and the type table open files.
 
+## Topology (opt-in)
+
+```bash
+rule-engine-ingest --from cloudformation --input stack.yaml --out out/ --topology
+rule-engine-draw --snapshot out/inventory-aws-... --provider aws --type landscape \
+    --relationships out/relationships.json --topology out/topology.json --out out/diagram
+```
+
+`topology.json` is `{containers: [{id, kind: vpc|subnet, parent, label}], members: [{node, container}]}`. A subnet's parent is the VPC it references (a subnet with none is left out). A drawn resource is a member of the first subnet (by logical id) it references, directly or through one undrawn resource such as a DB subnet group; failing that, of the first VPC it references. `rule-engine-draw --topology` then draws account, region, VPC and subnet boxes (types `simple`, `summary`, `landscape`, `dataflow`; refused for `context`, `c4-container`, `access`):
+
+- network-scoped roles (compute, managed SQL, load balancer, cache, file system) sit in their subnet;
+- regional roles (object store, queue, Lambda, secrets) sit in the region box, in a row under the VPC, as the service scope table requires, even when they reference a subnet;
+- global roles (CDN, DNS, WAF) form the edge band above the region.
+
+Without `--topology` on either command the output is the flat account box and byte-identical to before.
+
 ## Known limits
 
-- **Flat diagram.** There are no VPC, subnet or AZ boxes. `AWS::EC2::VPC` and `Subnet` are reported as `container`. `rule-engine-draw` draws one account box and, from a Snapshot, no containers.
+- **Topology is a reading of references.** A resource that references several subnets (a load balancer) is nested in the first one only. A network-scoped resource that references no subnet, or only a VPC that has subnets (the layout engine overlaps a VPC-direct node with subnet nodes), goes in the region box; `rule-engine-draw` prints a `scope-placement` layout warning and `rule-engine-lint` reports it as an ERROR on a landscape, so the gap is visible instead of guessed. Availability-zone boxes, security groups, route tables and public/private subnet styling are not drawn. Container captions use the logical id, not the CIDR. A template with no VPC gets no `topology.json`.
 - **Types without a role** (DynamoDB, SNS, API Gateway, ECS, NAT/IGW and others) are reported, not drawn, because the engine has 16 roles. They need a wider role vocabulary first.
 - **More than 50 drawn resources**: `rule-engine-draw --type landscape` refuses with a split request. Collapsing replicas and splitting by VPC is not implemented.
 - `Condition` resources are drawn as normal and noted; there is no overlay for "may not exist" yet. `Transform` (SAM) is not expanded, nested stacks are not fetched, `Fn::ForEach` and `Fn::Transform` are not expanded.

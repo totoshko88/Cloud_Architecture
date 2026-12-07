@@ -23,6 +23,8 @@ class TypeRow:
     kind: str
     role: str = ""
     domain: str = ""
+    #: For kind ``container`` only: the container kind (``vpc`` or ``subnet``).
+    container: str = ""
 
 
 def type_map_path() -> Path:
@@ -39,6 +41,8 @@ def _row(provider: str, native: str, raw: Any) -> TypeRow:
     if unknown or len(kinds) != 1:
         raise IngestError(f"{where} needs exactly one of {list(KINDS)} (got {sorted(raw)})")
     kind = kinds[0]
+    if kind == "container":
+        return TypeRow(kind=kind, container=str(raw["container"]))
     if kind != "role":
         return TypeRow(kind=kind)
     role, domain = str(raw["role"]), str(raw.get("domain", ""))
