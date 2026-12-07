@@ -732,11 +732,16 @@ def parse_checks(rollup: Sequence[dict[str, Any]]) -> list[Check]:
     return [c for _, c in sorted(newest.values(), key=lambda t: t[1].name)]
 
 
+def pr_view(number: int) -> dict[str, Any]:
+    """The PR's head, state, merge commit and check rollup (``{}`` when unreadable)."""
+    fields = "headRefOid,state,mergeCommit,statusCheckRollup"
+    data = _json(["gh", "pr", "view", str(number), "--json", fields])
+    return dict(data) if data else {}
+
+
 def pr_checks(number: int) -> tuple[str, list[Check]]:
     """``(headRefOid, checks)`` for the PR's current head."""
-    data = _json(["gh", "pr", "view", str(number), "--json", "headRefOid,statusCheckRollup"])
-    if not data:
-        return "", []
+    data = pr_view(number)
     return str(data.get("headRefOid", "")), parse_checks(data.get("statusCheckRollup") or [])
 
 
@@ -833,6 +838,26 @@ def next_command(st: ReleaseState, python: str = "python") -> str:
     return f"{python} scripts/release.py publish"
 
 
+def _merged_untagged_lines(st: ReleaseState) -> list[str]:
+    """Resume command and the manual tag commands for a merged PR with no tag on origin."""
+    sha = st.merge_sha or "<merge-commit>"
+    lines = [
+        f"WARNING        PR merged, tag {st.tag} missing on origin: run publish to finish "
+        "(a merge on GitHub does not tag):",
+        f"    resume     {resume_command()}",
+        "    or by hand:",
+    ]
+    if not st.merge_sha:
+        lines.append(f"      gh pr view {st.pr_number} --json mergeCommit   # get the SHA")
+    lines += [
+        "      git fetch origin main",
+        f"      git tag -a {st.tag} {sha} -m 'Release {st.version}'",
+        f"      git push origin {st.tag}",
+        "      git checkout main && git merge --ff-only FETCH_HEAD",
+    ]
+    return lines
+
+
 def render_status(st: ReleaseState, python: str = "python") -> str:
     done = steps_done(st)
     lines = [f"version        {st.version}", f"branch         {st.branch}"]
@@ -865,10 +890,7 @@ def render_status(st: ReleaseState, python: str = "python") -> str:
     )
     lines += [f"note           {n}" for n in st.notes]
     if st.merged and not (st.merge_sha and st.tag_remote == st.merge_sha):
-        lines.append(
-            f"WARNING        PR merged, tag {st.tag} missing on origin: run publish to finish "
-            f"({resume_command()})"
-        )
+        lines += _merged_untagged_lines(st)
     lines.append(
         "steps          " + "  ".join(f"{s}:{'done' if done[s] else 'todo'}" for s in STEPS)
     )
@@ -935,6 +957,16 @@ def environment_problems(
     return problems
 
 
+def adopt_merged(st: ReleaseState, data: dict[str, Any], checks: list[Check]) -> None:
+    """Record a PR merged outside this script; its CI is printed, never waited on."""
+    assert st.pr is not None
+    st.pr = {**st.pr, **{k: data[k] for k in ("state", "mergeCommit", "headRefOid") if k in data}}
+    st.checks = checks
+    print(f"  PR #{st.pr['number']} was merged outside this script; checks are informational now:")
+    for c in checks:
+        print(f"    {c.state.upper():7} {c.name} {c.url}".rstrip())
+
+
 def wait_for_checks(
     st: ReleaseState,
     attempts: int = 60,
@@ -950,8 +982,14 @@ def wait_for_checks(
     """
     assert st.pr is not None
     number = int(st.pr["number"])
+    print(f"  waiting for checks on PR #{number} (a merge by hand is fine: publish then tags it)")
     for _ in range(attempts):
-        head, checks = pr_checks(number)
+        data = pr_view(number)
+        head = str(data.get("headRefOid", ""))
+        checks = parse_checks(data.get("statusCheckRollup") or [])
+        if data.get("state") == "MERGED":
+            adopt_merged(st, data, checks)
+            return
         if head and st.head and head != st.head:
             raise Blocked(
                 f"PR #{number} head is {head[:12]} but local HEAD is {st.head[:12]}; "
@@ -1136,6 +1174,39 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def _merge_step(run: Runner, st: ReleaseState, target: int | str, dry: bool) -> None:
+    """Merge the PR, unless someone already did (GitHub UI); then wait for its merge commit."""
+    if not dry:
+        st.pr = pr_for_branch(st.branch) or st.pr  # a hand merge since the state was read
+    if not st.merged:
+        try:
+            run(["gh", "pr", "merge", str(target), "--merge"])
+        except SystemExit:
+            st.pr = pr_for_branch(st.branch) or st.pr
+            if not st.merged:
+                raise
+            print("  `gh pr merge` failed because the PR was merged meanwhile; continuing")
+    if dry:
+        return
+    for _ in range(6):
+        st.pr = pr_for_branch(st.branch)
+        if st.merge_sha:
+            break
+        time.sleep(5)
+
+
+def _check_merged_head(st: ReleaseState) -> None:
+    """Stop loudly when the merged head is not the release branch head: never tag it."""
+    merged_head = str((st.pr or {}).get("headRefOid") or "")
+    if merged_head and st.head and merged_head != st.head:
+        raise Blocked(
+            f"PR #{st.pr_number} was merged at head {merged_head[:12]} but this branch is at "
+            f"{st.head[:12]}; {st.tag} was NOT created. Check which commit should be released "
+            f"(git log, gh pr view {st.pr_number}); tag by hand if the merged one is right: "
+            f"git tag -a {st.tag} {st.merge_sha or '<merge-commit>'} -m 'Release {st.version}'"
+        )
+
+
 def _run_steps(
     run: Runner,
     st: ReleaseState,
@@ -1173,13 +1244,9 @@ def _run_steps(
         else:
             wait_for_checks(st)
     if not skip("merge"):
-        run(["gh", "pr", "merge", str(number or branch), "--merge"])
-        if not dry:
-            for _ in range(6):
-                st.pr = pr_for_branch(branch)
-                if st.merge_sha:
-                    break
-                time.sleep(5)
+        _merge_step(run, st, number or branch, dry)
+    if st.merged and not dry:
+        _check_merged_head(st)
     merge_sha = "<merge-commit>" if dry and not st.merge_sha else st.merge_sha
     if not merge_sha:
         raise Blocked(
@@ -1190,6 +1257,12 @@ def _run_steps(
     try:
         if not (done["tag"] and done["main"]):
             _git_remote(run, "fetch", "main")
+        on_origin = _capture(["git", "merge-base", "--is-ancestor", merge_sha, "FETCH_HEAD"])
+        if not (dry or done["tag"]) and on_origin.returncode != 0:
+            raise Blocked(
+                f"merge commit {short_sha(merge_sha)} is not on origin/main; refusing to tag "
+                f"{tag}. Check: gh pr view {number} --json mergeCommit"
+            )
         if not skip("tag"):
             run(["git", "tag", "-a", tag, merge_sha, "-m", title])
         if not skip("push-tag"):
