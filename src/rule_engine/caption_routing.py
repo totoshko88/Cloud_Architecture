@@ -1382,7 +1382,7 @@ def _partners(geo: DiagramGeometry, e: EdgeGeom, corner: bool) -> list[EdgeGeom]
                 votes[oid] += 1
         trial = _with_route(geo, e.id, cand[1])
         te, tw = _violations(trial)
-        for f in set(te) | set(tw):
+        for f in sorted(set(te) | set(tw), key=repr):
             if f in seen_base:
                 continue
             for tok in _QUOTED.findall(f[1]):
