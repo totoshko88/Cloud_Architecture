@@ -52,6 +52,8 @@ class Plan:
     drawn: int
     not_drawn: tuple[Diagnostic, ...]
     edges: int
+    #: Text of ``topology.json`` (``--topology`` and at least one VPC), else ``None``.
+    topology: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class EmitResult:
     snapshot_dir: Path
     relationships_path: Path
     plan: Plan
+    topology_path: Path | None = None
 
 
 def check_stamp(stamp: str) -> str:
@@ -209,6 +212,60 @@ def _relationships(edges: tuple[IacEdge, ...]) -> list[dict[str, str]]:
     ]
 
 
+def _first_ref(res: IacResource, kind_of: dict[str, str], kind: str) -> str | None:
+    """The first (sorted) referenced container of ``kind``, else ``None``."""
+    return next((r for r in res.refs if kind_of.get(r) == kind), None)
+
+
+def _via_subnet(
+    res: IacResource, by_addr: dict[str, IacResource], kept: dict[str, str], skip: set[str]
+) -> str | None:
+    """A subnet reached through one referenced resource (a DB subnet group, a launch template)."""
+    for ref in res.refs:
+        mid = by_addr.get(ref)
+        if mid is not None and ref not in kept and ref not in skip:
+            found = _first_ref(mid, kept, "subnet")
+            if found is not None:
+                return found
+    return None
+
+
+def build_topology(
+    graph: IacGraph, rows: dict[str, TypeRow], drawn: list[IacResource]
+) -> str | None:
+    """``topology.json`` text: VPC / subnet containers plus which drawn node sits in which.
+
+    A subnet's parent is the VPC it references (a subnet with none is left out).
+    A drawn resource belongs to the first subnet it references (directly or through
+    one resource that is not drawn, such as a DB subnet group), else the first VPC it references. Several subnets (a load balancer) pick the first by logical id: the
+    diagram nests a node once. ``None`` when the template declares no VPC.
+    """
+    kind_of = {
+        r.address: rows[r.native_type].container
+        for r in graph.resources
+        if r.native_type in rows and rows[r.native_type].kind == "container"
+    }
+    by_addr = {r.address: r for r in graph.resources}
+    containers: list[dict[str, Any]] = []
+    for addr in sorted(kind_of):
+        parent = _first_ref(by_addr[addr], kind_of, "vpc")
+        if kind_of[addr] == "vpc":
+            containers.append({"id": addr, "kind": "vpc", "label": addr, "parent": None})
+        elif kind_of[addr] == "subnet" and parent is not None:
+            containers.append({"id": addr, "kind": "subnet", "label": addr, "parent": parent})
+    if not any(c["kind"] == "vpc" for c in containers):
+        return None
+    kept = {c["id"]: c["kind"] for c in containers}
+    members: list[dict[str, str]] = []
+    drawn_ids = {r.address for r in drawn}
+    for res in drawn:
+        home = _first_ref(res, kept, "subnet") or _via_subnet(res, by_addr, kept, drawn_ids)
+        home = home or _first_ref(res, kept, "vpc")
+        if home is not None:
+            members.append({"container": home, "node": _slug(res.address)})
+    return _dump({"containers": containers, "members": members})
+
+
 def _check_node_ids(drawn: list[IacResource]) -> None:
     slugs: dict[str, str] = {}
     for res in drawn:
@@ -222,7 +279,12 @@ def _check_node_ids(drawn: list[IacResource]) -> None:
 
 
 def build_plan(
-    graph: IacGraph, rows: dict[str, TypeRow], boundary: str, region: str, stamp: str
+    graph: IacGraph,
+    rows: dict[str, TypeRow],
+    boundary: str,
+    region: str,
+    stamp: str,
+    topology: bool = False,
 ) -> Plan:
     """All Snapshot files as ``{relative path: text}`` plus the relationships text."""
     drawn, skipped = classify(graph, rows)
@@ -244,11 +306,15 @@ def build_plan(
     files["failures.json"] = _dump(_failures_doc(skipped, graph.notes))
     files[_MANIFEST_NAME] = _manifest(boundary, region, stamp, len(files) + 1, len(drawn))
     edges = derive_edges({r.address: r for r in graph.resources}, rows)
-    return Plan(files, _dump(_relationships(edges)), len(drawn), tuple(skipped), len(edges))
+    topo = build_topology(graph, rows, drawn) if topology else None
+    return Plan(files, _dump(_relationships(edges)), len(drawn), tuple(skipped), len(edges), topo)
 
 
 def _refuse_secrets(plan: Plan) -> None:
-    for name, text in sorted({**plan.files, "relationships.json": plan.relationships}.items()):
+    extra = {"relationships.json": plan.relationships}
+    if plan.topology is not None:
+        extra["topology.json"] = plan.topology
+    for name, text in sorted({**plan.files, **extra}.items()):
         if name.endswith(".json"):
             hits = secret_safety.find_secrets(json.loads(text))
         else:
@@ -264,17 +330,23 @@ def write_snapshot(
     boundary: str,
     region: str,
     stamp: str,
+    topology: bool = False,
 ) -> EmitResult:
     """Build, check and write the Snapshot under ``out_dir``; refuse to overwrite."""
-    plan = build_plan(graph, rows, boundary, region, stamp)
+    plan = build_plan(graph, rows, boundary, region, stamp, topology)
     _refuse_secrets(plan)
     snapshot = out_dir / f"inventory-aws-{boundary}-{region}-{stamp}"
     rel_path = out_dir / "relationships.json"
-    if snapshot.exists() or rel_path.exists():
-        raise IngestError(f"{snapshot} or {rel_path} already exists; refusing to overwrite")
+    topo_path = out_dir / "topology.json" if plan.topology is not None else None
+    if snapshot.exists() or rel_path.exists() or (topo_path is not None and topo_path.exists()):
+        raise IngestError(
+            f"{snapshot}, {rel_path} or topology.json already exists; refusing to overwrite"
+        )
     for name in sorted(plan.files):
         target = snapshot / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(plan.files[name], encoding="utf-8", newline="\n")
     rel_path.write_text(plan.relationships, encoding="utf-8", newline="\n")
-    return EmitResult(snapshot, rel_path, plan)
+    if topo_path is not None and plan.topology is not None:
+        topo_path.write_text(plan.topology, encoding="utf-8", newline="\n")
+    return EmitResult(snapshot, rel_path, plan, topo_path)

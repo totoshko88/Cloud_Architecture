@@ -489,6 +489,7 @@ def build_drawio(
     assume: str = "auto",
     assumption_sink: list | None = None,
     style: str = "icon",
+    topology: Mapping[str, Any] | None = None,
 ) -> str:
     """Build the ``.drawio`` text for a Snapshot (spec → layout → build_diagram).
 
@@ -506,7 +507,7 @@ def build_drawio(
     """
     from rule_engine.layout.clarify import clarify_gate
 
-    spec = spec_from_snapshot(snapshot_dir, provider, diagram_type, relationships)
+    spec = spec_from_snapshot(snapshot_dir, provider, diagram_type, relationships, topology)
     # 1.10.7: hand the engine the labels this skin will draw, so the Flow/Legend
     # clears a long slug caption that overhangs the rightmost icon.
     spec = dataclasses.replace(spec, node_labels=tuple((n.id, _label_of(n)) for n in spec.nodes))
@@ -532,6 +533,7 @@ def build_drawio(
     # Container labels: the single account boundary the translator emits.
     boundary_id, region = _read_boundary_region(spec)
     labels = {"boundary-account": _account_label(provider, boundary_id)}
+    labels.update(spec.container_captions)  # empty unless --topology (1.19.0)
     boundaries = _boundaries_from(placed, provider, labels)
 
     page_w, page_h = _page_size(placed)
@@ -835,6 +837,17 @@ def _load_relationships(path: Path) -> list[Mapping[str, Any]]:
 # --------------------------------------------------------------------------- #
 
 
+def _load_topology(path: Path) -> Mapping[str, Any]:
+    """Read a topology file (JSON object ``{containers, members}``)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DrawError(f"cannot read topology file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise DrawError(f"topology file {path} must be a JSON object")
+    return data
+
+
 def generate(
     snapshot_dir: Any,
     provider: str,
@@ -846,6 +859,7 @@ def generate(
     drawio: str = "drawio",
     assume: str = "auto",
     style: str = "icon",
+    topology: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the ``.drawio`` + companion (+ best-effort raster) for a Snapshot.
 
@@ -869,6 +883,7 @@ def generate(
         assume=assume,
         assumption_sink=_assumptions,
         style=style,
+        topology=topology,
     )
     companion_text = build_companion(provider, diagram_type, basename, assumptions=_assumptions)
     # 1.11.0 WS5: record applied assumptions as a structured companion section.
@@ -970,6 +985,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="optional JSON/YAML file: a list of {source, target, label} edges to draw",
     )
     ap.add_argument(
+        "--topology",
+        default=None,
+        help="optional JSON file from `rule-engine-ingest --topology`: nests the "
+        "nodes in region / VPC / subnet containers (default: one flat account box)",
+    )
+    ap.add_argument(
         "--no-export",
         action="store_true",
         help="skip the best-effort raster export (write only the .drawio and companion)",
@@ -1005,6 +1026,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"rule-engine-draw: {exc}", file=sys.stderr)
             return 2
 
+    topology: Mapping[str, Any] | None = None
+    if args.topology:
+        try:
+            topology = _load_topology(Path(args.topology))
+        except DrawError as exc:
+            print(f"rule-engine-draw: {exc}", file=sys.stderr)
+            return 2
+
     try:
         result = generate(
             args.snapshot,
@@ -1016,6 +1045,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             drawio=args.drawio,
             assume=args.assume,
             style=args.style,
+            topology=topology,
         )
     except SnapshotSplitRequired as exc:
         print(f"rule-engine-draw: {exc}", file=sys.stderr)

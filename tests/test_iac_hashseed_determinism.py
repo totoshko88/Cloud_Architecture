@@ -1,7 +1,7 @@
 """The ingest and the diagram drawn from it must not depend on ``PYTHONHASHSEED``.
 
 One subprocess per seed ingests every CloudFormation fixture, draws each Snapshot
-(without the raster export) and hashes every byte written; the digests must be
+(without the raster export, and with the topology when the template has a VPC) and hashes every byte written; the digests must be
 equal. Modelled on ``tests/test_lint_hashseed_determinism.py``.
 """
 
@@ -28,10 +28,15 @@ for template in sorted(Path(sys.argv[1]).glob("cfn-*")):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         assert main(["--from", "cloudformation", "--input", str(template), "--out", str(out),
-                     "--boundary-id", "b", "--region", "us-east-1"]) == 0
+                     "--boundary-id", "b", "--region", "us-east-1", "--topology"]) == 0
         (snap,) = sorted(out.glob("inventory-*"))
         rels = json.loads((out / "relationships.json").read_text())
         generate(snap, "aws", "landscape", out / "dia", rels, export=False)
+        topo_file = out / "topology.json"
+        if topo_file.exists():
+            topo = json.loads(topo_file.read_text())
+            generate(snap, "aws", "landscape", out / "dia-topo", rels, export=False,
+                     topology=topo)
         for path in sorted(out.rglob("*")):
             if path.is_file():
                 digest.update(path.relative_to(out).as_posix().encode())
@@ -55,7 +60,7 @@ def _digest(seed: str) -> str:
 
 
 def test_fixtures_exist() -> None:
-    assert len(list(FIXTURES.glob("cfn-*"))) == 4
+    assert len(list(FIXTURES.glob("cfn-*"))) == 5
 
 
 def test_ingest_and_draw_are_byte_identical_across_hash_seeds() -> None:
