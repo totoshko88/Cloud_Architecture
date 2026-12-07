@@ -60,6 +60,37 @@ PROTOCOLS = (
 _PROTOCOL_RE = re.compile(r"\b(?:" + "|".join(sorted(set(PROTOCOLS))) + r")\b", re.IGNORECASE)
 #: Labels that name the relationship itself, not a data flow.
 _EXEMPT_LABELS = ("peering", "callout")
+#: An edge label that is only marker numbers (``7``, ``7, 8``, ``7/8``).
+_MARKER_LIST_RE = re.compile(r"^[\d\s,/&+-]+$")
+
+
+#: A Flow step line ``N. <text>`` / ``N) <text>``.
+_FLOW_STEP_RE = re.compile(r"^\s*(\d+)\s*[.)]")
+#: A Flow line that covers several steps: ``N-M.`` (range, en dash too) or
+#: ``N, M, K.`` (list), each closed by ``.`` or ``)``.
+_FLOW_MULTI_STEP_RE = re.compile(r"^\s*(\d+)(?:\s*[-\u2013]\s*(\d+)|((?:\s*,\s*\d+)+))\s*[.)]")
+#: Cap on a ``N-M`` expansion, so a typo such as ``1-99999999.`` cannot blow up.
+_FLOW_RANGE_MAX = 200
+
+
+def flow_step_numbers(line: str) -> list[int]:
+    """Every step number a Flow line covers, ascending.
+
+    ``3. x`` -> ``[3]``; ``3-5. x`` -> ``[3, 4, 5]``; ``3, 5. x`` -> ``[3, 5]``.
+    A reversed or oversized range, or a line with no leading number, covers
+    only what the plain ``N.`` form would (the first number, or nothing).
+    """
+    m = _FLOW_MULTI_STEP_RE.match(line)
+    if m:
+        lo = int(m.group(1))
+        if m.group(2) is not None:
+            hi = int(m.group(2))
+            if lo <= hi <= lo + _FLOW_RANGE_MAX:
+                return list(range(lo, hi + 1))
+        else:
+            return sorted({lo, *(int(n) for n in re.findall(r"\d+", m.group(3)))})
+    m = _FLOW_STEP_RE.match(line)
+    return [int(m.group(1))] if m else []
 
 
 def has_protocol(text: str) -> bool:
@@ -87,18 +118,24 @@ def crossing_edges(geo: DiagramGeometry) -> list[str]:
 
 def missing_protocol(geo: DiagramGeometry, flow_lines: Sequence[str] | None) -> list[str]:
     """Boundary-crossing edges whose label and Flow step name no protocol."""
-    steps: dict[str, str] = {}
+    steps: dict[int, str] = {}
     for line in (flow_lines or ())[1:]:
-        m = re.match(r"\s*(\d+)\s*[.)]\s*(.*)", str(line))
-        if m:
-            steps.setdefault(m.group(1), m.group(2))
+        text = str(line)
+        desc = re.sub(r"^\s*[\d\s,\-\u2013]+[.)]\s*", "", text)
+        for n in flow_step_numbers(text):
+            steps.setdefault(n, desc)
     labels = {e.id: (e.label or "").strip() for e in geo.edges}
     out = []
     for eid in crossing_edges(geo):
         label = labels[eid]
         if label.casefold() in _EXEMPT_LABELS:
             continue
-        text = f"{label} {steps.get(label, '')}" if label.isdigit() else label
+        if _MARKER_LIST_RE.match(label) and label[:1].isdigit():
+            # A numbered marker (``7`` or ``7, 8``): the Flow step(s) carry the protocol.
+            nums = [int(n) for n in re.findall(r"\d+", label)]
+            text = f"{label} " + " ".join(steps.get(n, "") for n in nums)
+        else:
+            text = label
         if not has_protocol(text):
             out.append(eid)
     return out

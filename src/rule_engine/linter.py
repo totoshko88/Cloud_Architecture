@@ -51,6 +51,7 @@ from rule_engine import edge_metrics as _edge_metrics
 from rule_engine import kb_validator as _kb_validator
 from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
+from rule_engine.edge_metrics import _FLOW_STEP_RE, flow_step_numbers
 
 # ---------------------------------------------------------------------------
 # Severities and rule names
@@ -2696,35 +2697,6 @@ def _check_companion_marker_ref(a: Artifact):
     )
 
 
-#: A Flow step line ``N. <text>`` / ``N) <text>``.
-_FLOW_STEP_RE = re.compile(r"^\s*(\d+)\s*[.)]")
-#: A Flow line that covers several steps: ``N-M.`` (range, en dash too) or
-#: ``N, M, K.`` (list), each closed by ``.`` or ``)``.
-_FLOW_MULTI_STEP_RE = re.compile(
-    r"^\s*(\d+)(?:\s*[-\u2013]\s*(\d+)|((?:\s*,\s*\d+)+))\s*[.)]"
-)
-#: Cap on a ``N-M`` expansion, so a typo such as ``1-99999999.`` cannot blow up.
-_FLOW_RANGE_MAX = 200
-
-
-def flow_step_numbers(line: str) -> list[int]:
-    """Every step number a Flow line covers, ascending.
-
-    ``3. x`` -> ``[3]``; ``3-5. x`` -> ``[3, 4, 5]``; ``3, 5. x`` -> ``[3, 5]``.
-    A reversed or oversized range, or a line with no leading number, covers
-    only what the plain ``N.`` form would (the first number, or nothing).
-    """
-    m = _FLOW_MULTI_STEP_RE.match(line)
-    if m:
-        lo = int(m.group(1))
-        if m.group(2) is not None:
-            hi = int(m.group(2))
-            if lo <= hi <= lo + _FLOW_RANGE_MAX:
-                return list(range(lo, hi + 1))
-        else:
-            return sorted({lo, *(int(n) for n in re.findall(r"\d+", m.group(3)))})
-    m = _FLOW_STEP_RE.match(line)
-    return [int(m.group(1))] if m else []
 #: An edge label that is only marker numbers (``7``, ``7, 8``, ``7/8``).
 _MARKER_LIST_RE = re.compile(r"^[\d\s,/&+-]+$")
 #: The explicit opt-out a Flow line carries when its step is deliberately not
