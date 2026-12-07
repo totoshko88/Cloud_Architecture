@@ -25,7 +25,7 @@
         <mxCell id="az-b" value="AZ eu-central-1b" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#00A4A6;verticalAlign=top;align=center;fontStyle=0;fontColor=#0F6FA8;fontSize=12" vertex="1" parent="1">
           <mxGeometry x="1170" y="180" width="750" height="1008" as="geometry" />
         </mxCell>
-        <mxCell id="sub-pub-a" value="public 1a 128.0/25" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#248814;fontSize=12;html=1" vertex="1" parent="1">
+        <mxCell id="sub-pub-a" value="public 1a 128.0/25" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#1D6B0E;fontSize=12;html=1" vertex="1" parent="1">
           <mxGeometry x="620" y="240" width="190" height="198" as="geometry" />
         </mxCell>
         <mxCell id="sub-app-a" value="private-app 1a 130.0/23" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#E6F6F7;strokeColor=#00A4A6;dashed=0;verticalAlign=top;fontColor=#0F6FA8;fontSize=12;html=1;align=left;spacingLeft=80" vertex="1" parent="1">
@@ -37,7 +37,7 @@
         <mxCell id="sub-db-a" value="db 1a 129.0/26" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#E6F6F7;strokeColor=#00A4A6;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#0F6FA8;fontSize=12;html=1" vertex="1" parent="1">
           <mxGeometry x="120" y="930" width="150" height="198" as="geometry" />
         </mxCell>
-        <mxCell id="sub-pub-b" value="public 1b 128.128/25" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#248814;fontSize=12;html=1" vertex="1" parent="1">
+        <mxCell id="sub-pub-b" value="public 1b 128.128/25" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#1D6B0E;fontSize=12;html=1" vertex="1" parent="1">
           <mxGeometry x="1200" y="240" width="190" height="198" as="geometry" />
         </mxCell>
         <mxCell id="sub-app-b" value="private-app 1b subnet-0198dec2" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#E6F6F7;strokeColor=#00A4A6;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#0F6FA8;fontSize=12;html=1" vertex="1" parent="1">

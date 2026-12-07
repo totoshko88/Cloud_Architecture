@@ -611,6 +611,13 @@ containers:
     brand_hex: "#232F3E"
     # AWS Account — group_account, official pink #CD2264.
     style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_account;grStroke=1;fillColor=none;strokeColor=#CD2264;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#CD2264;fontSize=12;html=1"
+  # FB-08 (1.19.0): the outer "AWS Cloud" box that encloses accounts / regions.
+  # Derived from `boundary` (account) by swapping group_account ->
+  # group_aws_cloud_alt and #CD2264 -> #232F3E (official AWS Cloud group colour).
+  aws_cloud:
+    icon_id: mxgraph.aws4.group_aws_cloud_alt
+    brand_hex: "#232F3E"
+    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;grStroke=1;fillColor=none;strokeColor=#232F3E;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;fontSize=12;html=1"
   network_boundary:
     icon_id: mxgraph.aws4.group_vpc2
     brand_hex: "#8C4FFF"
@@ -646,7 +653,7 @@ containers:
     icon_id: mxgraph.aws4.group_security_group
     brand_hex: "#232F3E"
     # Public subnet — padlock group icon, green fill #F2F6E8.
-    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#248814;fontSize=12;html=1"
+    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#1D6B0E;fontSize=12;html=1"
   on_premises:
     icon_id: mxgraph.aws4.group_corporate_data_center
     brand_hex: "#232F3E"
