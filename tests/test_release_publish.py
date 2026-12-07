@@ -53,6 +53,8 @@ class World:
         self.runs: list[dict[str, Any]] = []
         self.mutations: list[list[str]] = []
         self.fail_on: str | None = None  # a mutation prefix that fails once (SystemExit)
+        self.origin_has_merge = True  # is MERGE an ancestor of origin/main (FETCH_HEAD)
+        self.on_view: list[Any] = []  # callbacks consumed one per `gh pr view`
 
     # -- state helpers -------------------------------------------------- #
     def open_pr(self, state: str = "OPEN", head: str = HEAD) -> None:
@@ -80,14 +82,20 @@ class World:
             return out(self.tag_local or "", 0 if self.tag_local else 1)
         if c.startswith("git ls-remote origin refs/tags/"):
             return out(f"{self.tag_remote}\trefs/tags/{TAG}^{{}}" if self.tag_remote else "")
+        if c.startswith("git merge-base --is-ancestor") and c.endswith("FETCH_HEAD"):
+            return out("", 0 if self.origin_has_merge else 1)
         if c.startswith("git merge-base --is-ancestor"):
             return out("", 0 if self.on_main else 1)
         if c.startswith("gh pr list"):
             return out(json.dumps(self.prs))
         if c.startswith("gh pr view"):
+            if self.on_view:
+                self.on_view.pop(0)()
             roll = self.rollups.pop(0) if self.rollups else self.rollup
-            head = self.prs[-1]["headRefOid"]
-            return out(json.dumps({"headRefOid": head, "statusCheckRollup": roll}))
+            pr = self.prs[-1]
+            view = {"headRefOid": pr["headRefOid"], "state": pr["state"]}
+            view.update(mergeCommit=pr["mergeCommit"], statusCheckRollup=roll)
+            return out(json.dumps(view))
         if c.startswith("gh run list"):
             return out(json.dumps(self.runs))
         if c.startswith("git show v"):
@@ -102,14 +110,22 @@ class World:
         elif c.startswith("gh pr create"):
             self.open_pr()
         elif c.startswith("gh pr merge"):
-            self.prs[-1]["state"] = "MERGED"
-            self.prs[-1]["mergeCommit"] = {"oid": MERGE}
+            if self.prs[-1]["state"] == "MERGED":
+                raise SystemExit(f"command failed (exit 1): {c}\nPull request already merged")
+            self.merge_pr()
         elif c.startswith("git tag -a"):
             self.tag_local = MERGE
         elif c == f"git push origin {TAG}":
             self.tag_remote = MERGE
         elif c.startswith("git merge --ff-only"):
             self.on_main = True
+
+    def merge_pr(self, head: str | None = None) -> None:
+        """Merge the open PR (what a click in the GitHub UI does)."""
+        self.prs[-1]["state"] = "MERGED"
+        self.prs[-1]["mergeCommit"] = {"oid": MERGE}
+        if head:
+            self.prs[-1]["headRefOid"] = head
 
     def commands(self) -> list[str]:
         return [" ".join(m) for m in self.mutations if m[:2] != ["git", "fetch"]]
@@ -684,3 +700,115 @@ def test_publish_blocks_on_a_frozen_section_edit(world, capsys, monkeypatch):
     )
     assert publish("skip_preflight") == 1
     assert "gained" in capsys.readouterr().out and world.prs == []
+
+
+# --------------------------------------------------------------------------- #
+# a PR merged by hand (GitHub UI) while publish waited, or before it ran
+# --------------------------------------------------------------------------- #
+
+
+def _tagged(world: World) -> bool:
+    return world.tag_remote == MERGE and world.tag_local == MERGE and world.on_main
+
+
+def test_case_a_pr_merged_before_the_checks_step_is_tagged(world, capsys):
+    """Stale state: the PR was open when read, merged during the confirm prompt."""
+    world.remote_branch = HEAD
+    world.open_pr()
+    world.rollup = [{**_ok(), "status": "IN_PROGRESS", "conclusion": ""}]
+    world.on_view = [world.merge_pr]
+    assert publish("skip_preflight") == 0
+    assert _tagged(world)
+    assert not any(c.startswith("gh pr merge") for c in world.commands())
+    assert "merged outside this script" in capsys.readouterr().out
+
+
+def test_case_b_merge_during_the_checks_wait_does_not_wait_for_ci(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr()
+    pending = [{**_ok(), "status": "IN_PROGRESS", "conclusion": ""}]
+    world.rollups = [pending, pending]
+    world.on_view = [lambda: None, lambda: None, world.merge_pr]
+    world.rollup = pending  # CI never finishes: the merge must end the wait
+    assert publish("skip_preflight") == 0
+    assert _tagged(world)
+    assert "PENDING" in capsys.readouterr().out  # CI status is printed, not awaited
+
+
+def test_case_b_merged_pr_with_failing_ci_is_still_tagged(world):
+    world.remote_branch = HEAD
+    world.open_pr()
+    world.rollup = [_ok("FAILURE")]
+    world.on_view = [world.merge_pr]
+    assert publish("skip_preflight") == 0
+    assert _tagged(world)
+
+
+def test_case_c_gh_pr_merge_says_already_merged_continues_to_tag(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr()
+    orig_apply = world._apply
+
+    def apply(cmd: list[str]) -> None:
+        if " ".join(cmd).startswith("gh pr merge"):
+            world.merge_pr()  # merged by hand a moment before our merge call
+            raise SystemExit("command failed (exit 1): already merged")
+        orig_apply(cmd)
+
+    world._apply = apply  # type: ignore[method-assign]
+    assert publish() == 0
+    assert _tagged(world)
+    assert "merged meanwhile" in capsys.readouterr().out
+
+
+def test_case_c_merge_failure_on_an_open_pr_still_fails(world):
+    world.remote_branch = HEAD
+    world.open_pr()
+    world.fail_on = "gh pr merge"
+    with pytest.raises(SystemExit):
+        publish()
+    assert world.tag_remote is None
+
+
+def test_case_d_rerun_after_a_hand_merge_tags_and_fast_forwards(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr("MERGED")
+    assert publish() == 0
+    assert _tagged(world)
+    assert f"verified: origin {TAG}" in capsys.readouterr().out
+
+
+def test_hand_merged_different_head_is_a_loud_failure_and_no_tag(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr("MERGED", head="c" * 40)
+    assert publish() == 1
+    out = capsys.readouterr().out
+    assert "merged at head cccccccccccc" in out and "NOT created" in out
+    assert world.tag_local is None and world.tag_remote is None
+    assert not any(c.startswith("git tag") for c in world.commands())
+
+
+def test_merge_detected_in_the_wait_with_a_different_head_does_not_tag(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr()
+    world.on_view = [lambda: world.merge_pr(head="c" * 40)]
+    assert publish("skip_preflight") == 1
+    assert world.tag_remote is None and "NOT created" in capsys.readouterr().out
+
+
+def test_merge_commit_not_on_origin_main_is_never_tagged(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr("MERGED")
+    world.origin_has_merge = False
+    assert publish() == 1
+    assert world.tag_local is None and "not on origin/main" in capsys.readouterr().out
+
+
+def test_status_merged_untagged_prints_resume_and_manual_tag_commands(world, capsys):
+    world.remote_branch = HEAD
+    world.open_pr("MERGED")
+    out = _status(capsys)
+    assert release.resume_command() in out
+    assert f"git tag -a {TAG} {MERGE} -m 'Release {VERSION}'" in out
+    assert f"git push origin {TAG}" in out and "git fetch origin main" in out
+    assert "merge --ff-only FETCH_HEAD" in out

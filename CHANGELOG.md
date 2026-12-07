@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Fixed
+- **`scripts/release.py publish` tags a release whose PR was merged by hand on GitHub.** Before, a merge in the web UI while publish waited (or after it stopped) could end with no tag and no explanation: the checks wait only looked at CI (up to 10 minutes of silence, then "checks did not finish", or a failed `gh pr merge` on an already merged PR), and nothing compared the merged commit with the branch. Now a PR found MERGED at any step (checks wait, merge step, resume) counts as "merge done": CI of a merged PR is printed, not awaited; `publish` stops loudly, and creates no tag, when the merged head differs from the release branch head or the merge commit is not an ancestor of `origin/main`; otherwise it tags the merge commit, pushes the tag, verifies it with `git ls-remote`, fast-forwards local `main` and prints the workflow hint as before. The prompt for the script's own merge is unchanged. `release.py status` for "merged, tag missing" now prints the resume command and the manual tag, push and fast-forward commands with the real merge SHA. Tests: `tests/test_release_publish.py`. No change to `src/` or `examples/`.
+
 ## [1.18.0] - 2026-12-06
 **Theme: rule-engine-ingest (static CloudFormation ingest), one BEHAVIOUR CHANGE (line-contrast is now an ERROR), type-check and determinism hardening.** New command `rule-engine-ingest` turns a CloudFormation template into an inventory Snapshot without network access. The one behaviour change: `line-contrast` is an ERROR, so a low-contrast edge now makes `rule-engine-lint` exit 1 under the default `--fail-on` (`--fail-on` cannot relax an ERROR). Also the mypy ignore list is empty, 61 new Hypothesis properties, ruff `C901` ratchet 44 to 32, a retrying icon-pack fetcher, a version-independent SARIF golden and a hash-seed-independent offender order. `examples/` is byte-identical. After `release.py bump`, run `pip install -e .` in your checkout.
 ### Added
