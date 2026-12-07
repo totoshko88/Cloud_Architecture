@@ -1262,11 +1262,25 @@ def _check_title_versioned(a: Artifact) -> bool:
         return False
     title = a.title_cell
     if title is None:
-        # No cell matched the full versioned-title format.
-        return True
-    has_version = bool(_VERSION_RE.search(title))
-    has_date = bool(_ISO_DATE_RE.search(title))
-    return not (has_version and has_date)
+        # No cell matched the full versioned-title format. There is no cell to
+        # name, so ``offenders`` is empty by construction; the reason says why.
+        return RuleHit(
+            offenders=(),
+            reason="no-title-cell-matches-format: expected "
+            "'<provider> <workload> — <boundary> / <region> | YYYY-MM-DD | vN' "
+            "(single-word provider and region, em dash, real date)",
+        )
+    missing = [
+        name
+        for name, found in (
+            ("version", _VERSION_RE.search(title)),
+            ("date", _ISO_DATE_RE.search(title)),
+        )
+        if not found
+    ]
+    if not missing:
+        return False
+    return RuleHit(offenders=(), reason="title-missing-" + "-and-".join(missing))
 
 
 def _check_min_font_size(a: Artifact) -> bool:
@@ -2960,7 +2974,7 @@ def _check_overlay_legend_coverage(a: Artifact):
     for term in uncovered:
         if term not in offenders:
             offenders.append(term)
-    return RuleHit(offenders=tuple(offenders), reason="undocumented-overlay")
+    return RuleHit(offenders=tuple(offenders), reason="undocumented-overlay:" + ",".join(offenders))
 
 
 def _check_indistinguishable_role_glyphs(a: Artifact):

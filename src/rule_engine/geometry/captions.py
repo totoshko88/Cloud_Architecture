@@ -291,7 +291,10 @@ def polyline_cuts_container_caption(
             if abs(q[0] - p[0]) <= abs(q[1] - p[1]):
                 seg_x = (p[0] + q[0]) / 2.0
                 if label.x <= seg_x <= label.right:
-                    if min(max(p[1], q[1]), label.bottom) - max(min(p[1], q[1]), label.y) > 2 * GRID:
+                    if (
+                        min(max(p[1], q[1]), label.bottom) - max(min(p[1], q[1]), label.y)
+                        > 2 * GRID
+                    ):
                         return True
             else:
                 seg_y = (p[1] + q[1]) / 2.0

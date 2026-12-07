@@ -77,8 +77,8 @@ def flow_step_numbers(line: str) -> list[int]:
     """Every step number a Flow line covers, ascending.
 
     ``3. x`` -> ``[3]``; ``3-5. x`` -> ``[3, 4, 5]``; ``3, 5. x`` -> ``[3, 5]``.
-    A reversed or oversized range, or a line with no leading number, covers
-    only what the plain ``N.`` form would (the first number, or nothing).
+    A reversed or oversized range covers nothing, as before; so does a line
+    with no leading ``N.`` / ``N)``.
     """
     m = _FLOW_MULTI_STEP_RE.match(line)
     if m:
