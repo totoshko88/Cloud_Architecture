@@ -542,7 +542,8 @@ def _overlay_coverage(
         legend_tokens = {
             tok.casefold() for line in body for tok in re.split(r"[^A-Za-z0-9_\-]+", line) if tok
         }
-        for term in set(overlay_markers):
+        # dict.fromkeys: dedupe in first-seen (document) order, not hash order.
+        for term in dict.fromkeys(overlay_markers):
             if term.casefold() in legend_tokens:
                 legend_overlay_terms.append(term)
     # overlay-rendered (1.14.0, RE-FB-001): which shaped overlay terms the
