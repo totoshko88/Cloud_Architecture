@@ -133,6 +133,27 @@ def _style_value(style: str, key: str) -> str | None:
     return m.group(1) if m else None
 
 
+class RotatedCaptionBox(Box):
+    """A container caption drawn rotated (``horizontal=0``): a narrow vertical
+    strip along the left edge, not a band under the top edge."""
+
+
+def caption_placement(style: str | None) -> str:
+    """Where a container's caption sits: ``"top"`` (draw.io default),
+    ``"bottom"`` (``verticalAlign=bottom``) or ``"rotated"`` (``horizontal=0``).
+
+    shortcut: ``verticalAlign=middle`` is treated as ``top``, and a rotated
+    caption is assumed on the left edge; upgrade if a course diagram needs them.
+    """
+    if not style:
+        return "top"
+    if (_style_value(style, "horizontal") or "1").strip() == "0":
+        return "rotated"
+    if (_style_value(style, "verticalAlign") or "top").strip().lower() == "bottom":
+        return "bottom"
+    return "top"
+
+
 def caption_text_extent(label: str, style: str, box: Box) -> tuple[float, float]:
     """Return the ``(x0, x1)`` model-x extent of a container caption's TEXT.
 
@@ -238,6 +259,17 @@ def container_caption_geom(
     # per extra line, so a horizontal run along line 2 is still judged.
     n_lines = max(1, len(caption_lines(label)))
     band_h = band + CAPTION_LINE_H * (n_lines - 1)
+    placement = caption_placement(style)
+    if placement == "rotated":
+        # The text runs up the left edge: a strip ``band`` wide, as long as the
+        # caption text, centred on the box (``align`` is along the strip).
+        text_len = min(c.h, label_w)
+        return RotatedCaptionBox(c.id, c.x, c.y + (c.h - text_len) / 2.0, band_h, text_len), None
+    if placement == "bottom":
+        # Bottom-aligned caption: the band hangs from the container's bottom edge.
+        box = Box(c.id, c.x, c.bottom - band_h, label_w, band_h)
+        extent = caption_text_extent(label, style, c) if style is not None else None
+        return box, extent
     box = Box(c.id, c.x, c.y, label_w, band_h)  # top-left .. +N lines
     extent = caption_text_extent(label, style, c) if style is not None else None
     return box, extent
@@ -252,6 +284,21 @@ def polyline_cuts_container_caption(
     """Whether ``polyline`` cuts container ``c``'s caption (see
     :func:`check_edge_crosses_container_label` for the two conditions)."""
     label, extent = caption
+    if isinstance(label, RotatedCaptionBox):
+        # A rotated caption is a vertical strip: a VERTICAL leg laid along it
+        # (or a horizontal one running across it) cuts the text.
+        for p, q in zip(polyline, polyline[1:], strict=False):
+            if abs(q[0] - p[0]) <= abs(q[1] - p[1]):
+                seg_x = (p[0] + q[0]) / 2.0
+                if label.x <= seg_x <= label.right:
+                    if min(max(p[1], q[1]), label.bottom) - max(min(p[1], q[1]), label.y) > 2 * GRID:
+                        return True
+            else:
+                seg_y = (p[1] + q[1]) / 2.0
+                if label.y <= seg_y <= label.bottom:
+                    if min(max(p[0], q[0]), label.right) - max(min(p[0], q[0]), label.x) > 2 * GRID:
+                        return True
+        return False
     # A run only defects the caption when a HORIZONTAL segment runs along it.
     # A near-VERTICAL segment that crosses the band is an edge dropping IN
     # through the container's top edge to reach a target inside it (the
@@ -282,9 +329,11 @@ def polyline_cuts_container_caption(
     # real style to locate the text, so it applies only to a parsed diagram.
     if extent is not None:
         tx0, tx1 = extent
+        # A bottom caption's strip hangs from the box bottom, not its top.
+        strip = c if label.y == c.y else Box(c.id, c.x, label.y, c.w, label.h)
         return any(
             tx0 - _CAPTION_CLEARANCE < cx < tx1 + _CAPTION_CLEARANCE
-            for cx in vertical_caption_cuts([polyline], c, band)
+            for cx in vertical_caption_cuts([polyline], strip, label.h if label.y != c.y else band)
         )
     return False
 

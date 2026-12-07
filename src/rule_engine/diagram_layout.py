@@ -1204,6 +1204,7 @@ def _clear_container_captions(
         free_caption_x0,
         vertical_caption_cuts,
     )
+    from rule_engine.geometry.captions import CONTAINER_LABEL_BAND, caption_placement
 
     boxes = {n.id: Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE) for n in nodes}
     polylines = []
@@ -1219,7 +1220,18 @@ def _clear_container_captions(
     for b in boundaries:
         style = _boundary_style(b)
         box = Box(b.id, b.x, b.y, b.w, b.h)
-        cuts = vertical_caption_cuts(polylines, box)
+        placement = caption_placement(style)
+        if placement == "rotated":
+            # A rotated caption runs up the left edge: no horizontal slot to shift.
+            out.append(b)
+            continue
+        # A bottom caption hangs from the box bottom: judge the legs through that strip.
+        strip = (
+            Box(b.id, b.x, b.y + b.h - CONTAINER_LABEL_BAND, b.w, b.h)
+            if placement == "bottom"
+            else box
+        )
+        cuts = vertical_caption_cuts(polylines, strip)
         x0 = free_caption_x0(b.label, style, box, cuts)
         if x0 is not None:
             spacing = 2  # draw.io default label spacing, added to spacingLeft
