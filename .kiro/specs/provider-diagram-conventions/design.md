@@ -100,7 +100,7 @@ rule-engine-draw (J):  Snapshot ──reconcile.role_of──▶ roles
   without forcing white (`--transparent` to the draw.io CLI) rather than the
   current white background. *(AC 4.3)*
 - **D4. Steering** (`diagram-standards.md`, Accessibility & Raster): document
-  white (default) vs transparent+`#7E7E7E` (adaptive target). *(AC 4.5)*
+  white (default) vs transparent+`#767676` (adaptive target). *(AC 4.5)*
 
 ### Part G — companion metadata (Requirement 7)
 

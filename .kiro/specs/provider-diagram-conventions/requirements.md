@@ -70,7 +70,7 @@ the CHANGELOG are sequenced last (Requirement 12).
   companion `diagram_type` is `network` / `infrastructure` / `deployment`.
 - **Raster_Background**: companion frontmatter key `raster_background`, one of
   `white` (default) or `transparent`.
-- **Dark_Light_Safe**: a transparent-background raster using `#7E7E7E` for text
+- **Dark_Light_Safe**: a transparent-background raster using `#767676` for text
   and lines on the transparent background (AWS Networking convention).
 - **Diagram_Type**: an optional companion frontmatter key naming the artifact's
   intent (context / container / component / deployment / data-flow / sequence /
@@ -172,7 +172,7 @@ dark backgrounds — while white-background remains the default.
    exported PNG to have a transparent (alpha) background rather than the opaque
    white it currently enforces.
 3. WHERE `raster_background` is `transparent`, `diagram-standards.md` SHALL
-   require on-transparent text and lines to use `#7E7E7E` (Dark_Light_Safe), and
+   require on-transparent text and lines to use `#767676` (Dark_Light_Safe), and
    the exporter SHALL export without forcing a white background.
 4. WHERE `raster_background` is `white` or absent, the existing opaque-white
    check SHALL be unchanged (backward compatible for every current Shipped_Diagram).
