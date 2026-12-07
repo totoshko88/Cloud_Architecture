@@ -51,7 +51,7 @@ artifacts the existing gates judge.
   - Read `raster_background` (default `white`) from the companion in `raster_gate.py`; any value other than `transparent` falls back to `white`.
   - Branch the gate: `white`/absent keeps the existing opaque-white check unchanged; `transparent` requires an alpha (transparent) background. Extend `read_png_facts` to report alpha.
   - Branch `export_raster.py`: `transparent` exports without forcing white; `white`/absent unchanged.
-  - Document white (default) vs transparent+`#7E7E7E` in `diagram-standards.md`.
+  - Document white (default) vs transparent+`#767676` in `diagram-standards.md`.
   - Property test (Property 4): white/absent is byte-for-byte the pre-1.10.0 check; transparent requires alpha.
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5_
 
