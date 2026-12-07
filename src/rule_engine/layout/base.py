@@ -1172,6 +1172,45 @@ def _link_cost(s: tuple[int, int], t: tuple[int, int], occupied: list[tuple[int,
     return cost
 
 
+def _loose_candidate_rows(
+    pos: dict[str, tuple[int, int]], regional_xs: set[int], base_rows: set[int], min_row: int
+) -> list[int]:
+    # The lattice rows, plus one ROW_STEP either side of every node already in
+    # a regional column — so a chain grows in straight drops from a node the
+    # fallback stacked off the lattice (an AZ band row is not on it).
+    extra = {y + d * row_step() for (x, y) in pos.values() if x in regional_xs for d in (-1, 1)}
+    return sorted(r for r in base_rows | extra if r >= min_row)
+
+
+def _loose_cell_cost(
+    nid: str, x: int, y: int, pos: dict[str, tuple[int, int]], edges: tuple
+) -> int:
+    occupied = list(pos.values()) + [(x, y)]
+    cost = 0
+    for e in edges:
+        if nid not in (e.source, e.target):
+            continue
+        other = e.target if e.source == nid else e.source
+        if other not in pos:
+            continue
+        s, t = ((x, y), pos[other]) if e.source == nid else (pos[other], (x, y))
+        cost += _link_cost(s, t, occupied)
+    for e in edges:
+        if nid in (e.source, e.target):
+            continue
+        a, b = pos.get(e.source), pos.get(e.target)
+        if a is None or b is None:
+            continue
+        if (
+            a[0] == b[0] == x
+            and min(a[1], b[1]) < y < max(a[1], b[1])
+            or a[1] == b[1] == y
+            and min(a[0], b[0]) < x < max(a[0], b[0])
+        ):
+            cost += CELL_SPLIT
+    return cost
+
+
 def _place_loose_regional(
     loose: list,
     edges: tuple,
@@ -1225,37 +1264,6 @@ def _place_loose_regional(
     min_row = min(base_rows) if base_rows else fallback_y
     regional_xs = set(col_x.values())
 
-    def _candidate_rows() -> list[int]:
-        # The lattice rows, plus one ROW_STEP either side of every node already in
-        # a regional column — so a chain grows in straight drops from a node the
-        # fallback stacked off the lattice (an AZ band row is not on it).
-        extra = {y + d * row_step() for (x, y) in pos.values() if x in regional_xs for d in (-1, 1)}
-        return sorted(r for r in base_rows | extra if r >= min_row)
-
-    def _cell_cost(nid: str, x: int, y: int) -> int:
-        occupied = list(pos.values()) + [(x, y)]
-        cost = 0
-        for _i, e in _neighbours(nid):
-            other = _other(e, nid)
-            if other not in pos:
-                continue
-            s, t = ((x, y), pos[other]) if e.source == nid else (pos[other], (x, y))
-            cost += _link_cost(s, t, occupied)
-        for e in edges:
-            if nid in (e.source, e.target):
-                continue
-            a, b = pos.get(e.source), pos.get(e.target)
-            if a is None or b is None:
-                continue
-            if (
-                a[0] == b[0] == x
-                and min(a[1], b[1]) < y < max(a[1], b[1])
-                or a[1] == b[1] == y
-                and min(a[0], b[0]) < x < max(a[0], b[0])
-            ):
-                cost += CELL_SPLIT
-        return cost
-
     while remaining:
         pick: str | None = None
         for anchor in reversed(placed_stack):  # depth-first: keep a chain together
@@ -1283,13 +1291,13 @@ def _place_loose_regional(
             out[pick] = (default_col, y)
         else:
             best: tuple[int, int, int] | None = None
-            candidate_rows = _candidate_rows()
+            candidate_rows = _loose_candidate_rows(pos, regional_xs, base_rows, min_row)
             for col in _REGIONAL_COLS:
                 x = col_x[col]
                 for y in candidate_rows:
                     if not _free(x, y):
                         continue
-                    cost = _cell_cost(pick, x, y)
+                    cost = _loose_cell_cost(pick, x, y, pos, edges)
                     if col == _REGIONAL_COLS[-1]:
                         cost += CELL_EXTRA_COL
                     if above_row is not None and y == above_row:
@@ -1322,6 +1330,120 @@ def _compact_lane_offsets(
         lane_offset[li] = offset
         prev = li
     return lane_offset
+
+
+def _feeder_above_ok(
+    first_banded: int | None,
+    feeder_y: int | None,
+    free_xy: dict[str, tuple[int, int]],
+) -> bool:
+    return (
+        first_banded is not None
+        and feeder_y is not None
+        and all(
+            feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
+            >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
+            for (_x, y) in free_xy.values()
+            if y < first_banded
+        )
+    )
+
+
+def _find_feeders(
+    single: list,
+    edges: tuple,
+    banded_y: dict[str, int],
+    region_of: dict[str, str],
+    region: str,
+    above_ok: bool,
+    first_banded: int | None,
+) -> list:
+    feeder: list = []
+    for m in list(single):
+        if any(e.target == m.id for e in edges):
+            continue  # not an entry point of the flow
+        partners = [
+            (e.source, e.target)
+            for e in edges
+            if m.id in (e.source, e.target)
+            and (e.target if e.source == m.id else e.source) in banded_y
+            and region_of.get(e.target if e.source == m.id else e.source) == region
+        ]
+        anchor_ids = {t for s, t in partners if s == m.id}
+        if (
+            above_ok
+            and partners
+            and all(s == m.id for s, _t in partners)
+            and len(anchor_ids) == 1
+            and banded_y[next(iter(anchor_ids))] == first_banded
+        ):
+            feeder.append((m, next(iter(anchor_ids))))
+    return feeder
+
+
+def _loose_above_row(
+    first_row: int, region_rows: list[int], free_xy: dict[str, tuple[int, int]]
+) -> int | None:
+    # The row above the first banded row is usable only when the
+    # region can grow up into it and still clear every account-level
+    # node above it (its footprint) by two pads — the region's caption
+    # strip and one free corridor lane.
+    above = first_row - row_step()
+    above_top = above - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
+    ceiling = max(
+        (y + ICON_SIZE + LABEL_BAND for (_x, y) in free_xy.values() if y < first_row),
+        default=None,
+    )
+    return (
+        above
+        if (region_rows and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD))
+        else None
+    )
+
+
+def _loose_rows(
+    region_rows: list[int], feeder_rows: set[int], first_row: int, last_row: int, n_loose: int
+) -> list[int]:
+    return sorted(
+        set(region_rows)
+        | feeder_rows
+        | {
+            first_row + k * row_step()
+            for k in range(0, (last_row - first_row) // row_step() + n_loose + 2)
+        }
+    )
+
+
+def _mirror_peer_regions(
+    anchored_count: dict[str, int],
+    by_region: dict[str, list],
+    regional_y: dict[str, int],
+    regional_col: dict[str, int],
+    regional_abs_x: dict[str, int],
+) -> None:
+    # Peer regions are mirror images (Req 3.3): a passive region whose
+    # peers carry no edges must not get a different arrangement. Every
+    # region copies the (row, column) of its structural peer — same
+    # (role, lane, slot, sub) — from the region with the most edge anchors.
+    if anchored_count:
+        ref = max(sorted(anchored_count), key=lambda r: anchored_count[r])
+        ref_pos = {
+            (m.role, m.lane, m.slot, m.sub): (
+                regional_y[m.id],
+                regional_col[m.id],
+                regional_abs_x.get(m.id),
+            )
+            for m in by_region[ref]
+        }
+        for _region, members in by_region.items():
+            for m in members:
+                key = (m.role, m.lane, m.slot, m.sub)
+                if key in ref_pos:
+                    regional_y[m.id], regional_col[m.id], abs_x = ref_pos[key]
+                    if abs_x is None:
+                        regional_abs_x.pop(m.id, None)
+                    else:
+                        regional_abs_x[m.id] = abs_x
 
 
 def _place_regional_columns(
@@ -1391,36 +1513,10 @@ def _place_regional_columns(
         # Directly above a banded node the feeder must also clear the network
         # boundary's own top band (caption strip + pad) with its footprint.
         feeder_y = None if first_banded is None else first_banded - FEEDER_RISE
-        above_ok = (
-            first_banded is not None
-            and feeder_y is not None
-            and all(
-                feeder_y - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
-                >= y + ICON_SIZE + LABEL_BAND + 2 * CONTAINER_PAD
-                for (_x, y) in free_xy.values()
-                if y < first_banded
-            )
+        above_ok = _feeder_above_ok(first_banded, feeder_y, free_xy)
+        feeder = _find_feeders(
+            single, spec.edges, banded_y, region_of, region, above_ok, first_banded
         )
-        feeder: list = []
-        for m in list(single):
-            if any(e.target == m.id for e in spec.edges):
-                continue  # not an entry point of the flow
-            partners = [
-                (e.source, e.target)
-                for e in spec.edges
-                if m.id in (e.source, e.target)
-                and (e.target if e.source == m.id else e.source) in banded_y
-                and region_of.get(e.target if e.source == m.id else e.source) == region
-            ]
-            anchor_ids = {t for s, t in partners if s == m.id}
-            if (
-                above_ok
-                and partners
-                and all(s == m.id for s, _t in partners)
-                and len(anchor_ids) == 1
-                and banded_y[next(iter(anchor_ids))] == first_banded
-            ):
-                feeder.append((m, next(iter(anchor_ids))))
         taken_above: set = set()
         for m, anchor in feeder:
             if banded_x[anchor] in taken_above:
@@ -1480,29 +1576,8 @@ def _place_regional_columns(
             feeder_rows = {regional_y[m.id] for m, _a in feeder if m.id in regional_abs_x}
             first_row = region_rows[0] if region_rows else nxt
             last_row = max(region_rows + [nxt])
-            rows = sorted(
-                set(region_rows)
-                | feeder_rows
-                | {
-                    first_row + k * row_step()
-                    for k in range(0, (last_row - first_row) // row_step() + len(loose) + 2)
-                }
-            )
-            # The row above the first banded row is usable only when the
-            # region can grow up into it and still clear every account-level
-            # node above it (its footprint) by two pads — the region's caption
-            # strip and one free corridor lane.
-            above = first_row - row_step()
-            above_top = above - (CONTAINER_PAD + CONTAINER_LABEL_BAND)
-            ceiling = max(
-                (y + ICON_SIZE + LABEL_BAND for (_x, y) in free_xy.values() if y < first_row),
-                default=None,
-            )
-            above_row = (
-                above
-                if (region_rows and (ceiling is None or above_top >= ceiling + 2 * CONTAINER_PAD))
-                else None
-            )
+            rows = _loose_rows(region_rows, feeder_rows, first_row, last_row, len(loose))
+            above_row = _loose_above_row(first_row, region_rows, free_xy)
             cells = _place_loose_regional(
                 loose,
                 spec.edges,
@@ -1517,29 +1592,7 @@ def _place_regional_columns(
                 regional_col[m.id], regional_y[m.id] = cells[m.id]
         anchored_count[region] = sum(1 for m in members if anchors[m.id])
 
-    # Peer regions are mirror images (Req 3.3): a passive region whose
-    # peers carry no edges must not get a different arrangement. Every
-    # region copies the (row, column) of its structural peer — same
-    # (role, lane, slot, sub) — from the region with the most edge anchors.
-    if anchored_count:
-        ref = max(sorted(anchored_count), key=lambda r: anchored_count[r])
-        ref_pos = {
-            (m.role, m.lane, m.slot, m.sub): (
-                regional_y[m.id],
-                regional_col[m.id],
-                regional_abs_x.get(m.id),
-            )
-            for m in by_region[ref]
-        }
-        for _region, members in by_region.items():
-            for m in members:
-                key = (m.role, m.lane, m.slot, m.sub)
-                if key in ref_pos:
-                    regional_y[m.id], regional_col[m.id], abs_x = ref_pos[key]
-                    if abs_x is None:
-                        regional_abs_x.pop(m.id, None)
-                    else:
-                        regional_abs_x[m.id] = abs_x
+    _mirror_peer_regions(anchored_count, by_region, regional_y, regional_col, regional_abs_x)
 
 
 def _place_south_bands(
