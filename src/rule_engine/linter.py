@@ -1244,7 +1244,7 @@ def _check_secret_safety(a: Artifact):
     return hits if hits else False
 
 
-def _check_title_versioned(a: Artifact) -> bool:
+def _check_title_versioned(a: Artifact) -> bool | RuleHit:
     """title-versioned: a diagram has no fully-formed versioned title (WARNING).
 
     Structural in 1.7.0 (R1.11): the CLI sets ``title_cell`` only when a text
