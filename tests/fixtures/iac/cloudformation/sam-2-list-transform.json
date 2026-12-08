@@ -1,0 +1,23 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Transform": ["AWS::LanguageExtensions", "AWS::Serverless-2016-10-31"],
+  "Resources": {
+    "Api": {
+      "Type": "AWS::Serverless::Api",
+      "Properties": {"StageName": "dev"}
+    },
+    "Queue": {"Type": "AWS::SQS::Queue"},
+    "Worker": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "Handler": "w.handler",
+        "Events": {
+          "Web": {"Type": "Api", "Properties": {"RestApiId": {"Ref": "Api"}, "Path": "/", "Method": "post"}},
+          "Jobs": {"Type": "SQS", "Properties": {"Queue": {"Fn::GetAtt": ["Queue", "Arn"]}}},
+          "Ghost": {"Type": "SNS", "Properties": {"Topic": {"Ref": "NoSuchTopic"}}}
+        },
+        "Policies": [{"SQSPollerPolicy": {"QueueName": {"Fn::GetAtt": ["Queue", "QueueName"]}}}]
+      }
+    }
+  }
+}

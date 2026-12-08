@@ -35,6 +35,8 @@ __all__ = [
     "NEUTRAL_RESOURCE_TYPES",
     "DIAGRAM_ROLE_TYPES",
     "RESOURCE_TYPES",
+    "EXTENDED_RESOURCE_TYPES",
+    "DRAW_ROLES",
     "CONTAINER_KINDS",
     "REQUIRED_CONTAINER_KINDS",
     "ICON_SOURCES",
@@ -95,6 +97,27 @@ DIAGRAM_ROLE_TYPES: tuple[str, ...] = (
 #: ``schemas/inventory.schema.json`` ``resource_type.enum`` and the
 #: ``mappings/roles.yaml`` role set (a test asserts all three are the same set).
 RESOURCE_TYPES: tuple[str, ...] = NEUTRAL_RESOURCE_TYPES + DIAGRAM_ROLE_TYPES
+
+#: The five extended draw roles (1.19.0 IaC phase 6). They sit beside the 16-value
+#: core, never inside it (the core stays the contract for collectors and the
+#: terminology table). Each name is the AWS key that already exists in
+#: ``mappings/roles.yaml`` and every ``mappings/<provider>-icons.yaml``, so the
+#: icon resolver needs no new mechanism: ``dynamodb`` (NoSQL table: DynamoDB,
+#: Cosmos DB), ``sns`` (pub/sub topic: SNS, Event Grid topic), ``api_gateway``
+#: (API Gateway, API Management), ``ecs`` (container service: ECS cluster or
+#: service, Container Apps / Instances) and ``step_functions`` (state machine).
+#: ``schemas/inventory.schema.json`` ``resource_type.enum`` is
+#: ``RESOURCE_TYPES`` plus this tuple (a test asserts it).
+EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
+    "dynamodb",
+    "sns",
+    "api_gateway",
+    "ecs",
+    "step_functions",
+)
+
+#: Every role ``rule-engine-draw`` and ``rule-engine-ingest`` can place on a canvas.
+DRAW_ROLES: tuple[str, ...] = RESOURCE_TYPES + EXTENDED_RESOURCE_TYPES
 
 #: The two structural container kinds.
 #: Container kinds a mapping's ``containers`` table may declare. The first two

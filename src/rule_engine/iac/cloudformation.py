@@ -50,6 +50,19 @@ _LOGICAL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
 _SUB_RE = re.compile(r"\$\{([^}!][^}]*)\}")
 _PSEUDO_PREFIX = "AWS::"
 
+#: SAM (``Transform: AWS::Serverless-2016-10-31``) is read statically, never expanded.
+SAM_TRANSFORM = "AWS::Serverless-2016-10-31"
+_SAM_PREFIX = "AWS::Serverless::"
+#: SAM event types whose literal ``Ref`` / ``GetAtt`` targets trigger the function
+#: (the source runs *into* the function). ``Schedule``, ``CloudWatchEvent`` and
+#: ``EventBridgeRule`` name no resource of the template, so they carry no edge.
+_SAM_EVENT_SOURCES = frozenset(["Api", "HttpApi", "SQS", "SNS", "S3", "DynamoDB", "Kinesis"])
+#: The event property that names the implicit API when it is left out.
+_SAM_IMPLICIT_API = {"Api": "RestApiId", "HttpApi": "ApiId"}
+_SAM_IMPLICIT_DETAIL = (
+    "event has no literal RestApiId/ApiId: the implicit API SAM would create is not drawn"
+)
+
 
 # --------------------------------------------------------------------------- #
 # Loading
@@ -264,8 +277,41 @@ def _literal_tags(properties: dict[Any, Any]) -> tuple[tuple[str, str], ...]:
     return tuple(sorted((str(k), str(v)) for k, v in redacted.items()))
 
 
+def _sam_events(props: dict[Any, Any]) -> tuple[list[str], bool]:
+    """Names that trigger a SAM function or state machine, and whether an API event
+    leaves its API implicit. Reads ``Properties.Events`` only (never evaluated)."""
+    events = props.get("Events")
+    sources: list[str] = []
+    implicit = False
+    if not isinstance(events, dict):
+        return sources, implicit
+    for key in sorted(events, key=str):
+        event = events[key]
+        kind = event.get("Type") if isinstance(event, dict) else None
+        if kind not in _SAM_EVENT_SOURCES:
+            continue
+        eprops = event.get("Properties")
+        eprops = eprops if isinstance(eprops, dict) else {}
+        found = collect_reference_names(eprops)
+        sources.extend(found)
+        wanted = _SAM_IMPLICIT_API.get(kind)
+        if wanted is not None and not collect_reference_names(eprops.get(wanted)):
+            implicit = True
+    return sources, implicit
+
+
+def _globals_names(template_globals: dict[Any, Any], rtype: str) -> list[str]:
+    """Names referenced by the ``Globals`` section of this SAM type (``Function``,
+    ``Api`` ...). Only references are read: the section never changes a role."""
+    section = template_globals.get(rtype.removeprefix(_SAM_PREFIX))
+    return collect_reference_names(section) if isinstance(section, dict) else []
+
+
 def _resource(
-    logical_id: str, body: Any, known: frozenset[str]
+    logical_id: str,
+    body: Any,
+    known: frozenset[str],
+    template_globals: dict[Any, Any] | None = None,
 ) -> tuple[IacResource, list[Diagnostic]]:
     if not _LOGICAL_ID_RE.match(logical_id):
         raise IngestError(
@@ -273,23 +319,34 @@ def _resource(
         )
     if not isinstance(body, dict) or not isinstance(body.get("Type"), str):
         raise IngestError(f"resource {logical_id!r} has no string Type")
+    rtype = body["Type"]
     properties = body.get("Properties")
     props: dict[Any, Any] = properties if isinstance(properties, dict) else {}
     names = sorted(set(collect_reference_names(props)))
-    refs = tuple(n for n in names if n in known and n != logical_id)
-    notes = [
-        Diagnostic(logical_id, body["Type"], "unresolved-reference", n)
+    notes: list[Diagnostic] = []
+    fed_by: list[str] = []
+    if rtype.startswith(_SAM_PREFIX):
+        sources, implicit = _sam_events(props)
+        fed_by = sorted({n for n in sources if n in known and n != logical_id})
+        if implicit:
+            notes.append(Diagnostic(logical_id, rtype, "implicit-api", _SAM_IMPLICIT_DETAIL))
+        inherited = _globals_names(template_globals or {}, rtype)
+        names = sorted({*names, *(n for n in inherited if n in known)})
+    refs = tuple(n for n in names if n in known and n != logical_id and n not in fed_by)
+    notes += [
+        Diagnostic(logical_id, rtype, "unresolved-reference", n)
         for n in names
         if n not in known and not n.startswith(_PSEUDO_PREFIX) and n != logical_id
     ]
     return (
         IacResource(
             address=logical_id,
-            native_type=body["Type"],
+            native_type=rtype,
             tags=_literal_tags(props),
             config_digest=compute_config_digest(props),
             conditional="Condition" in body,
             refs=refs,
+            fed_by=tuple(fed_by),
         ),
         notes,
     )
@@ -304,6 +361,19 @@ def _name_sets(template: dict[Any, Any]) -> tuple[frozenset[str], frozenset[str]
     return frozenset(str(k) for k in resources), declared
 
 
+def _transform_note(transform: Any) -> Diagnostic:
+    """The one template-level note for a ``Transform`` (SAM or any other macro)."""
+    names = transform if isinstance(transform, list) else [transform]
+    if SAM_TRANSFORM in names:
+        detail = (
+            "SAM is read statically: its implicit resources (execution roles, permissions, "
+            "the implicit API) are not created"
+        )
+    else:
+        detail = "Transform is not applied"
+    return Diagnostic("", "", "transform-not-expanded", detail)
+
+
 def graph_from_template(
     template: Any, limits: Limits
 ) -> tuple[list[IacResource], list[Diagnostic]]:
@@ -316,16 +386,13 @@ def graph_from_template(
     resources: list[IacResource] = []
     notes: list[Diagnostic] = []
     if "Transform" in template:
-        notes.append(
-            Diagnostic(
-                "",
-                "",
-                "transform-not-expanded",
-                "Transform is not applied (no SAM in this version)",
-            )
-        )
+        notes.append(_transform_note(template["Transform"]))
+    raw_globals = template.get("Globals")
+    template_globals = raw_globals if isinstance(raw_globals, dict) else {}
     for logical_id in sorted(known):
-        res, res_notes = _resource(logical_id, template["Resources"][logical_id], known)
+        res, res_notes = _resource(
+            logical_id, template["Resources"][logical_id], known, template_globals
+        )
         resources.append(res)
         notes.extend(n for n in res_notes if n.detail not in declared)
         if res.conditional:

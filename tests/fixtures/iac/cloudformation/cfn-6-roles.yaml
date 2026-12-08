@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The extended draw roles - NoSQL table, topic, API Gateway, ECS, state machine
+Resources:
+  Orders:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+  Events:
+    Type: AWS::SNS::Topic
+  Notifier:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Environment:
+        Variables:
+          TABLE: !Ref Orders
+  Sub:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref Events
+      Protocol: lambda
+      Endpoint: !GetAtt Notifier.Arn
+  PublicApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: public-api
+  RootMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PublicApi
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        Uri: !Sub "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/${Notifier.Arn}/invocations"
+  Cluster:
+    Type: AWS::ECS::Cluster
+  TaskDef:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      ContainerDefinitions:
+        - Name: web
+          Image: example.invalid/web:1
+          Environment:
+            - Name: TABLE
+              Value: !Ref Orders
+  WebService:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDef
+  Flow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      DefinitionString: "{}"
+      DefinitionSubstitutions:
+        Fn: !GetAtt Notifier.Arn
+  TaskRole:
+    Type: AWS::IAM::Role
+  TopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref Events

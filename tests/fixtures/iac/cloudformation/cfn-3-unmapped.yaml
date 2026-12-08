@@ -2,13 +2,15 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: Types the type table does not draw - they are reported, never dropped
 Resources:
   Events:
-    Type: AWS::DynamoDB::Table
+    Type: AWS::Kinesis::Stream
     Properties:
-      BillingMode: PAY_PER_REQUEST
+      ShardCount: 1
   Topic:
-    Type: AWS::SNS::Topic
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: bus
   Api:
-    Type: AWS::ApiGateway::RestApi
+    Type: AWS::AppSync::GraphQLApi
     Properties:
       Name: public-api
   Handler:

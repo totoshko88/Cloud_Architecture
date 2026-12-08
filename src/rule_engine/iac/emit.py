@@ -259,7 +259,7 @@ def _failures_doc(skipped: list[Diagnostic], notes: tuple[Diagnostic, ...]) -> d
 #: Text label per edge kind. A non-numeric label is used on purpose: rule-engine-draw
 #: turns a missing label into a numbered marker but writes no Flow list for it, and
 #: a numbered marker without a Flow list is a ``flow-legend`` ERROR.
-_EDGE_LABEL = {"reference": "uses", "via-plumbing": "routes to"}
+_EDGE_LABEL = {"reference": "uses", "via-plumbing": "routes to", "event": "triggers"}
 
 
 def _relationships(edges: tuple[IacEdge, ...]) -> list[dict[str, str]]:

@@ -1,6 +1,6 @@
 """The ingest and the diagram drawn from it must not depend on ``PYTHONHASHSEED``.
 
-One subprocess per seed ingests every CloudFormation, Terraform JSON and ARM (Bicep) fixture, draws each Snapshot
+One subprocess per seed ingests every CloudFormation, SAM, Terraform JSON and ARM (Bicep) fixture, draws each Snapshot
 (without the raster export, and with the topology when the template has a VPC) and hashes every byte written; the digests must be
 equal. Modelled on ``tests/test_lint_hashseed_determinism.py``.
 """
@@ -27,6 +27,7 @@ import json
 
 digest = hashlib.sha256()
 cases = [("cloudformation", t) for t in sorted(Path(sys.argv[1]).glob("cfn-*"))]
+cases += [("cloudformation", t) for t in sorted(Path(sys.argv[1]).glob("sam-*"))]
 cases += [("terraform", t) for t in sorted(Path(sys.argv[2]).glob("tf-*.json"))]
 cases += [("bicep", t) for t in sorted(Path(sys.argv[3]).glob("bicep-*.json"))]
 for source, template in cases:
@@ -66,15 +67,16 @@ def _digest(seed: str) -> str:
 
 
 def test_fixtures_exist() -> None:
-    assert len(list(FIXTURES.glob("cfn-*"))) == 5
+    assert len(list(FIXTURES.glob("cfn-*"))) == 6
+    assert len(list(FIXTURES.glob("sam-*"))) == 2
 
 
 def test_terraform_fixtures_exist() -> None:
-    assert len(list(TERRAFORM.glob("tf-*.json"))) == 5
+    assert len(list(TERRAFORM.glob("tf-*.json"))) == 6
 
 
 def test_bicep_fixtures_exist() -> None:
-    assert len(list(BICEP.glob("bicep-*.json"))) == 5
+    assert len(list(BICEP.glob("bicep-*.json"))) == 6
 
 
 def test_ingest_and_draw_are_byte_identical_across_hash_seeds() -> None:

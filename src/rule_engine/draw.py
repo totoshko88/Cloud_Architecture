@@ -123,8 +123,8 @@ class SnapshotSplitRequired(DrawError):
 # which _validate_spec accepts.)
 #
 # Every one of the 16 diagram roles (nine neutral types + seven presentation
-# roles) has a lane. The mapping is total so no role-bearing resource is ever
-# dropped for want of a lane.
+# roles) and the five extended draw roles has a lane. The mapping is total so no
+# role-bearing resource is ever dropped for want of a lane.
 LANE_OF: dict[str, str] = {
     # Structural boundaries are drawn as containers, not lane-placed service
     # nodes; when a boundary resource is nonetheless surfaced as a node it sits
@@ -152,6 +152,12 @@ LANE_OF: dict[str, str] = {
     "file_system": "data",
     "cache": "data",
     "secrets_store": "data",
+    # 1.19.0 extended draw roles (constants.EXTENDED_RESOURCE_TYPES).
+    "api_gateway": "router",  # the front door: after the edge, before the compute it routes to
+    "sns": "async",
+    "ecs": "workers",
+    "step_functions": "workers",
+    "dynamodb": "data",
 }
 
 

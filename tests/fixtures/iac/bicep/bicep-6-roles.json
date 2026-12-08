@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.24.24.22086"
+    }
+  },
+  "parameters": {},
+  "resources": [
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "cosmos-orders",
+      "location": "westeurope",
+      "properties": {
+        "databaseAccountOfferType": "Standard"
+      }
+    },
+    {
+      "type": "Microsoft.EventGrid/topics",
+      "apiVersion": "2023-01-01",
+      "name": "events-topic",
+      "location": "westeurope",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.ApiManagement/service",
+      "apiVersion": "2022-08-01",
+      "name": "apim-public",
+      "location": "westeurope",
+      "properties": {
+        "publisherEmail": "ops@example.invalid",
+        "publisherName": "Example"
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2023-01-01",
+      "name": "env-main",
+      "location": "westeurope",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2023-01-01",
+      "name": "web-app",
+      "location": "westeurope",
+      "properties": {
+        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', 'env-main')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', 'env-main')]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', 'cosmos-orders')]"
+      ]
+    },
+    {
+      "type": "Microsoft.ContainerInstance/containerGroups",
+      "apiVersion": "2023-01-01",
+      "name": "batch-job",
+      "location": "westeurope",
+      "properties": {
+        "containers": []
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.EventGrid/topics', 'events-topic')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-01-01",
+      "name": "fn-handler",
+      "location": "westeurope",
+      "properties": {},
+      "dependsOn": [
+        "[resourceId('Microsoft.ApiManagement/service', 'apim-public')]",
+        "[resourceId('Microsoft.EventGrid/topics', 'events-topic')]"
+      ],
+      "kind": "functionapp"
+    }
+  ]
+}

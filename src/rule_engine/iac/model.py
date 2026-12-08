@@ -33,6 +33,10 @@ class IacResource:
     #: Logical ids this resource references (``Ref``, ``Fn::GetAtt``, ``Fn::Sub``),
     #: sorted and de-duplicated. ``DependsOn`` is ordering only and is not here.
     refs: tuple[str, ...]
+    #: Logical ids whose edge runs *into* this resource: a SAM event source (an API,
+    #: queue, topic, bucket or stream that triggers a function). Not in ``refs``,
+    #: so the edge keeps its real direction (source -> this resource).
+    fed_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

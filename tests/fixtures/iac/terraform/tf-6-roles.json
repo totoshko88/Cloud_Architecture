@@ -1,0 +1,230 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.9.0",
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_api_gateway_integration.root",
+     "mode": "managed",
+     "type": "aws_api_gateway_integration",
+     "name": "root",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_api_gateway_rest_api.public",
+     "mode": "managed",
+     "type": "aws_api_gateway_rest_api",
+     "name": "public",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_dynamodb_table.orders",
+     "mode": "managed",
+     "type": "aws_dynamodb_table",
+     "name": "orders",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_ecs_cluster.main",
+     "mode": "managed",
+     "type": "aws_ecs_cluster",
+     "name": "main",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_ecs_service.web",
+     "mode": "managed",
+     "type": "aws_ecs_service",
+     "name": "web",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_ecs_task_definition.web",
+     "mode": "managed",
+     "type": "aws_ecs_task_definition",
+     "name": "web",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_lambda_function.handler",
+     "mode": "managed",
+     "type": "aws_lambda_function",
+     "name": "handler",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_sfn_state_machine.flow",
+     "mode": "managed",
+     "type": "aws_sfn_state_machine",
+     "name": "flow",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_sns_topic.alerts",
+     "mode": "managed",
+     "type": "aws_sns_topic",
+     "name": "alerts",
+     "values": {},
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_sns_topic_subscription.handler",
+     "mode": "managed",
+     "type": "aws_sns_topic_subscription",
+     "name": "handler",
+     "values": {},
+     "sensitive_values": {}
+    }
+   ]
+  }
+ },
+ "configuration": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_dynamodb_table.orders",
+     "mode": "managed",
+     "type": "aws_dynamodb_table",
+     "name": "orders",
+     "expressions": {}
+    },
+    {
+     "address": "aws_sns_topic.alerts",
+     "mode": "managed",
+     "type": "aws_sns_topic",
+     "name": "alerts",
+     "expressions": {}
+    },
+    {
+     "address": "aws_api_gateway_rest_api.public",
+     "mode": "managed",
+     "type": "aws_api_gateway_rest_api",
+     "name": "public",
+     "expressions": {}
+    },
+    {
+     "address": "aws_api_gateway_integration.root",
+     "mode": "managed",
+     "type": "aws_api_gateway_integration",
+     "name": "root",
+     "expressions": {
+      "rest_api_id": {
+       "references": [
+        "aws_api_gateway_rest_api.public.id",
+        "aws_api_gateway_rest_api.public"
+       ]
+      },
+      "uri": {
+       "references": [
+        "aws_lambda_function.handler.invoke_arn",
+        "aws_lambda_function.handler"
+       ]
+      }
+     }
+    },
+    {
+     "address": "aws_lambda_function.handler",
+     "mode": "managed",
+     "type": "aws_lambda_function",
+     "name": "handler",
+     "expressions": {
+      "environment": [
+       {
+        "variables": {
+         "references": [
+          "aws_dynamodb_table.orders.name",
+          "aws_dynamodb_table.orders"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "address": "aws_sns_topic_subscription.handler",
+     "mode": "managed",
+     "type": "aws_sns_topic_subscription",
+     "name": "handler",
+     "expressions": {
+      "topic_arn": {
+       "references": [
+        "aws_sns_topic.alerts.arn",
+        "aws_sns_topic.alerts"
+       ]
+      },
+      "endpoint": {
+       "references": [
+        "aws_lambda_function.handler.arn",
+        "aws_lambda_function.handler"
+       ]
+      }
+     }
+    },
+    {
+     "address": "aws_ecs_cluster.main",
+     "mode": "managed",
+     "type": "aws_ecs_cluster",
+     "name": "main",
+     "expressions": {}
+    },
+    {
+     "address": "aws_ecs_task_definition.web",
+     "mode": "managed",
+     "type": "aws_ecs_task_definition",
+     "name": "web",
+     "expressions": {
+      "container_definitions": {
+       "references": [
+        "aws_dynamodb_table.orders.name",
+        "aws_dynamodb_table.orders"
+       ]
+      }
+     }
+    },
+    {
+     "address": "aws_ecs_service.web",
+     "mode": "managed",
+     "type": "aws_ecs_service",
+     "name": "web",
+     "expressions": {
+      "cluster": {
+       "references": [
+        "aws_ecs_cluster.main.id",
+        "aws_ecs_cluster.main"
+       ]
+      },
+      "task_definition": {
+       "references": [
+        "aws_ecs_task_definition.web.arn",
+        "aws_ecs_task_definition.web"
+       ]
+      }
+     }
+    },
+    {
+     "address": "aws_sfn_state_machine.flow",
+     "mode": "managed",
+     "type": "aws_sfn_state_machine",
+     "name": "flow",
+     "expressions": {
+      "definition": {
+       "references": [
+        "aws_lambda_function.handler.arn",
+        "aws_lambda_function.handler"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ }
+}
