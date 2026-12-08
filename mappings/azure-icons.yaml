@@ -38,6 +38,10 @@ resources:
     icon_id: azure2.sql_database
     brand_hex: "#0078D4"
     style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/databases/SQL_Database.svg"
+  cache:                     # Azure Cache for Redis (managed service)
+    icon_id: azure2.cache_redis
+    brand_hex: "#0078D4"
+    style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/databases/Cache_Redis.svg"
   message_queue:
     icon_id: azure2.service_bus
     brand_hex: "#0078D4"
