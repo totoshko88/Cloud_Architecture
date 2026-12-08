@@ -44,6 +44,14 @@ dev = [
     "mypy==2.4.1",
     "types-PyYAML==6.0.12.20261103",
     "types-jsonschema==4.26.0.20261006",
+    # Terraform .tf ingest (`rule-engine-ingest --from terraform`): the HCL tests
+    # need it, so the dev install (and CI) carries it. Same range as `iac-hcl`.
+    "python-hcl2>=8.2,<9",
+]
+# Terraform HCL (`.tf`) ingest. Optional, imported only when a .tf file is read:
+#   pip install -e ".[iac-hcl]"
+iac-hcl = [
+    "python-hcl2>=8.2,<9",  # MIT; pulls lark and regex
 ]
 
 [project.scripts]
