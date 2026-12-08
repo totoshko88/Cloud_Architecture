@@ -188,6 +188,7 @@ RULE_NODE_OVERLAP = "node-overlap"
 RULE_ARROW_STYLE = "arrow-style"
 RULE_ORPHAN_LANDSCAPE = "orphan-landscape"
 RULE_UNKNOWN_DIAGRAM_CLASS = "unknown-diagram-class"
+RULE_SUMMARY_OF_UNRESOLVED = "summary-of-unresolved"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
 RULE_OVERLAY_RENDERED = "overlay-rendered"
@@ -2959,7 +2960,7 @@ def _check_unknown_diagram_class(a: Artifact):
     return RuleHit(offenders=(), reason=f"unknown-diagram-class:{a.unknown_diagram_class}")
 
 
-def _check_orphan_landscape(a: Artifact):
+def _check_orphan_landscape(a: Artifact) -> bool:
     """orphan-landscape: a landscape diagram has no valid flow-summary cross-link.
 
     A ``landscape`` diagram must declare ``summary_of`` pointing at a sibling
@@ -2972,11 +2973,16 @@ def _check_orphan_landscape(a: Artifact):
         return False
     if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() != DIAGRAM_CLASS_LANDSCAPE:
         return False
-    if not _stem_of(a.summary_of):
-        return True
-    if a.summary_of_resolved is False:
-        return RuleHit(offenders=(), reason=f"summary-of-unresolved:{a.summary_of}")
-    return False
+    return not _stem_of(a.summary_of)
+
+
+def _check_summary_of_unresolved(a: Artifact):
+    """summary-of-unresolved: a landscape's ``summary_of`` names no sibling file
+    in the diagram's own directory (WARNING). ``rule-engine-draw`` writes a link
+    to a summary it does not generate, so this stays advisory."""
+    if not _is_diagram(a) or a.summary_of_resolved is not False:
+        return False
+    return RuleHit(offenders=(), reason=f"summary-of-unresolved:{a.summary_of}")
 
 
 def _check_overlay_legend_coverage(a: Artifact):
@@ -3629,6 +3635,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_GRAPH_ISLANDS, Severity.WARNING), _check_graph_islands),
     (RuleSpec(RULE_EDGE_APPROACH, Severity.WARNING), _check_edge_approach),
     (RuleSpec(RULE_ORPHAN_LANDSCAPE, Severity.ERROR), _check_orphan_landscape),
+    (RuleSpec(RULE_SUMMARY_OF_UNRESOLVED, Severity.WARNING), _check_summary_of_unresolved),
     (RuleSpec(RULE_UNKNOWN_DIAGRAM_CLASS, Severity.WARNING), _check_unknown_diagram_class),
     (
         # 1.14.0 (RE-FB-001): an undocumented overlay is an ERROR — the reader
@@ -3959,6 +3966,7 @@ __all__ = [
     "RULE_TITLE_VERSIONED",
     "RULE_MERMAID_TYPE",
     "RULE_ORPHAN_LANDSCAPE",
+    "RULE_SUMMARY_OF_UNRESOLVED",
     "RULE_UNKNOWN_DIAGRAM_CLASS",
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",

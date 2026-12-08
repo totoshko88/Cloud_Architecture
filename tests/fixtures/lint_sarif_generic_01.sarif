@@ -683,7 +683,7 @@
               "id": "orphan-landscape",
               "name": "orphan-landscape",
               "shortDescription": {
-                "text": "A landscape-class diagram declares no valid summary_of cross-link to a flow summary, or the link names no sibling file in the diagram's own directory (reason..."
+                "text": "A landscape-class diagram declares no valid summary_of cross-link to a flow summary."
               }
             },
             {
@@ -774,6 +774,16 @@
               "name": "structural-integrity",
               "shortDescription": {
                 "text": "An edge source/target id resolves to no placeable box (edge-unresolved-source/-target), or a node carries a non-positive-area geometry (node-no-geometry)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "summary-of-unresolved",
+              "name": "summary-of-unresolved",
+              "shortDescription": {
+                "text": "A landscape's summary_of names no sibling file in the diagram's own directory, or names a file in another folder (reason summary-of-unresolved:<value>)."
               }
             },
             {

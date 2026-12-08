@@ -1,4 +1,4 @@
-"""``summary_of`` is resolved against sibling files; unknown classes warn."""
+"""``summary_of`` is resolved against sibling files (WARNING); unknown classes warn."""
 
 from __future__ import annotations
 
@@ -74,21 +74,33 @@ def test_a_value_naming_another_folder_never_resolves(stem, folder):
 def test_sibling_summary_resolves_and_passes(tmp_path):
     result = _lint_copy(tmp_path, {"summary_of": "b-summary"}, "b-summary.diagram.md")
     assert "orphan-landscape" not in _rules(result)
+    assert "summary-of-unresolved" not in _rules(result)
 
 
-def test_dangling_summary_of_fails_with_reason(tmp_path):
+def _severity(result: dict, rule: str) -> str:
+    return next(f["severity"] for f in result["findings"] if f["rule"] == rule)
+
+
+def test_dangling_summary_of_warns_with_reason(tmp_path):
     result = _lint_copy(tmp_path, {"summary_of": "nothing"})
-    assert _rules(result)["orphan-landscape"] == ["summary-of-unresolved:nothing"]
-    sev = next(f["severity"] for f in result["findings"] if f["rule"] == "orphan-landscape")
-    assert sev == "ERROR"
-    assert result["eligible_for_publication"] is False
+    rules = _rules(result)
+    assert rules["summary-of-unresolved"] == ["summary-of-unresolved:nothing"]
+    assert _severity(result, "summary-of-unresolved") == "WARNING"
+    assert "orphan-landscape" not in rules
 
 
-def test_cross_folder_summary_of_fails(tmp_path):
+def test_cross_folder_summary_of_warns(tmp_path):
     other = tmp_path / "other"
     _write(other, "b-summary.diagram.md")
     result = _lint_copy(tmp_path, {"summary_of": "other/b-summary"})
-    assert _rules(result)["orphan-landscape"] == ["summary-of-unresolved:other/b-summary"]
+    assert _rules(result)["summary-of-unresolved"] == ["summary-of-unresolved:other/b-summary"]
+
+
+def test_empty_summary_of_is_still_orphan_landscape(tmp_path):
+    result = _lint_copy(tmp_path, {"summary_of": "''"})
+    assert "orphan-landscape" in _rules(result)
+    assert _severity(result, "orphan-landscape") == "ERROR"
+    assert "summary-of-unresolved" not in _rules(result)
 
 
 def test_unknown_diagram_class_warns(tmp_path):
@@ -107,4 +119,6 @@ def test_programmatic_artifact_is_not_looked_up():
     art = Artifact(
         kind="diagram", is_drawio=True, diagram_class="landscape", summary_of="01-topic-summary"
     )
-    assert "orphan-landscape" not in _rules(lint(art))
+    rules = _rules(lint(art))
+    assert "orphan-landscape" not in rules
+    assert "summary-of-unresolved" not in rules
