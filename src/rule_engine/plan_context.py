@@ -62,6 +62,10 @@ class PlanContext:
     #: geometry is held so the ``id()`` in the key cannot be reused while the
     #: entry lives; the dict dies with the context.
     rank_cache: dict[tuple, tuple[Any, list]] = field(default_factory=dict)
+    #: Container growth bound in px for the finishing passes, or ``None`` for
+    #: the module default (``caption_routing._MAX_GROWTH``). Set by
+    #: ``build_diagram(max_container_growth=...)`` around one plan.
+    max_growth: int | None = None
     #: ``crossing_repair._ranked`` memo, or ``None`` outside a memoised run.
     rank_memo: dict[tuple, tuple[Any, list]] | None = None
 

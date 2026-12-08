@@ -949,7 +949,9 @@ def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> dict[str, Box] | None
     if need_r == h.right and need_b == h.bottom:
         if all(h.x < x < h.right and h.y < y < h.bottom for x, y in pts):
             return {}
-    if need_r - h.right > _MAX_GROWTH or need_b - h.bottom > _MAX_GROWTH:
+    cap = current().max_growth
+    cap = _MAX_GROWTH if cap is None else cap
+    if need_r - h.right > cap or need_b - h.bottom > cap:
         return None
     if need_r <= h.right and need_b <= h.bottom:
         return {}

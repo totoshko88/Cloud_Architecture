@@ -2246,6 +2246,8 @@ def build_diagram(
     respect_pins: bool | None = None,
     reroute_report: list[str] | None = None,
     pinned_ids: Iterable[str] | None = None,
+    growth_report: list[str] | None = None,
+    max_container_growth: int | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2315,6 +2317,17 @@ def build_diagram(
     The minimum approach an unpinned or illegal (or ``pinned_ids=()`` seed)
     route gets is :data:`STAIR_STEP` (three grid steps) before the entry face
     and after the exit face.
+    ``growth_report`` (1.19.0, opt-in): when a list is given, one line per
+    container the finishing passes grew is appended:
+    ``container-grown:<id>:+<dw>x+<dh>:edge=<ids>`` (edges whose re-route
+    reaches the old border; ``-`` when none), and
+    ``container-growth-not-applied:<id>`` for a nested container the plan
+    sized but only top-level boxes are resized (shortcut: nested growth is
+    reported, not applied). ``max_container_growth`` (px, per side): ``None``
+    keeps the planner default (60); ``0`` is a fixed grid, so the planner
+    only takes routes that fit inside the containers. A caller-supplied
+    ``caption_plan`` growing past the bound adds ``growth-over-limit:<id>``.
+    Neither parameter changes the output when left at its default.
     ``pinned_ids`` (1.13.0): which edges count as pinned. ``None`` (default)
     means every edge with explicit ``points``. A builder that hands over
     ``layout()``-routed edges (their points are the engine's own route, not a
@@ -2414,10 +2427,18 @@ def build_diagram(
             attempts = [lambda: caption_plan]
         else:
             # The one-argument call (and any caller that replaces the
-            # planner) is unchanged; ``frozen`` is passed only when non-empty.
+            # planner) is unchanged; ``frozen`` / ``max_growth`` are passed
+            # only when set.
+            extra: dict[str, Any] = (
+                {} if max_container_growth is None else {"max_growth": max_container_growth}
+            )
             attempts = [
-                lambda: _plan_from_text(text, frozen) if frozen else _plan_from_text(text),
-                lambda: _plan_from_text(text, frozen, passes=_FINISH_PASSES[1:]),
+                lambda: (
+                    _plan_from_text(text, frozen, **extra)
+                    if frozen or extra
+                    else _plan_from_text(text)
+                ),
+                lambda: _plan_from_text(text, frozen, passes=_FINISH_PASSES[1:], **extra),
             ]
         base_score = None
         for attempt in attempts:
@@ -2475,6 +2496,8 @@ def build_diagram(
                     )
                 if rerouted and reroute_report is not None:
                     reroute_report.extend(rerouted)
+            if growth_report is not None:
+                growth_report.extend(_growth_lines(plan, routed, boundaries, max_container_growth))
             routed, kwargs, text = cand_routed, cand_kwargs, candidate
             break
     # Flow-marker hygiene (1.10.7 D37): markers are de-collided from each other
@@ -2596,8 +2619,26 @@ def _no_worse(after: tuple[int, int, int] | None, before: tuple[int, int, int] |
 
 
 def _plan_from_text(
-    text: str, frozen: AbstractSet[str] = frozenset(), passes: Sequence[str] = _FINISH_PASSES
+    text: str,
+    frozen: AbstractSet[str] = frozenset(),
+    passes: Sequence[str] = _FINISH_PASSES,
+    max_growth: int | None = None,
 ):
+    """:func:`_plan_core` with the container growth bound applied (1.19.0)."""
+    if max_growth is None:
+        return _plan_core(text, frozen, passes)
+    from rule_engine.plan_context import ensure_scope
+
+    with ensure_scope() as ctx:
+        prev = ctx.max_growth
+        ctx.max_growth = max_growth
+        try:
+            return _plan_core(text, frozen, passes)
+        finally:
+            ctx.max_growth = prev
+
+
+def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):
     """The Variant A plan for an assembled document (None when unparsable).
     ``frozen``: edge ids no pass may move (1.13.0, ``respect_pins``).
     ``passes``: which of :data:`_FINISH_PASSES` to plan (FEAT-004); each pass
@@ -2666,6 +2707,36 @@ def _apply_plan(
             b = replace(b, w=int(math.ceil(g.right - b.x)), h=int(math.ceil(g.bottom - b.y)))
         bounds.append(b)
     return out, bounds, int(math.ceil(legend_x + plan.text_dx))
+
+
+def _growth_lines(
+    plan, routed: Sequence[Edge], boundaries: Sequence[Boundary], limit: int | None
+) -> list[str]:
+    """``growth_report`` lines for ``plan`` (see :func:`build_diagram`)."""
+    out: list[str] = []
+    if plan is None or not plan.routes:
+        return out
+    tops = {b.id: b for b in boundaries if b.parent == "1"}
+    for cid in sorted(plan.containers):
+        g = plan.containers[cid]
+        b = tops.get(cid)
+        if b is None:
+            out.append(f"container-growth-not-applied:{cid}")
+            continue
+        dw = int(math.ceil(g.right - b.x)) - b.w
+        dh = int(math.ceil(g.bottom - b.y)) - b.h
+        if dw <= 0 and dh <= 0:
+            continue
+        right, bottom = b.x + b.w - CONTAINER_PAD, b.y + b.h - CONTAINER_PAD
+        by = sorted(
+            eid
+            for eid, (_, _, pts) in plan.routes.items()
+            if any(x > right or y > bottom for x, y in pts)
+        )
+        out.append(f"container-grown:{cid}:+{max(dw, 0)}x+{max(dh, 0)}:edge={','.join(by) or '-'}")
+        if limit is not None and max(dw, dh) > limit:
+            out.append(f"growth-over-limit:{cid}")
+    return out
 
 
 def _apply_wraps(plan, nodes: Sequence[Node]) -> list[Node]:
