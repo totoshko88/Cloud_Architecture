@@ -162,7 +162,28 @@ _LEGEND_HEADING = "legend"
 _TERM_TOKENS = re.compile(r"[A-Za-z0-9_\-]+")
 
 
-def _legend_defined_terms(legend_lines: Sequence[str], terms) -> list[str]:
+_LABEL_CUT = re.compile(r"[(;,]")
+
+
+def _legend_segments(legend_lines: Sequence[str]) -> set[str]:
+    """Case-folded whole segments of Legend lines that bind with ``=`` or
+    ``:`` (split on both; each also cut at ``(`` / ``;`` / ``,``). A display
+    label (1.19.0, FB-03) is documented when it equals one such segment, never
+    a substring of prose."""
+    out: set[str] = set()
+    for line in legend_lines:
+        parts = re.split(r"[=:]", str(line))
+        if len(parts) < 2:
+            continue
+        for part in parts:
+            out.add(part.strip().casefold())
+            out.add(_LABEL_CUT.split(part, maxsplit=1)[0].strip().casefold())
+    return out
+
+
+def _legend_defined_terms(
+    legend_lines: Sequence[str], terms, labels: Mapping[str, str] | None = None
+) -> list[str]:
     """The overlay ``terms`` a Legend DEFINES (1.14.0, RE-FB-001), in order.
 
     A term is defined by a line that binds it with ``=`` as the whole of one
@@ -188,6 +209,12 @@ def _legend_defined_terms(legend_lines: Sequence[str], terms) -> list[str]:
                 t = side[0].casefold() if len(side) == 1 else ""
                 if t in wanted and t not in out:
                     out.append(t)
+    if labels:
+        segs = _legend_segments(legend_lines)
+        for term in sorted(labels):
+            t = term.casefold()
+            if t in wanted and t not in out and labels[term].casefold() in segs:
+                out.append(t)
     return out
 
 
@@ -535,10 +562,16 @@ def _overlay_coverage(
     # ``overlay`` style key of each cell; a term is documented only when it
     # appears as a whole token in the structurally-detected Legend lines.
     overlay_markers: list[str] = []
+    overlay_labels: dict[str, str] = {}
     for cell in cells.values():
         term = cell.style_map.get("overlay")
         if term:
             overlay_markers.append(term)
+            label = cell.style_map.get("overlaylabel")
+            # 1.19.0 (FB-03): an optional display label; too short to be safe
+            # (``OVERLAY_LABEL_MIN``) is ignored, so the token is required.
+            if label and len(label.strip()) >= 4:
+                overlay_labels.setdefault(term, label.strip())
     legend_overlay_terms: list[str] = []
     if legend_lines is not None:
         # The ``Legend`` heading names the box; it documents nothing, so a marker
@@ -551,7 +584,9 @@ def _overlay_coverage(
         }
         # dict.fromkeys: dedupe in first-seen (document) order, not hash order.
         for term in dict.fromkeys(overlay_markers):
-            if term.casefold() in legend_tokens:
+            if term.casefold() in legend_tokens or (
+                term in overlay_labels and overlay_labels[term].casefold() in _legend_segments(body)
+            ):
                 legend_overlay_terms.append(term)
     # overlay-rendered (1.14.0, RE-FB-001): which shaped overlay terms the
     # Legend defines, and which marked nodes lack their visible ring cell.
@@ -561,7 +596,7 @@ def _overlay_coverage(
     from rule_engine.diagram_layout import OVERLAY_TERMS as _SHAPED
 
     if legend_lines is not None:
-        legend_declared_overlays = _legend_defined_terms(legend_lines, _SHAPED)
+        legend_declared_overlays = _legend_defined_terms(legend_lines, _SHAPED, overlay_labels)
     indistinguishable_roles = _indistinguishable_roles(cells, title_cell or "")
     ring_ids = {cid for cid in cells if str(cid).startswith(_RING)}
     for cid, cell in cells.items():

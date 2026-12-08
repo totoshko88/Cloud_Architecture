@@ -215,6 +215,11 @@ class Node:
     #: Rendered by :func:`overlay_suffix` as a dashed outline plus the
     #: machine-readable ``overlay=<term>`` token the linter reads.
     overlay: str | None = None
+    #: Optional human display label for ``overlay`` (1.19.0, opt-in; FB-03).
+    #: Written as ``overlaylabel=<text>`` next to ``overlay=<term>``; the
+    #: machine token stays the key everywhere. Set via ``build_diagram(
+    #: overlay_labels=...)`` or directly; see :func:`check_overlay_label`.
+    overlay_label: str | None = None
     #: Caption background colour; set by ``build_diagram`` only for a node whose
     #: caption an edge painted beneath it crosses (see ``_edge_slots``).
     label_bg: str | None = None
@@ -461,7 +466,54 @@ def _overlay_labelled(nodes: Sequence[Node]) -> list[Node]:
     return out
 
 
-def overlay_legend_lines(nodes: Sequence[Node], edges: Sequence[Edge] = ()) -> tuple[str, ...]:
+#: Shortest display label (chars) the coverage rules accept: a shorter one
+#: would match Legend prose by accident.
+OVERLAY_LABEL_MIN = 4
+_OVERLAY_LABEL_BAD = frozenset(";=\"<>&'\n\r")
+
+
+def check_overlay_label(term: str, label: str) -> str:
+    """``label`` stripped, or ``ValueError``: an overlay display label is at
+    least :data:`OVERLAY_LABEL_MIN` characters and holds none of ``; = " ' < >
+    &`` or a newline (it is written into the style string and read back by
+    splitting on ``=`` / ``:``)."""
+    text = label.strip()
+    if len(text) < OVERLAY_LABEL_MIN or any(c in _OVERLAY_LABEL_BAD for c in text):
+        raise ValueError(
+            f"overlay label for {term!r} must be >= {OVERLAY_LABEL_MIN} characters "
+            f"and contain none of ; = \" ' < > & or a newline; got {label!r}"
+        )
+    return text
+
+
+def _with_overlay_labels(
+    nodes: Sequence[Node], overlay_labels: Mapping[str, str] | None
+) -> list[Node]:
+    """``nodes`` with ``overlay_labels[term]`` set on each node carrying that
+    overlay term (a node's own ``overlay_label`` wins). Both sources are
+    validated; a no-op (same nodes) when nothing is labelled."""
+    labels = {t: check_overlay_label(t, v) for t, v in (overlay_labels or {}).items()}
+    out: list[Node] = []
+    for n in nodes:
+        if n.overlay and n.overlay_label:
+            n = replace(n, overlay_label=check_overlay_label(n.overlay, n.overlay_label))
+        elif n.overlay and n.overlay in labels:
+            n = replace(n, overlay_label=labels[n.overlay])
+        out.append(n)
+    return out
+
+
+def _labelled_line(line: str, label: str) -> str:
+    """``line`` (``<term> = <description>``) with the machine term replaced by
+    ``label``."""
+    return f"{label} = {line.split(' = ', 1)[1]}" if " = " in line else line
+
+
+def overlay_legend_lines(
+    nodes: Sequence[Node],
+    edges: Sequence[Edge] = (),
+    overlay_labels: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
     """The standard Legend lines for the overlay terms ``nodes`` (and ``edges``)
     carry, in first-use order (1.10.12 WS5; edges 1.13.0 phase 3 item 18). A term
     with no standard line is left to the builder's own Legend text.
@@ -471,10 +523,17 @@ def overlay_legend_lines(nodes: Sequence[Node], edges: Sequence[Edge] = ()) -> t
     ``unconfirmed`` Legend line automatically — which is what
     ``overlay-legend-coverage`` requires once the edge carries the
     ``overlay=unconfirmed`` style token. An edge with no overlay contributes
-    nothing, so the default ``edges=()`` is byte-identical."""
+    nothing, so the default ``edges=()`` is byte-identical.
+
+    ``overlay_labels`` (1.19.0, opt-in): ``{term: display label}``. A node
+    whose term is labelled (here or by its own ``overlay_label``) gets the
+    standard line with the label in place of the machine token, which
+    ``overlay-legend-coverage`` accepts. ``None`` keeps the standard wording."""
     out: list[str] = []
-    for n in nodes:
+    for n in _with_overlay_labels(nodes, overlay_labels):
         line = OVERLAY_LEGEND_LINES.get(n.overlay or "")
+        if line and n.overlay_label:
+            line = _labelled_line(line, n.overlay_label)
         if line and line not in out:
             out.append(line)
     for e in edges:
@@ -497,6 +556,8 @@ def overlay_suffix(node: Node) -> str:
     if node.overlay:
         shape = _OVERLAY_SHAPE.get(node.overlay, "dashed=1")
         out = f";{shape};overlay={node.overlay}"
+        if node.overlay_label:
+            out += f";overlaylabel={node.overlay_label}"
     if node.role:
         # 1.14.0 (RE-FB-002): only set by ``build_diagram`` for a node whose
         # glyph family has another role on the canvas (``indistinguishable-
@@ -2246,6 +2307,9 @@ def build_diagram(
     respect_pins: bool | None = None,
     reroute_report: list[str] | None = None,
     pinned_ids: Iterable[str] | None = None,
+    growth_report: list[str] | None = None,
+    max_container_growth: int | None = None,
+    overlay_labels: Mapping[str, str] | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2315,6 +2379,22 @@ def build_diagram(
     The minimum approach an unpinned or illegal (or ``pinned_ids=()`` seed)
     route gets is :data:`STAIR_STEP` (three grid steps) before the entry face
     and after the exit face.
+    ``growth_report`` (1.19.0, opt-in): when a list is given, one line per
+    container the finishing passes grew is appended:
+    ``container-grown:<id>:+<dw>x+<dh>:edge=<ids>`` (edges whose re-route
+    reaches the old border; ``-`` when none), and
+    ``container-growth-not-applied:<id>`` for a nested container the plan
+    sized but only top-level boxes are resized (shortcut: nested growth is
+    reported, not applied). ``max_container_growth`` (px, per side): ``None``
+    keeps the planner default (60); ``0`` is a fixed grid, so the planner
+    only takes routes that fit inside the containers. A caller-supplied
+    ``caption_plan`` growing past the bound adds ``growth-over-limit:<id>``.
+    Neither parameter changes the output when left at its default.
+    ``overlay_labels`` (1.19.0, opt-in): ``{overlay term: display label}``;
+    each node carrying the term gets ``overlaylabel=<label>`` in its style
+    (``overlay=<term>`` stays the key), and the caller's Legend may name the
+    label instead of the token (:func:`overlay_legend_lines` builds such a
+    line). Invalid labels raise ``ValueError`` (:func:`check_overlay_label`).
     ``pinned_ids`` (1.13.0): which edges count as pinned. ``None`` (default)
     means every edge with explicit ``points``. A builder that hands over
     ``layout()``-routed edges (their points are the engine's own route, not a
@@ -2337,6 +2417,8 @@ def build_diagram(
     # 1.13.0: the ``standby`` label channel (``-standby`` suffix) is applied
     # before anything measures a caption.
     nodes = _overlay_labelled(nodes)
+    if overlay_labels or any(n.overlay_label for n in nodes):
+        nodes = _with_overlay_labels(nodes, overlay_labels)
     # 1.14.0 (RE-FB-002): role tokens + badges for look-alike glyphs.
     nodes = _resolve_role_badges(nodes, title)
     # 1.13.0 phase 3 (item 7b): wrap a node label whose single-line caption is
@@ -2414,10 +2496,18 @@ def build_diagram(
             attempts = [lambda: caption_plan]
         else:
             # The one-argument call (and any caller that replaces the
-            # planner) is unchanged; ``frozen`` is passed only when non-empty.
+            # planner) is unchanged; ``frozen`` / ``max_growth`` are passed
+            # only when set.
+            extra: dict[str, Any] = (
+                {} if max_container_growth is None else {"max_growth": max_container_growth}
+            )
             attempts = [
-                lambda: _plan_from_text(text, frozen) if frozen else _plan_from_text(text),
-                lambda: _plan_from_text(text, frozen, passes=_FINISH_PASSES[1:]),
+                lambda: (
+                    _plan_from_text(text, frozen, **extra)
+                    if frozen or extra
+                    else _plan_from_text(text)
+                ),
+                lambda: _plan_from_text(text, frozen, passes=_FINISH_PASSES[1:], **extra),
             ]
         base_score = None
         for attempt in attempts:
@@ -2475,6 +2565,8 @@ def build_diagram(
                     )
                 if rerouted and reroute_report is not None:
                     reroute_report.extend(rerouted)
+            if growth_report is not None:
+                growth_report.extend(_growth_lines(plan, routed, boundaries, max_container_growth))
             routed, kwargs, text = cand_routed, cand_kwargs, candidate
             break
     # Flow-marker hygiene (1.10.7 D37): markers are de-collided from each other
@@ -2596,8 +2688,26 @@ def _no_worse(after: tuple[int, int, int] | None, before: tuple[int, int, int] |
 
 
 def _plan_from_text(
-    text: str, frozen: AbstractSet[str] = frozenset(), passes: Sequence[str] = _FINISH_PASSES
+    text: str,
+    frozen: AbstractSet[str] = frozenset(),
+    passes: Sequence[str] = _FINISH_PASSES,
+    max_growth: int | None = None,
 ):
+    """:func:`_plan_core` with the container growth bound applied (1.19.0)."""
+    if max_growth is None:
+        return _plan_core(text, frozen, passes)
+    from rule_engine.plan_context import ensure_scope
+
+    with ensure_scope() as ctx:
+        prev = ctx.max_growth
+        ctx.max_growth = max_growth
+        try:
+            return _plan_core(text, frozen, passes)
+        finally:
+            ctx.max_growth = prev
+
+
+def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):
     """The Variant A plan for an assembled document (None when unparsable).
     ``frozen``: edge ids no pass may move (1.13.0, ``respect_pins``).
     ``passes``: which of :data:`_FINISH_PASSES` to plan (FEAT-004); each pass
@@ -2666,6 +2776,36 @@ def _apply_plan(
             b = replace(b, w=int(math.ceil(g.right - b.x)), h=int(math.ceil(g.bottom - b.y)))
         bounds.append(b)
     return out, bounds, int(math.ceil(legend_x + plan.text_dx))
+
+
+def _growth_lines(
+    plan, routed: Sequence[Edge], boundaries: Sequence[Boundary], limit: int | None
+) -> list[str]:
+    """``growth_report`` lines for ``plan`` (see :func:`build_diagram`)."""
+    out: list[str] = []
+    if plan is None or not plan.routes:
+        return out
+    tops = {b.id: b for b in boundaries if b.parent == "1"}
+    for cid in sorted(plan.containers):
+        g = plan.containers[cid]
+        b = tops.get(cid)
+        if b is None:
+            out.append(f"container-growth-not-applied:{cid}")
+            continue
+        dw = int(math.ceil(g.right - b.x)) - b.w
+        dh = int(math.ceil(g.bottom - b.y)) - b.h
+        if dw <= 0 and dh <= 0:
+            continue
+        right, bottom = b.x + b.w - CONTAINER_PAD, b.y + b.h - CONTAINER_PAD
+        by = sorted(
+            eid
+            for eid, (_, _, pts) in plan.routes.items()
+            if any(x > right or y > bottom for x, y in pts)
+        )
+        out.append(f"container-grown:{cid}:+{max(dw, 0)}x+{max(dh, 0)}:edge={','.join(by) or '-'}")
+        if limit is not None and max(dw, dh) > limit:
+            out.append(f"growth-over-limit:{cid}")
+    return out
 
 
 def _apply_wraps(plan, nodes: Sequence[Node]) -> list[Node]:
@@ -3239,6 +3379,7 @@ __all__ = [
     "fit_boundary_captions",
     "OVERLAY_LEGEND_LINES",
     "OVERLAY_TERMS",
+    "check_overlay_label",
     "overlay_legend_lines",
     "overlay_ring_cell",
     "role_badge_cell",
