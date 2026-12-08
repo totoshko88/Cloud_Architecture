@@ -1,4 +1,4 @@
-# IaC native type -> how `rule-engine-ingest` treats it (PR 1: CloudFormation).
+# IaC native type -> how `rule-engine-ingest` treats it (CloudFormation and Terraform JSON).
 #
 # One row per spelling. Exactly one of these keys per row:
 #   role:      one of the 16 diagram roles (constants.RESOURCE_TYPES); the
@@ -14,8 +14,8 @@
 # A type that is not listed is `unmapped`: reported in failures.json, never
 # drawn as a look-alike and never dropped silently.
 #
-# Terraform `aws_*` spellings sit next to the CloudFormation ones so a later
-# Terraform front end only adds a parser. Where profiles/terminology.yaml also
+# Terraform `aws_*` spellings (read by `--from terraform`) sit next to the
+# CloudFormation ones. Where profiles/terminology.yaml also
 # resolves a type, a test asserts both give the same role.
 aws:
   # ---- drawn roles -------------------------------------------------------
@@ -55,6 +55,11 @@ aws:
   aws_lb: {role: lb, domain: loadbalancing}
   aws_alb: {role: lb, domain: loadbalancing}
   aws_elb: {role: lb, domain: loadbalancing}
+  # Terraform-only rows (phase 3), existing roles only.
+  aws_spot_instance_request: {role: compute_instance, domain: compute}
+  aws_eks_node_group: {role: compute_instance, domain: compute}  # EC2 worker nodes
+  aws_elasticache_serverless_cache: {role: cache, domain: database}
+  aws_bedrockagent_agent: {role: llm_platform, domain: ai}
 
   # ---- containers (not drawn yet) ---------------------------------------
   AWS::EC2::VPC: {container: vpc}
@@ -75,6 +80,15 @@ aws:
   aws_lb_target_group_attachment: {plumbing: true}
   aws_route53_record: {plumbing: true}
   aws_lambda_event_source_mapping: {plumbing: true}
+  aws_alb_listener: {plumbing: true}
+  aws_alb_target_group: {plumbing: true}
+  aws_alb_target_group_attachment: {plumbing: true}
+  aws_lb_listener_rule: {plumbing: true}
+  aws_alb_listener_rule: {plumbing: true}
+  aws_autoscaling_attachment: {plumbing: true}
+  aws_wafv2_web_acl_association: {plumbing: true}
+  aws_efs_mount_target: {plumbing: true}
+  aws_sns_topic_subscription: {plumbing: true}
 
   # ---- ignored: identity, control, attachments ---------------------------
   AWS::IAM::Role: {ignore: true}
@@ -106,6 +120,43 @@ aws:
   aws_security_group: {ignore: true}
   aws_cloudwatch_log_group: {ignore: true}
   aws_kms_key: {ignore: true}
+  aws_kms_alias: {ignore: true}
+  aws_iam_role_policy: {ignore: true}
+  aws_iam_role_policy_attachment: {ignore: true}
+  aws_iam_policy_attachment: {ignore: true}
+  aws_iam_instance_profile: {ignore: true}
+  aws_security_group_rule: {ignore: true}
+  aws_vpc_security_group_ingress_rule: {ignore: true}
+  aws_vpc_security_group_egress_rule: {ignore: true}
+  aws_route_table: {ignore: true}
+  aws_route: {ignore: true}
+  aws_route_table_association: {ignore: true}
+  aws_internet_gateway: {ignore: true}
+  aws_nat_gateway: {ignore: true}
+  aws_eip: {ignore: true}
+  aws_launch_template: {ignore: true}
+  aws_launch_configuration: {ignore: true}
+  aws_key_pair: {ignore: true}
+  aws_acm_certificate: {ignore: true}
+  aws_acm_certificate_validation: {ignore: true}
+  aws_cloudwatch_metric_alarm: {ignore: true}
+  aws_ssm_parameter: {ignore: true}
+  aws_db_subnet_group: {ignore: true}
+  aws_db_parameter_group: {ignore: true}
+  aws_elasticache_subnet_group: {ignore: true}
+  aws_rds_cluster_instance: {ignore: true}  # drawn through its aws_rds_cluster
+  aws_s3_bucket_policy: {ignore: true}
+  aws_s3_bucket_versioning: {ignore: true}
+  aws_s3_bucket_public_access_block: {ignore: true}
+  aws_s3_bucket_server_side_encryption_configuration: {ignore: true}
+  aws_s3_bucket_acl: {ignore: true}
+  aws_s3_bucket_ownership_controls: {ignore: true}
+  aws_s3_bucket_lifecycle_configuration: {ignore: true}
+  aws_sqs_queue_policy: {ignore: true}
+  aws_secretsmanager_secret_version: {ignore: true}
+  aws_lambda_permission: {ignore: true}
+  aws_cloudfront_origin_access_control: {ignore: true}
+  aws_cloudfront_origin_access_identity: {ignore: true}
 
   # ---- opaque: never fetched --------------------------------------------
   AWS::CloudFormation::Stack: {opaque: true}

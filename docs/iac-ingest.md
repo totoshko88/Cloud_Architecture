@@ -1,6 +1,6 @@
 # Static IaC ingest (`rule-engine-ingest`)
 
-`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. This first version reads **CloudFormation** (YAML or JSON). Terraform, Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON) and **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)). Terraform HCL, Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
 
 ## Use
 
@@ -16,7 +16,7 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
 | --- | --- |
 | `--input FILE` | Template file, repeatable. Regular files only; symbolic links, directories and missing files are refused. |
 | `--out DIR` | Receives `inventory-aws-<boundary>-<region>-<stamp>/` and `relationships.json`. Nothing is overwritten. |
-| `--boundary-id`, `--region` | Folder-name segments and manifest values (`cloudformation`, `unspecified` by default). Letters, digits, `_ . -`. |
+| `--boundary-id`, `--region` | Folder-name segments and manifest values (the `--from` value and `unspecified` by default). Letters, digits, `_ . -`. |
 | `--stamp YYYY-MM-DD_HHMM` | Folder stamp. Default is the fixed `2026-01-01_0000`, never the clock, so output is reproducible. |
 | `--strict-types` | Exit 2 when any resource type is unmapped. |
 | `--topology` | Also write `topology.json` (VPC and subnet containers and which node sits in which) when the template declares a VPC. Off by default. |
@@ -33,7 +33,7 @@ Exit codes: `0` written, `2` usage error, unsafe or over-budget input, or `--str
 
 ## Type table
 
-`mappings/iac-types.yaml` has one row per native type, with exactly one of `role` (drawn, plus the `domain` file it lands in), `container`, `plumbing`, `ignore` or `opaque`. It holds CloudFormation (`AWS::...`) and Terraform (`aws_...`) spellings; only the first is read today. A type that is not listed is reported as `unmapped`. It is never drawn as a look-alike icon and never dropped silently. Where `profiles/terminology.yaml` also resolves a type, a test checks that both give the same role. To add a type, add a row; no code changes.
+`mappings/iac-types.yaml` has one row per native type, with exactly one of `role` (drawn, plus the `domain` file it lands in), `container`, `plumbing`, `ignore` or `opaque`. It holds CloudFormation (`AWS::...`) and Terraform (`aws_...`) spellings, read by `--from cloudformation` and `--from terraform`. A type that is not listed is reported as `unmapped`. It is never drawn as a look-alike icon and never dropped silently. Where `profiles/terminology.yaml` also resolves a type, a test checks that both give the same role. To add a type, add a row; no code changes.
 
 ## Edges
 
@@ -70,6 +70,33 @@ rule-engine-draw --snapshot out/inventory-aws-... --provider aws --type landscap
 - global roles (CDN, DNS, WAF) form the edge band above the region.
 
 Without `--topology` on either command the output is the flat account box and byte-identical to before.
+
+## Terraform JSON
+
+```bash
+terraform plan -out plan.bin && terraform show -json plan.bin > plan.json   # run by you, outside the engine
+rule-engine-ingest --from terraform --input plan.json --out out/ --region eu-west-1 --topology
+rule-engine-ingest --from terraform --input terraform.tfstate --out out-state/
+```
+
+`rule-engine-ingest` never runs terraform: no `init`, no provider, no module download, no network. It reads JSON you produced and detects the shape by its keys:
+
+| Document | Detected by | Resources from | Edges from |
+| --- | --- | --- | --- |
+| plan (`terraform show -json plan.bin`) | `planned_values`, `resource_changes` or `configuration` | `planned_values.root_module` and every `child_modules` entry; a `resource_changes` entry missing there (no `deposed`) | `configuration` expression `references` and link attributes |
+| shown state (`terraform show -json`) | `format_version` and `values` | `values.root_module` and its child modules | link attributes |
+| state file (`terraform.tfstate`) | `version` (only 4) and `resources` | `resources[].instances[]` | instance `dependencies` and link attributes |
+
+A `.tf.json` HCL file (top-level `resource`) is refused with a message; HCL is a later phase.
+
+- **Ids.** A node's id is the full Terraform address with the module path and the `count` / `for_each` index as Terraform writes it: `module.app[0].aws_instance.web["blue"]`. The Snapshot `id` and `name` keep it verbatim; the node id is its slug (`module-app-0-aws-instance-web-blue`). Two addresses that slug to one id (`web["a.b"]` and `web["a-b"]`) are refused with exit 2, never silently merged. The same address in two input files is refused.
+- **References.** A configuration reference is resolved inside its own module instance, so `module.svc[0]` and `module.svc[1]` stay apart. An indexed reference (`aws_subnet.private[1]`) names that one instance; a bare one (`aws_subnet.private`, which is what `count.index` gives) names every instance. Inputs, locals, `each` / `count` values and data sources are not resources. A reference to a module output (`module.db.endpoint`) is not followed and is noted in `failures.json` as `unresolved-reference`, so edges across a module boundary are missing.
+- **Link attributes.** In a state (and a plan where values are known) `vpc_id`, `subnet_id`, `subnet_ids`, `subnets`, `security_groups`, `vpc_security_group_ids`, `target_group_arn`, `load_balancer_arn`, `target_id`, `db_subnet_group_name`, `function_name`, `event_source_arn`, `domain_name` and a few more are matched against other resources' `id`, `arn`, `dns_name` and bucket domain names. A value carried by two resources is ambiguous and not used.
+- **Edges** then follow the same rules as for CloudFormation (direct reference `uses`, through plumbing `routes to`). State `dependencies` also contain pure ordering (`depends_on`), which this reading cannot tell apart.
+- **Topology.** `--topology` works as above: `aws_vpc` / `aws_subnet` are the containers, a subnet's parent is the VPC it references, a resource's home is the subnet it references (directly, or through one undrawn resource such as `aws_db_subnet_group`).
+- **Notes, not resources.** Data sources (`mode: data`) are notes (`data-source`); a resource the plan only deletes is a note (`planned-delete`). Every managed instance is drawn or in `failures`, exactly once.
+- **Secrets.** Only the address, type, `tags` and a digest are kept. The digest drops every attribute Terraform marks sensitive (`sensitive_values`, `sensitive_attributes`) and every secret-named key. Tags with a secret-named key are redacted, and a tag whose value is secret-shaped (an inline `password=`, a JWT) is dropped. Plan `variables`, `prior_state`, outputs and every other attribute value are never read into the output; the shared secret detector runs on every file before anything is written. Remote state is not fetched and `*.tfvars` is not read.
+- **Types.** Terraform `aws_*` rows map to the same 16 roles; other providers' types (`random_password`, `null_resource`) and AWS types without a role are `unmapped`. Of a curated list of 40 common Terraform AWS types (`tests/test_iac_terraform_json.py`), 16 are drawn and 34 have a row; the 6 left are DynamoDB, SNS, API Gateway and three ECS types, which wait for a wider role vocabulary.
 
 ## Known limits
 

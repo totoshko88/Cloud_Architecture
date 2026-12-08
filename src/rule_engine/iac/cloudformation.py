@@ -173,6 +173,11 @@ def _load_json(text: str, limits: Limits) -> Any:
     return data
 
 
+def load_json_document(text: str, limits: Limits) -> Any:
+    """``json.loads`` with the depth / node budgets (shared with the Terraform reader)."""
+    return _load_json(text, limits)
+
+
 def read_template(path: Path, limits: Limits) -> str:
     """Read one input file: a regular, non-symlink file within ``max_bytes``."""
     if path.is_symlink():
