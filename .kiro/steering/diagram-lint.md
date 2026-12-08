@@ -471,6 +471,7 @@ every applicable rule against every artifact.
   marker is used, the Legend must document it; an overlay marker not covered by
   the Legend is an **ERROR since 1.14.0** (was a WARNING). Diagrams that carry
   no overlay markers are unaffected.
+- **`overlay-legend-coverage` display labels (1.19.0).** A marker whose cell carries `overlaylabel=<label>` (`build_diagram(overlay_labels=...)`, `Node.overlay_label`) is also covered when the label (4+ characters, case-folded) equals one whole Legend segment: the text between `=` / `:` delimiters, or the part of it before `(`, `;` or `,`. `overlay-rendered` accepts the same label form as the definition of a shaped term. The reason still names the machine token (`undocumented-overlay:<token>`). Without `overlaylabel` nothing changes.
 - **`overlay-rendered` (ERROR)** — *New in 1.14.0 (RE-FB-001).* The mirror of
   `overlay-legend-coverage`. Before 1.14.0 the `spec-required-not-deployed`
   term had no shape entry, so `build_diagram` drew no ring for it while the

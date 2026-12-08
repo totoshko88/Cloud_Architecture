@@ -215,6 +215,11 @@ class Node:
     #: Rendered by :func:`overlay_suffix` as a dashed outline plus the
     #: machine-readable ``overlay=<term>`` token the linter reads.
     overlay: str | None = None
+    #: Optional human display label for ``overlay`` (1.19.0, opt-in; FB-03).
+    #: Written as ``overlaylabel=<text>`` next to ``overlay=<term>``; the
+    #: machine token stays the key everywhere. Set via ``build_diagram(
+    #: overlay_labels=...)`` or directly; see :func:`check_overlay_label`.
+    overlay_label: str | None = None
     #: Caption background colour; set by ``build_diagram`` only for a node whose
     #: caption an edge painted beneath it crosses (see ``_edge_slots``).
     label_bg: str | None = None
@@ -461,7 +466,54 @@ def _overlay_labelled(nodes: Sequence[Node]) -> list[Node]:
     return out
 
 
-def overlay_legend_lines(nodes: Sequence[Node], edges: Sequence[Edge] = ()) -> tuple[str, ...]:
+#: Shortest display label (chars) the coverage rules accept: a shorter one
+#: would match Legend prose by accident.
+OVERLAY_LABEL_MIN = 4
+_OVERLAY_LABEL_BAD = frozenset(";=\"<>&'\n\r")
+
+
+def check_overlay_label(term: str, label: str) -> str:
+    """``label`` stripped, or ``ValueError``: an overlay display label is at
+    least :data:`OVERLAY_LABEL_MIN` characters and holds none of ``; = " ' < >
+    &`` or a newline (it is written into the style string and read back by
+    splitting on ``=`` / ``:``)."""
+    text = label.strip()
+    if len(text) < OVERLAY_LABEL_MIN or any(c in _OVERLAY_LABEL_BAD for c in text):
+        raise ValueError(
+            f"overlay label for {term!r} must be >= {OVERLAY_LABEL_MIN} characters "
+            f"and contain none of ; = \" ' < > & or a newline; got {label!r}"
+        )
+    return text
+
+
+def _with_overlay_labels(
+    nodes: Sequence[Node], overlay_labels: Mapping[str, str] | None
+) -> list[Node]:
+    """``nodes`` with ``overlay_labels[term]`` set on each node carrying that
+    overlay term (a node's own ``overlay_label`` wins). Both sources are
+    validated; a no-op (same nodes) when nothing is labelled."""
+    labels = {t: check_overlay_label(t, v) for t, v in (overlay_labels or {}).items()}
+    out: list[Node] = []
+    for n in nodes:
+        if n.overlay and n.overlay_label:
+            n = replace(n, overlay_label=check_overlay_label(n.overlay, n.overlay_label))
+        elif n.overlay and n.overlay in labels:
+            n = replace(n, overlay_label=labels[n.overlay])
+        out.append(n)
+    return out
+
+
+def _labelled_line(line: str, label: str) -> str:
+    """``line`` (``<term> = <description>``) with the machine term replaced by
+    ``label``."""
+    return f"{label} = {line.split(' = ', 1)[1]}" if " = " in line else line
+
+
+def overlay_legend_lines(
+    nodes: Sequence[Node],
+    edges: Sequence[Edge] = (),
+    overlay_labels: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
     """The standard Legend lines for the overlay terms ``nodes`` (and ``edges``)
     carry, in first-use order (1.10.12 WS5; edges 1.13.0 phase 3 item 18). A term
     with no standard line is left to the builder's own Legend text.
@@ -471,10 +523,17 @@ def overlay_legend_lines(nodes: Sequence[Node], edges: Sequence[Edge] = ()) -> t
     ``unconfirmed`` Legend line automatically — which is what
     ``overlay-legend-coverage`` requires once the edge carries the
     ``overlay=unconfirmed`` style token. An edge with no overlay contributes
-    nothing, so the default ``edges=()`` is byte-identical."""
+    nothing, so the default ``edges=()`` is byte-identical.
+
+    ``overlay_labels`` (1.19.0, opt-in): ``{term: display label}``. A node
+    whose term is labelled (here or by its own ``overlay_label``) gets the
+    standard line with the label in place of the machine token, which
+    ``overlay-legend-coverage`` accepts. ``None`` keeps the standard wording."""
     out: list[str] = []
-    for n in nodes:
+    for n in _with_overlay_labels(nodes, overlay_labels):
         line = OVERLAY_LEGEND_LINES.get(n.overlay or "")
+        if line and n.overlay_label:
+            line = _labelled_line(line, n.overlay_label)
         if line and line not in out:
             out.append(line)
     for e in edges:
@@ -497,6 +556,8 @@ def overlay_suffix(node: Node) -> str:
     if node.overlay:
         shape = _OVERLAY_SHAPE.get(node.overlay, "dashed=1")
         out = f";{shape};overlay={node.overlay}"
+        if node.overlay_label:
+            out += f";overlaylabel={node.overlay_label}"
     if node.role:
         # 1.14.0 (RE-FB-002): only set by ``build_diagram`` for a node whose
         # glyph family has another role on the canvas (``indistinguishable-
@@ -2248,6 +2309,7 @@ def build_diagram(
     pinned_ids: Iterable[str] | None = None,
     growth_report: list[str] | None = None,
     max_container_growth: int | None = None,
+    overlay_labels: Mapping[str, str] | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2328,6 +2390,11 @@ def build_diagram(
     only takes routes that fit inside the containers. A caller-supplied
     ``caption_plan`` growing past the bound adds ``growth-over-limit:<id>``.
     Neither parameter changes the output when left at its default.
+    ``overlay_labels`` (1.19.0, opt-in): ``{overlay term: display label}``;
+    each node carrying the term gets ``overlaylabel=<label>`` in its style
+    (``overlay=<term>`` stays the key), and the caller's Legend may name the
+    label instead of the token (:func:`overlay_legend_lines` builds such a
+    line). Invalid labels raise ``ValueError`` (:func:`check_overlay_label`).
     ``pinned_ids`` (1.13.0): which edges count as pinned. ``None`` (default)
     means every edge with explicit ``points``. A builder that hands over
     ``layout()``-routed edges (their points are the engine's own route, not a
@@ -2350,6 +2417,8 @@ def build_diagram(
     # 1.13.0: the ``standby`` label channel (``-standby`` suffix) is applied
     # before anything measures a caption.
     nodes = _overlay_labelled(nodes)
+    if overlay_labels or any(n.overlay_label for n in nodes):
+        nodes = _with_overlay_labels(nodes, overlay_labels)
     # 1.14.0 (RE-FB-002): role tokens + badges for look-alike glyphs.
     nodes = _resolve_role_badges(nodes, title)
     # 1.13.0 phase 3 (item 7b): wrap a node label whose single-line caption is
@@ -3310,6 +3379,7 @@ __all__ = [
     "fit_boundary_captions",
     "OVERLAY_LEGEND_LINES",
     "OVERLAY_TERMS",
+    "check_overlay_label",
     "overlay_legend_lines",
     "overlay_ring_cell",
     "role_badge_cell",
