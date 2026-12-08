@@ -21,6 +21,12 @@ A summary and an as-built answer different questions and cannot share one node c
 The pair is a checked contract (`summary_of` / `detailed_view`, the `orphan-landscape`
 rule), so a large system always ships as one summary + one as-built, cross-linked.
 
+The `summary_of` value is resolved against the landscape's own directory; a link to a
+file that is not there is the `summary-of-unresolved` WARNING. `rule-engine-draw` (and the
+`rule-engine-ingest` pipelines that call it) writes `summary_of` for a landscape but does not
+yet write the paired summary, so a standalone generated landscape carries that WARNING until
+the summary is generated next to it (follow-up: generate the pair in one run).
+
 ## Icon fidelity is a data problem, not a per-diagram edit
 
 A node's icon is only as correct as the **role** it maps to. Distinct services get distinct

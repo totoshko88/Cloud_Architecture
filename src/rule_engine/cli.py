@@ -77,6 +77,7 @@ from .linter import (
     Edge,
     Severity,
     lint,
+    summary_of_resolves,
 )
 from .ruleset import RulesetUnavailableError, require_ruleset
 
@@ -520,6 +521,12 @@ def _companion_class_fields(
     return diagram_class, summary_of, detailed_view, diagram_type
 
 
+def _unknown_diagram_class(fm: dict[str, Any] | None) -> str | None:
+    """Return a declared ``diagram_class`` that is neither flow nor landscape."""
+    cls = str((fm or {}).get("diagram_class", "") or "").strip()
+    return cls if cls and cls.lower() not in ("flow", "landscape") else None
+
+
 def _overlay_coverage(
     cells: Mapping[str, Cell], legend_lines: list[str] | None, title_cell: str | None
 ) -> tuple[list[str], list[str], list[str] | None, list[str], Any]:
@@ -672,6 +679,11 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             flow_source = "missing"
     review_date = _edge_metrics.frontmatter_review_date(fm)
     diagram_class, summary_of, detailed_view, diagram_type = _companion_class_fields(fm)
+    summary_of_resolved = (
+        summary_of_resolves(path, summary_of)
+        if summary_of and diagram_class == "landscape"
+        else None
+    )
 
     (
         overlay_markers,
@@ -723,6 +735,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         diagram_class=diagram_class,
         diagram_type=diagram_type,
         summary_of=summary_of,
+        summary_of_resolved=summary_of_resolved,
+        unknown_diagram_class=_unknown_diagram_class(fm),
         detailed_view=detailed_view,
         overlay_markers=overlay_markers,
         legend_overlay_terms=legend_overlay_terms,

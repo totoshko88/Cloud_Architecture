@@ -58,6 +58,8 @@ every applicable rule against every artifact.
 | `access-aggregation` | An access diagram (companion `diagram_type` resolves to `TypeProfile.lint_profile == access`) whose drawn node count exceeds the access profile's `node_cap` (default 12) — it was not collapsed into a small `principal → policy → resource` graph. Only an access diagram is evaluated; every other diagram is unaffected. Raised to ERROR for `landscape`. | WARNING/ERROR | diagram-standards Diagram Class / R7 AC3 |
 | `data-classification` | A dataflow diagram (companion `diagram_type` resolves to `TypeProfile.lint_profile == dataflow`) names a data store flagged as PII (`pii`/`personal`/`gdpr`/`pci`/`phi`/`sensitive`/`ccpa`) with no classification marker (`encrypted`/`classified`/`confidential`/`restricted`/`tokenized`/`anonymized`/`redacted`/`public-data`). Only a dataflow diagram is evaluated; every other diagram is unaffected. Raised to ERROR for `landscape`. | WARNING/ERROR | diagram-standards Diagram Class / R8 AC3 |
 | `orphan-landscape` | A `landscape`-class diagram declares no valid `summary_of` cross-link to a `flow` summary. | ERROR | diagram-standards Diagram Class |
+| `summary-of-unresolved` | A `landscape`'s `summary_of` names no sibling file in the diagram's own directory, or names a file in another folder (reason `summary-of-unresolved:<value>`). | WARNING | diagram-standards Diagram Class |
+| `unknown-diagram-class` | The companion's `diagram_class` is neither `flow` nor `landscape`, so it is read as `flow` (reason `unknown-diagram-class:<value>`). | WARNING | diagram-standards Diagram Class |
 | `overlay-legend-coverage` | A diagram carries an overlay marker (findings/state vocabulary) whose term does not appear as a whole token in a Legend line. **ERROR since 1.14.0** (was WARNING): a marker the Legend does not explain is a reader-facing defect. | ERROR | diagram-standards Overlay Vocabulary / R1 AC12 |
 | `overlay-rendered` | The Legend and the canvas disagree about an overlay (1.14.0, RE-FB-001): the Legend **defines** a shaped overlay term (a line where the term is one whole side of an `=`, e.g. `Dashed red = spec-required-not-deployed` or `standby = passive peer`) that no cell carries (reason `legend-overlay-not-drawn`, offenders = the terms), or a node carries a shaped overlay term (`standby`, `supporting`, `unconfirmed`, `no-known-caller`, `spec-required-not-deployed`, `observability-overlay`) with no `overlayring-<id>` cell (reason `overlay-not-rendered`, offenders `<node>:<term>`). A term only mentioned in prose is not a definition. | ERROR | diagram-standards Overlay Vocabulary |
 | `indistinguishable-role-glyphs` | Two or more **different** roles on one canvas draw the same glyph, or near-identical ones (the mapping's `glyph_family`), and at least two of those roles carry no role badge (`rolebadge-<id>`), so only their captions separate them (1.14.0, RE-FB-002). Judged from the `role=<name>` token `build_diagram` emits for a role whose family has another role on the canvas; one unbadged role per family reads by elimination and is allowed. Reason `look-alike-glyphs`; offenders `<family>:<role>(<nodes>)`, one per family. | WARNING | asset-packs Role badges / diagram-standards Icon Fidelity |
@@ -411,6 +413,17 @@ every applicable rule against every artifact.
   pair as a checked contract: the ≤12-node `flow` summary carries the shape of
   the system, the `landscape` carries the full as-built, and neither ships
   orphaned. `flow` diagrams are unaffected.
+- **`summary-of-unresolved` (WARNING)** — The `summary_of` value of a
+  landscape is resolved against sibling files (same directory as the diagram):
+  a bare stem, `<stem>.diagram.md` or `<stem>.drawio`. A value that names no
+  such file, or a file in another folder, is a WARNING with reason
+  `summary-of-unresolved:<value>`. It is advisory because `rule-engine-draw`
+  writes `summary_of` for a landscape but does not yet write the paired
+  summary itself (follow-up); generate the summary next to it to clear the
+  warning.
+- **`unknown-diagram-class` (WARNING)** — A companion `diagram_class` other
+  than `flow` or `landscape` (for example a typo `landscap`) is read as `flow`;
+  the rule reports the value instead of switching class silently.
 
 - **`exit-thirds` / `entry-thirds` identical contacts (1.13.0).** Two exits on
   one side (or two arrivals on one face) whose `(exitX, exitY)` /

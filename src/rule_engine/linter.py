@@ -187,6 +187,8 @@ RULE_EDGE_ROUTING = "edge-routing"
 RULE_NODE_OVERLAP = "node-overlap"
 RULE_ARROW_STYLE = "arrow-style"
 RULE_ORPHAN_LANDSCAPE = "orphan-landscape"
+RULE_UNKNOWN_DIAGRAM_CLASS = "unknown-diagram-class"
+RULE_SUMMARY_OF_UNRESOLVED = "summary-of-unresolved"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
 RULE_OVERLAY_RENDERED = "overlay-rendered"
@@ -630,6 +632,13 @@ class Artifact:
     # flow summary); a flow may declare ``detailed_view`` (path/stem of its
     # landscape). Parsed from the companion .diagram.md frontmatter by the CLI.
     summary_of: str | None = None
+    # ``True`` / ``False`` once ``summary_of`` was looked up next to the diagram
+    # file; ``None`` = not checked (no path known), which keeps programmatic
+    # Artifacts unchanged.
+    summary_of_resolved: bool | None = None
+    # A ``diagram_class`` value that is neither flow nor landscape (it is read
+    # as flow); reported by ``unknown-diagram-class``.
+    unknown_diagram_class: str | None = None
     detailed_view: str | None = None
     # Overlay vocabulary (findings/state). When the diagram carries double-encoded
     # overlay markers, ``overlay_markers`` lists them and ``legend_overlay_terms``
@@ -2927,6 +2936,30 @@ def _stem_of(path_or_stem):
     return base
 
 
+def summary_of_resolves(diagram_path: str, value: str) -> bool:
+    """True when ``value`` names a sibling of ``diagram_path`` (same directory).
+
+    Accepted forms: a bare stem (``02-x-summary``), ``<stem>.diagram.md`` or
+    ``<stem>.drawio``. A value with a directory part other than ``.`` names a
+    file in another folder and does not resolve (shortcut: no cross-folder
+    pairs, loosen when a project needs them).
+    """
+    ref = str(value).strip()
+    if not ref or os.path.dirname(ref) not in ("", "."):
+        return False
+    stem = _stem_of(ref)
+    here = os.path.dirname(diagram_path)
+    return any(os.path.isfile(os.path.join(here, stem + ext)) for ext in (".diagram.md", ".drawio"))
+
+
+def _check_unknown_diagram_class(a: Artifact):
+    """unknown-diagram-class: the companion's ``diagram_class`` is not flow or
+    landscape, so it was read as ``flow`` (WARNING)."""
+    if not _is_diagram(a) or not a.unknown_diagram_class:
+        return False
+    return RuleHit(offenders=(), reason=f"unknown-diagram-class:{a.unknown_diagram_class}")
+
+
 def _check_orphan_landscape(a: Artifact) -> bool:
     """orphan-landscape: a landscape diagram has no valid flow-summary cross-link.
 
@@ -2941,6 +2974,15 @@ def _check_orphan_landscape(a: Artifact) -> bool:
     if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() != DIAGRAM_CLASS_LANDSCAPE:
         return False
     return not _stem_of(a.summary_of)
+
+
+def _check_summary_of_unresolved(a: Artifact):
+    """summary-of-unresolved: a landscape's ``summary_of`` names no sibling file
+    in the diagram's own directory (WARNING). ``rule-engine-draw`` writes a link
+    to a summary it does not generate, so this stays advisory."""
+    if not _is_diagram(a) or a.summary_of_resolved is not False:
+        return False
+    return RuleHit(offenders=(), reason=f"summary-of-unresolved:{a.summary_of}")
 
 
 def _check_overlay_legend_coverage(a: Artifact):
@@ -3593,6 +3635,8 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_GRAPH_ISLANDS, Severity.WARNING), _check_graph_islands),
     (RuleSpec(RULE_EDGE_APPROACH, Severity.WARNING), _check_edge_approach),
     (RuleSpec(RULE_ORPHAN_LANDSCAPE, Severity.ERROR), _check_orphan_landscape),
+    (RuleSpec(RULE_SUMMARY_OF_UNRESOLVED, Severity.WARNING), _check_summary_of_unresolved),
+    (RuleSpec(RULE_UNKNOWN_DIAGRAM_CLASS, Severity.WARNING), _check_unknown_diagram_class),
     (
         # 1.14.0 (RE-FB-001): an undocumented overlay is an ERROR — the reader
         # sees a marker the Legend does not explain.
@@ -3922,6 +3966,8 @@ __all__ = [
     "RULE_TITLE_VERSIONED",
     "RULE_MERMAID_TYPE",
     "RULE_ORPHAN_LANDSCAPE",
+    "RULE_SUMMARY_OF_UNRESOLVED",
+    "RULE_UNKNOWN_DIAGRAM_CLASS",
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",
     "RULE_INDISTINGUISHABLE_ROLE_GLYPHS",
