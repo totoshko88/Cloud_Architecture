@@ -47,7 +47,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from rule_engine.constants import PROVIDERS
+from rule_engine.constants import PROVIDERS, is_boundary_container_style
 from rule_engine.diagram_layout import (
     CONTAINER_PAD,
     ICON_SIZE,
@@ -298,7 +298,7 @@ def _skin_renderers(primary: str, nodes, style: str = "icon") -> dict[str, Any]:
     return renderers
 
 
-def _container_style(kind: str, provider: str) -> str:
+def _container_style(kind: str, provider: str, cell_id: str = "") -> str:
     """Resolve the draw.io style for a container ``kind`` (account/vpc/az/subnet).
 
     The structural kinds map onto the profile's container conventions:
@@ -351,7 +351,12 @@ def _container_style(kind: str, provider: str) -> str:
     for map_kind in preferred:
         try:
             style = resolve_container(map_kind, provider)["style_string"]
-            if map_kind in _kind_token_for and "kind=" not in style:
+            if "kind=" not in style and (
+                map_kind in _kind_token_for
+                # 1.19.0: a container style the detector would read as a node
+                # under this id (azure subnet, oci region, ...) names its kind.
+                or (cell_id and not is_boundary_container_style(cell_id, style))
+            ):
                 style = f"{style};kind={map_kind}"
             return style
         except UnresolvedTypeError as exc:
@@ -430,7 +435,7 @@ def _boundaries_from(
                 y=int(box.y),
                 w=int(box.w),
                 h=int(box.h),
-                style=_container_style(kind_of[c.id], cell_provider),
+                style=_container_style(kind_of[c.id], cell_provider, c.id),
                 kind=kind_of[c.id],
             )
         )

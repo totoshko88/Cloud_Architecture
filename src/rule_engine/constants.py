@@ -46,6 +46,7 @@ __all__ = [
     "SECRET_CONTENT_MARKERS",  # noqa: F822
     "ROOT_LAYER_ID",
     "is_boundary_container_style",
+    "style_kind_token",
     "is_text_cell_style",
     "TERMINOLOGY_PATH",
     "load_terminology",
@@ -359,6 +360,14 @@ def is_node_decoration(cell_id: str) -> bool:
     return (cell_id or "").startswith(NODE_DECORATION_PREFIXES)
 
 
+def style_kind_token(style: str) -> str:
+    """Return the value of a ``kind=<k>`` style token, or ``""`` when absent."""
+    for tok in (style or "").split(";"):
+        if tok.startswith("kind="):
+            return tok[5:].strip()
+    return ""
+
+
 def is_boundary_container_style(cell_id: str, style: str) -> bool:
     """Return True when a vertex is a Boundary / Network-Boundary container.
 
@@ -387,11 +396,21 @@ def is_boundary_container_style(cell_id: str, style: str) -> bool:
     ``node-quote`` and ``container-padding`` ERRORs on an otherwise valid diagram.
     A group cell is therefore a boundary only when it names a ``group_`` /
     ``grIcon=`` container icon.
+
+    **1.19.0.** A style carrying an explicit ``kind=<k>`` token naming a member
+    of :data:`CONTAINER_KINDS` is a container whatever its id. Six declared
+    container styles (azure ``availability_domain`` / ``subnet``, gcp
+    ``availability_domain``, oci ``region`` / ``availability_domain`` /
+    ``fault_domain``) are neither dashed-borderless nor group-styled, so without
+    the token they were read as nodes under any id not starting ``boundary``.
+    No node style carries a ``kind=`` token.
     """
     if is_node_decoration(cell_id):
         # 1.13.0: an overlay ring is a dashed borderless rectangle by design,
         # but it outlines a node; it is never a Boundary.
         return False
+    if style_kind_token(style) in CONTAINER_KINDS:
+        return True
     low = (style or "").lower()
     is_group = "group" in low or "container=1" in low
     is_dashed = "dashed=1" in low and "fillcolor=none" in low
