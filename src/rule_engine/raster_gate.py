@@ -577,6 +577,54 @@ def check_rasters(
     return refs
 
 
+def _diagram_source_path(raw: str) -> str | None:
+    """Map a ``--file`` value to its ``.drawio`` source path.
+
+    ``x.drawio`` and ``x.drawio.png`` both name the diagram ``x.drawio``; any
+    other name is not a diagram (``None``).
+    """
+    if raw.endswith(".drawio.png"):
+        return raw[: -len(".png")]
+    if raw.endswith(".drawio"):
+        return raw
+    return None
+
+
+def _resolve_scan(args: argparse.Namespace, root: Path) -> tuple[list[str], list[str]] | str:
+    """Folders to scan and normalised ``.drawio`` ``--file`` paths, or an error text."""
+    folders: list[str] = []
+    files: list[str] = list(args.files or [])
+    for raw in args.paths:
+        if Path(raw).is_dir():
+            folders.append(raw)
+        else:
+            files.append(raw)
+    normalized: list[str] = []
+    for raw in files:
+        name = _diagram_source_path(raw)
+        if name is None:
+            return (
+                f"error: {raw!r} is not a diagram: --file expects a .drawio "
+                "source or its exported .drawio.png (pass a folder as a "
+                "positional argument to scan a tree)"
+            )
+        normalized.append(name)
+    if args.examples is not None:
+        folders.append(args.examples)
+    if not folders:
+        folders.append(str(root / "examples") if (root / "examples").is_dir() else str(root))
+    return folders, normalized
+
+
+def _scan_folders(folders: list[str], repo_root: str, files: list[str]) -> list[RasterRef]:
+    """Check every folder, listing each source once (folders may overlap)."""
+    seen: dict[str, RasterRef] = {}
+    for folder in folders:
+        for ref in check_rasters(folder, repo_root, files=files or None):
+            seen.setdefault(ref.source, ref)
+    return list(seen.values())
+
+
 def _fmt(ref: RasterRef) -> str:
     w = "?" if ref.width is None else f"{ref.width}px"
     kb = "?" if ref.size_bytes is None else f"{ref.size_bytes // 1024}KB"
@@ -619,6 +667,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="workspace root (default: the current directory); --repo-root is a deprecated alias",
     )
     parser.add_argument(
+        "paths",
+        nargs="*",
+        metavar="PATH",
+        help="folder(s) to scan for .drawio sources (same as --examples, "
+        "repeatable); a .drawio / .drawio.png path is treated like --file",
+    )
+    parser.add_argument(
         "--examples",
         default=None,
         help="tree to scan for .drawio sources (default: <root>/examples when "
@@ -634,16 +689,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         dest="files",
         action="append",
         default=None,
-        help="restrict the check to this .drawio (repeatable); other files' "
-        "stale rasters do not block (1.13.0, a single-diagram loop)",
+        metavar="DRAWIO_OR_PNG",
+        help="restrict the check to this diagram (repeatable): the .drawio "
+        "source or its exported .drawio.png, either spelling names the same "
+        "diagram; other files' stale rasters do not block (1.13.0, a "
+        "single-diagram loop)",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     root = Path(args.workspace_root) if args.workspace_root else Path.cwd()
-    if args.examples is None:
-        args.examples = str(root / "examples") if (root / "examples").is_dir() else str(root)
+    scan = _resolve_scan(args, root)
+    if isinstance(scan, str):
+        print(scan, file=sys.stderr)
+        return EXIT_USAGE
+    folders, normalized = scan
+    args.examples = folders[0]
     args.repo_root = str(root)
 
-    refs = check_rasters(args.examples, args.repo_root, files=args.files)
+    refs = _scan_folders(folders, args.repo_root, normalized)
     if not refs:
         # No silent zero (R8.3): an empty run in CI means the gate was pointed
         # at the wrong tree or the examples were never generated — that is a

@@ -114,6 +114,23 @@ resources:
     brand_hex: "#333333"
     style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;dashed=1;verticalAlign=middle;fontSize=12"
 
+  # Flowchart symbols (1.19.0, FB-17): the standard draw.io flowchart shapes a
+  # process / decision diagram uses. Declared so `rule-engine-verify-icon`
+  # accepts `shape=mxgraph.flowchart.{decision,start_1,terminator}` as generic
+  # base shapes. Grayscale line-art like the rest of the generic profile.
+  decision:
+    icon_id: flowchart.decision
+    brand_hex: "#000000"
+    style: "shape=mxgraph.flowchart.decision;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  start:
+    icon_id: flowchart.start_1
+    brand_hex: "#000000"
+    style: "shape=mxgraph.flowchart.start_1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  terminator:
+    icon_id: flowchart.terminator
+    brand_hex: "#000000"
+    style: "shape=mxgraph.flowchart.terminator;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+
   # Education / learning system (1.10.12, SEP feedback §2.1) — the
   # provider-neutral CC0 mortarboard bundled with the engine (see
   # aws-icons.yaml `education`). Grayscale line-art, so it keeps the generic
