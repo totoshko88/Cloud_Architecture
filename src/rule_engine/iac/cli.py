@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from rule_engine.iac import bicep_arm, cloudformation, terraform_json
+from rule_engine.iac import bicep_arm, cloudformation, terraform_hcl, terraform_json
 from rule_engine.iac.emit import (
     DEFAULT_STAMP,
     EmitResult,
@@ -26,6 +26,7 @@ from rule_engine.iac.limits import (
     IngestError,
     Limits,
 )
+from rule_engine.iac.model import IacGraph
 from rule_engine.iac.typemap import load_type_map
 
 EXIT_OK = 0
@@ -37,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rule-engine-ingest",
         description=(
-            "Read an infrastructure-as-code template, Terraform plan or state JSON as data (no network, no "
+            "Read an infrastructure-as-code template, Terraform plan / state JSON or .tf files as data (no network, no "
             "subprocess) and write an inventory Snapshot plus relationships.json "
             "for rule-engine-draw."
         ),
@@ -48,7 +49,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         metavar="FILE",
-        help="template, plan or state file (repeatable)",
+        help="template, Terraform plan / state JSON, .tf file or directory (repeatable)",
     )
     p.add_argument(
         "--out", required=True, metavar="DIR", help="directory that receives the Snapshot folder"
@@ -104,6 +105,21 @@ def _provider(chosen: str | None, source: str) -> str:
     return wanted
 
 
+def _parse(source: str, paths: list[Path], limits: Limits, type_names: list[str]) -> IacGraph:
+    if source == "bicep":
+        return bicep_arm.parse_files(paths, limits, type_names)
+    if source == "cloudformation":
+        return cloudformation.parse_files(paths, limits)
+    hcl = [p for p in paths if terraform_hcl.is_hcl_input(p)]
+    if hcl and len(hcl) != len(paths):
+        raise IngestError(
+            "Terraform .tf files / directories and plan or state JSON cannot be mixed"
+        )
+    if hcl:
+        return terraform_hcl.parse_paths(hcl, limits)
+    return terraform_json.parse_files(paths, limits)
+
+
 def _run(args: argparse.Namespace) -> int:
     limits = Limits(max_bytes=args.max_bytes, max_resources=args.max_resources)
     source = "bicep" if args.source == "arm" else args.source
@@ -114,13 +130,7 @@ def _run(args: argparse.Namespace) -> int:
     stamp = check_stamp(args.stamp)
     provider = _provider(args.provider, source)
     rows = load_type_map(provider)
-    paths = [Path(x) for x in args.input]
-    if source == "bicep":
-        graph = bicep_arm.parse_files(paths, limits, sorted(rows))
-    elif source == "terraform":
-        graph = terraform_json.parse_files(paths, limits)
-    else:
-        graph = cloudformation.parse_files(paths, limits)
+    graph = _parse(source, [Path(x) for x in args.input], limits, sorted(rows))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     result = write_snapshot(
