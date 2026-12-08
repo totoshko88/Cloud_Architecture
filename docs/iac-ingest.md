@@ -51,14 +51,14 @@ Five roles sit beside the 16 core roles (`constants.EXTENDED_RESOURCE_TYPES`; `c
 
 | Role | Lane | Scope | AWS | Azure |
 | --- | --- | --- | --- | --- |
-| `dynamodb` | data | regional | DynamoDB table | Cosmos DB account (`azure2/databases/Azure_Cosmos_DB.svg`) |
+| `dynamodb` | data | regional (default) | DynamoDB table | Cosmos DB account (`azure2/databases/Azure_Cosmos_DB.svg`) |
 | `sns` | async | regional | SNS topic | Event Grid topic, domain, system topic (`azure2/integration/Event_Grid_Topics.svg`) |
 | `api_gateway` | router | regional | API Gateway REST and HTTP API | API Management service (`azure2/app_services/API_Management_Services.svg`) |
 | `ecs` | workers | regional | ECS cluster and service | Container Apps, Container Instances (`azure2/containers/Container_Instances.svg`) |
 | `step_functions` | workers | regional | Step Functions state machine, `AWS::Serverless::StateMachine` | none (no ARM type maps) |
 
 - **Why these.** The 40-type lists left DynamoDB, SNS, API Gateway and three ECS types unmapped on Terraform, and Cosmos DB, API Management and Container Apps on Azure; they are the commonest services of a serverless or container stack. `step_functions` is the only role added for SAM (`AWS::Serverless::StateMachine`).
-- **Placement.** All five are regional services: with `--topology` they stay in the region box beside the VPC, never forced into a subnet. ECS is a regional control plane (its tasks' network interfaces are not drawn). They are `regional` in `layout.base.ROLE_SCOPE`, so `scope-placement` reports one that a diagram draws inside a VPC (`regional-in-vpc`).
+- **Placement.** All five are regional services: with `--topology` they stay in the region box beside the VPC, never forced into a subnet. ECS is a regional control plane (its tasks' network interfaces are not drawn). They are not listed in `layout.base.ROLE_SCOPE` (listing them would make `layout()` reject a hand-written spec that puts one in a VPC, for example next to a gateway endpoint), and `--topology` treats an unlisted role as regional, so ingest output keeps them in the region box. `scope-placement` does not judge them.
 - **Plumbing, not nodes.** An ECS task definition, the API Gateway resource / method / integration / deployment / stage rows and their v2 route / integration / stage rows are plumbing, so the API is joined to the function behind it (`routes to`) and the service to the queue or table its task points at.
 - **Icons.** Azure uses built-in draw.io `azure2` shapes, so those need no icon pack. AWS uses the provider mapping's existing entries (official AWS pack SVG paths, as every AWS role does); the fast CI jobs draw them without the pack, and the pack is only needed for the raster. GCP and OCI have an icon for `dynamodb` and `api_gateway` only, so drawing an `sns`, `ecs` or `step_functions` Snapshot with `--provider gcp|oci` stops with the usual `no icon for role` error. Ingest only writes AWS and Azure Snapshots.
 - **Domains.** `database` (`dynamodb`), `messaging` (`sns`), `containers` (`ecs`), `serverless` (`api_gateway`, `step_functions`; inventory-standards.md has no domain for an API front door, and the functions behind it are in the same file).

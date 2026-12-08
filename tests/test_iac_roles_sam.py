@@ -59,8 +59,11 @@ def _failures(out: Path) -> dict[str, Any]:
 def test_extended_role_has_lane_scope_and_icons(role: str) -> None:
     assert role in DRAW_ROLES
     assert lane_of(role) in LANES
-    # A regional managed service: never forced into a subnet.
-    assert ROLE_SCOPE[role] == "regional"
+    # A regional managed service: never forced into a subnet. The table is silent on
+    # these roles on purpose (listing them would reject a hand-written spec that
+    # puts one in a VPC); `rule-engine-draw --topology` defaults an unlisted role
+    # to regional.
+    assert ROLE_SCOPE.get(role, "regional") == "regional"
     assert resolve_icon(role, "aws")["style_string"]
 
 
