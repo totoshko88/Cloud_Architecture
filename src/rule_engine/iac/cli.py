@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from rule_engine.iac import cloudformation, terraform_json
+from rule_engine.iac import cloudformation, terraform_hcl, terraform_json
 from rule_engine.iac.emit import (
     DEFAULT_STAMP,
     EmitResult,
@@ -26,6 +26,7 @@ from rule_engine.iac.limits import (
     IngestError,
     Limits,
 )
+from rule_engine.iac.model import IacGraph
 from rule_engine.iac.typemap import load_type_map
 
 EXIT_OK = 0
@@ -37,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rule-engine-ingest",
         description=(
-            "Read an infrastructure-as-code template, Terraform plan or state JSON as data (no network, no "
+            "Read an infrastructure-as-code template, Terraform plan / state JSON or .tf files as data (no network, no "
             "subprocess) and write an inventory Snapshot plus relationships.json "
             "for rule-engine-draw."
         ),
@@ -48,7 +49,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         metavar="FILE",
-        help="template, plan or state file (repeatable)",
+        help="template, Terraform plan / state JSON, .tf file or directory (repeatable)",
     )
     p.add_argument(
         "--out", required=True, metavar="DIR", help="directory that receives the Snapshot folder"
@@ -90,6 +91,19 @@ def _summary(result: EmitResult) -> list[str]:
     return lines
 
 
+def _parse(source: str, paths: list[Path], limits: Limits) -> IacGraph:
+    if source == "cloudformation":
+        return cloudformation.parse_files(paths, limits)
+    hcl = [p for p in paths if terraform_hcl.is_hcl_input(p)]
+    if hcl and len(hcl) != len(paths):
+        raise IngestError(
+            "Terraform .tf files / directories and plan or state JSON cannot be mixed"
+        )
+    if hcl:
+        return terraform_hcl.parse_paths(hcl, limits)
+    return terraform_json.parse_files(paths, limits)
+
+
 def _run(args: argparse.Namespace) -> int:
     limits = Limits(max_bytes=args.max_bytes, max_resources=args.max_resources)
     boundary = check_segment(
@@ -98,8 +112,7 @@ def _run(args: argparse.Namespace) -> int:
     region = check_segment(args.region, "--region")
     stamp = check_stamp(args.stamp)
     rows = load_type_map(args.provider)
-    parse = terraform_json.parse_files if args.source == "terraform" else cloudformation.parse_files
-    graph = parse([Path(x) for x in args.input], limits)
+    graph = _parse(args.source, [Path(x) for x in args.input], limits)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     result = write_snapshot(graph, rows, out, boundary, region, stamp, args.topology, args.source)

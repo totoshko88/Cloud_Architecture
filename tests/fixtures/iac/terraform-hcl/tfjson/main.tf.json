@@ -1,0 +1,13 @@
+{
+  "resource": {
+    "aws_vpc": {"main": {"cidr_block": "10.0.0.0/16"}},
+    "aws_subnet": {
+      "a": {"vpc_id": "${aws_vpc.main.id}", "tags": {"Name": "a", "Dyn": "x-${var.z}"}},
+      "b": {"count": 2, "vpc_id": "${aws_vpc.main.id}"}
+    },
+    "aws_instance": {
+      "web": {"subnet_id": "${aws_subnet.b[1].id}", "password": "HclJsonLeakCanary-0301"}
+    }
+  },
+  "variable": {"p": {"default": "HclJsonLeakCanary-Var-0302"}}
+}
