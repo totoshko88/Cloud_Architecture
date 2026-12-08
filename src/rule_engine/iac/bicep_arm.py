@@ -44,7 +44,9 @@ _TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*\.[A-Za-z0-9.]*/[A-Za-z0-9/._-]+$")
 _LITERAL_RE = re.compile(r"^'((?:[^']|'')*)'$")
 _HOLE_RE = re.compile(r"\{(\d+)\}")
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_PARAM_NAME_RE = re.compile(r"^\[\s*(?:parameters|variables)\(\s*'([A-Za-z0-9_.-]{1,64})'\s*\)\s*\]$")
+_PARAM_NAME_RE = re.compile(
+    r"^\[\s*(?:parameters|variables)\(\s*'([A-Za-z0-9_.-]{1,64})'\s*\)\s*\]$"
+)
 _SECURE_TYPES = ("securestring", "secureobject")
 #: Extra key fragments dropped from the digest on top of the shared secret rule.
 _EXTRA_SECRET_KEYS = ("connectionstring", "sas", "sastoken", "sasuri")
@@ -387,9 +389,7 @@ def _strings(value: Any) -> Iterator[str]:
             stack.extend(obj)
 
 
-def _resolve_call(
-    name: str, args: list[str], scope: _Scope
-) -> tuple[str | None, str]:
+def _resolve_call(name: str, args: list[str], scope: _Scope) -> tuple[str | None, str]:
     """``(address, why-not)`` for one call: both empty means nothing to say."""
     low = name.lower()
     if low == "resourceid":
@@ -584,7 +584,8 @@ def check_template(doc: Any) -> dict[str, Any]:
     if isinstance(schema, str) and "deploymentparameters" in schema.lower():
         raise IngestError("this is a parameters file, not a template")
     if "resources" not in doc or not (
-        isinstance(schema, str) and "deploymenttemplate" in schema.lower()
+        isinstance(schema, str)
+        and "deploymenttemplate" in schema.lower()
         or "contentVersion" in doc
         or "languageVersion" in doc
     ):

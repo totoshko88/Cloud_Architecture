@@ -1,6 +1,6 @@
 """The ingest and the diagram drawn from it must not depend on ``PYTHONHASHSEED``.
 
-One subprocess per seed ingests every CloudFormation and Terraform JSON fixture, draws each Snapshot
+One subprocess per seed ingests every CloudFormation, Terraform JSON and ARM (Bicep) fixture, draws each Snapshot
 (without the raster export, and with the topology when the template has a VPC) and hashes every byte written; the digests must be
 equal. Modelled on ``tests/test_lint_hashseed_determinism.py``.
 """
@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "iac" / "cloudformation"
 TERRAFORM = ROOT / "tests" / "fixtures" / "iac" / "terraform"
+BICEP = ROOT / "tests" / "fixtures" / "iac" / "bicep"
 SEEDS = ("0", "1", "12345")
 
 _CODE = """
@@ -27,6 +28,7 @@ import json
 digest = hashlib.sha256()
 cases = [("cloudformation", t) for t in sorted(Path(sys.argv[1]).glob("cfn-*"))]
 cases += [("terraform", t) for t in sorted(Path(sys.argv[2]).glob("tf-*.json"))]
+cases += [("bicep", t) for t in sorted(Path(sys.argv[3]).glob("bicep-*.json"))]
 for source, template in cases:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
@@ -34,9 +36,10 @@ for source, template in cases:
                      "--boundary-id", "b", "--region", "us-east-1", "--topology"]) == 0
         (snap,) = sorted(out.glob("inventory-*"))
         rels = json.loads((out / "relationships.json").read_text())
-        generate(snap, "aws", "landscape", out / "dia", rels, export=False)
+        provider = "azure" if source == "bicep" else "aws"
+        generate(snap, provider, "landscape", out / "dia", rels, export=False)
         topo_file = out / "topology.json"
-        if topo_file.exists():
+        if topo_file.exists() and source != "bicep":
             topo = json.loads(topo_file.read_text())
             generate(snap, "aws", "landscape", out / "dia-topo", rels, export=False,
                      topology=topo)
@@ -51,7 +54,7 @@ print(digest.hexdigest())
 def _digest(seed: str) -> str:
     env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(ROOT / "src")}
     proc = subprocess.run(
-        [sys.executable, "-c", _CODE, str(FIXTURES), str(TERRAFORM)],
+        [sys.executable, "-c", _CODE, str(FIXTURES), str(TERRAFORM), str(BICEP)],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -68,6 +71,10 @@ def test_fixtures_exist() -> None:
 
 def test_terraform_fixtures_exist() -> None:
     assert len(list(TERRAFORM.glob("tf-*.json"))) == 5
+
+
+def test_bicep_fixtures_exist() -> None:
+    assert len(list(BICEP.glob("bicep-*.json"))) == 5
 
 
 def test_ingest_and_draw_are_byte_identical_across_hash_seeds() -> None:

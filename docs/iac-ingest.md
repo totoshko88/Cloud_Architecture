@@ -1,6 +1,6 @@
 # Static IaC ingest (`rule-engine-ingest`)
 
-`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON) and **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)). Terraform HCL, Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON) and **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)). Bicep is read as the ARM JSON `bicep build` writes (see [ARM JSON (Bicep)](#arm-json-bicep)). Terraform HCL and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
 
 ## Use
 
@@ -107,3 +107,26 @@ A `.tf.json` HCL file (top-level `resource`) is refused with a message; HCL is a
 - Unconnected nodes are common (a bucket nothing references) and give `node-connectivity` / `graph-islands` WARNINGs. They are not hidden or linked by invented edges.
 - The raster export of `rule-engine-draw` needs the draw.io CLI and the icon packs and is skipped when they are absent; the `.drawio` and `.diagram.md` are still written.
 - Reference-derived edges are a reading of the template, not a statement about runtime traffic.
+
+## ARM JSON (Bicep)
+
+```bash
+bicep build main.bicep --outfile main.json        # run by you, outside the engine
+rule-engine-ingest --from bicep --input main.json --out out/ --boundary-id my-rg --region westeurope --topology
+rule-engine-draw --snapshot out/inventory-azure-my-rg-westeurope-2026-01-01_0000 --provider azure \
+    --type landscape --relationships out/relationships.json --out out/diagram
+```
+
+`--from arm` is an alias. The input is the compiled ARM template, in either shape `bicep build` writes: symbolic names (`languageVersion` 2.0, `resources` is an object) or the classic array with nested child `resources`. A `.bicep` file is refused with the `bicep build` command to run; no `bicep` binary is called, no module is restored and nothing is fetched. The Snapshot is `inventory-azure-...` (`--provider` is `azure` for this source and refused otherwise). Resource group and subscription are not read: `--boundary-id` names the boundary.
+
+- **Static only.** `json.loads` within the usual size, depth and node budgets. Template functions are not evaluated. Edges come from `dependsOn`, the `parent` property, `resourceId('Type', 'name', ...)` calls whose arguments are all string literals, and `reference` / `resourceInfo` / `list*` calls whose first argument is a literal symbolic name. A child name written as `[format('{0}/{1}', 'a', 'b')]` or `[concat('a', 'b')]` over literals only is substituted (this is how `bicep build` names a child); any other function, `parameters()` or `variables()` is not. Whatever stays unknown is an `unresolved-reference` note with a fixed phrase, never the template text.
+- **Ids.** The symbolic name, else `<type without namespace>/<name>` (`virtualNetworks/vnet-main`); a name that is an expression becomes `expr1`, `expr2` ... in document order. Nested children append `/<child type>/<name>`; a repeated id gets `#2` and a `duplicate-id` note. Matching of type names is case-insensitive.
+- **Nested deployments.** `Microsoft.Resources/deployments` with an inline `template` is expanded (ids prefixed with the deployment id, a `nested-deployment` note); its parameter values are not followed, so there is no edge between a module's resources and the outer ones. A `templateLink` deployment is `opaque` (a `linked-template` note) and never fetched.
+- **Copy loops and conditions.** One node stands for a whole `copy` block (`copy-loop` note, not expanded). `condition` gives a `conditional` note. `existing: true` resources are not drawn (`existing-resource` note).
+- **Subnets.** Subnets declared inline in a virtual network's `properties.subnets` (literal names) become subnet containers, as separate `.../subnets` resources do. `--topology` places a node in the subnet it references directly or through one undrawn resource (a network interface).
+- **Secrets.** Parameters are never read, so a `secureString` / `secureObject` default cannot reach any output. Properties are only hashed, after secret-named keys (`*password`, `*secret`, `*key`, `connectionString`, `sas*`) and values that use a secure parameter are dropped. `Microsoft.KeyVault/vaults/secrets` is `ignore`. `tests/test_iac_bicep_arm.py` plants canaries in every such place and asserts none reaches an output file.
+- **Types.** The `azure:` table in `mappings/iac-types.yaml` uses the existing 16 roles only. A `:kind` suffix refines a type by the resource's `kind`: `Microsoft.Web/sites:functionapp` is a serverless function, `Microsoft.CognitiveServices/accounts:openai` / `:aiservices` an LLM platform; plain web apps, Cosmos DB, Event Hubs, API Management, Container Apps and similar are `unmapped` in `failures.json`, never a look-alike. Application Gateway is mapped to the `lb` role.
+
+Of a curated list of 40 common Azure ARM types (general knowledge, not a corpus measurement; `tests/test_iac_bicep_arm.py`), 15 are drawn, 15 more have a row (network containers, interface, security group, public IP and similar `ignore` rows, a linked deployment as `opaque`), and 10 are unmapped (8 outright, plus `Microsoft.Web/sites` and `Microsoft.CognitiveServices/accounts` whose role depends on `kind`).
+
+Limits: Bicep source is not parsed; parameter and variable values, `copyIndex()` names and cross-module parameter flows are not followed; a node with no subnet reference stays outside the VNet even when Azure would put it in one; `rule-engine-draw --provider azure --topology` with **subnets** currently fails the `geometric-containment` lint (the Azure `subnet` container style is read as a node by the engine; a VNet without subnets draws cleanly), so use the flat diagram or `--topology` without subnets until the engine is fixed.

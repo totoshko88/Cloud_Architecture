@@ -98,14 +98,18 @@ def _summary(result: EmitResult) -> list[str]:
 def _provider(chosen: str | None, source: str) -> str:
     wanted = "azure" if source == "bicep" else "aws"
     if chosen not in (None, wanted):
-        raise IngestError(f"--from {source} reads {wanted} templates; --provider {chosen} is refused")
+        raise IngestError(
+            f"--from {source} reads {wanted} templates; --provider {chosen} is refused"
+        )
     return wanted
 
 
 def _run(args: argparse.Namespace) -> int:
     limits = Limits(max_bytes=args.max_bytes, max_resources=args.max_resources)
     source = "bicep" if args.source == "arm" else args.source
-    boundary = check_segment(source if args.boundary_id is None else args.boundary_id, "--boundary-id")
+    boundary = check_segment(
+        source if args.boundary_id is None else args.boundary_id, "--boundary-id"
+    )
     region = check_segment(args.region, "--region")
     stamp = check_stamp(args.stamp)
     provider = _provider(args.provider, source)
