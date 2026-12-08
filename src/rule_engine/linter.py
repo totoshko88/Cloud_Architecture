@@ -51,6 +51,7 @@ from rule_engine import edge_metrics as _edge_metrics
 from rule_engine import kb_validator as _kb_validator
 from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
+from rule_engine.edge_metrics import _FLOW_STEP_RE, flow_step_numbers
 
 # ---------------------------------------------------------------------------
 # Severities and rule names
@@ -1243,7 +1244,7 @@ def _check_secret_safety(a: Artifact):
     return hits if hits else False
 
 
-def _check_title_versioned(a: Artifact) -> bool:
+def _check_title_versioned(a: Artifact) -> bool | RuleHit:
     """title-versioned: a diagram has no fully-formed versioned title (WARNING).
 
     Structural in 1.7.0 (R1.11): the CLI sets ``title_cell`` only when a text
@@ -1261,11 +1262,25 @@ def _check_title_versioned(a: Artifact) -> bool:
         return False
     title = a.title_cell
     if title is None:
-        # No cell matched the full versioned-title format.
-        return True
-    has_version = bool(_VERSION_RE.search(title))
-    has_date = bool(_ISO_DATE_RE.search(title))
-    return not (has_version and has_date)
+        # No cell matched the full versioned-title format. There is no cell to
+        # name, so ``offenders`` is empty by construction; the reason says why.
+        return RuleHit(
+            offenders=(),
+            reason="no-title-cell-matches-format: expected "
+            "'<provider> <workload> — <boundary> / <region> | YYYY-MM-DD | vN' "
+            "(single-word provider and region, em dash, real date)",
+        )
+    missing = [
+        name
+        for name, found in (
+            ("version", _VERSION_RE.search(title)),
+            ("date", _ISO_DATE_RE.search(title)),
+        )
+        if not found
+    ]
+    if not missing:
+        return False
+    return RuleHit(offenders=(), reason="title-missing-" + "-and-".join(missing))
 
 
 def _check_min_font_size(a: Artifact) -> bool:
@@ -2473,11 +2488,9 @@ def _check_flow_legend(a: Artifact):
         # marker is an offender).
         return RuleHit(offenders=tuple(f"marker-{n}" for n in markers), reason="no-flow-cell")
     # Line 1 is the heading ``Flow``; the rest must cover every marker.
-    covered = set()
+    covered: set[int] = set()
     for line in lines[1:]:
-        m = re.match(r"^(\d+)\s*[.)]", line)
-        if m:
-            covered.add(int(m.group(1)))
+        covered.update(flow_step_numbers(line))
     uncovered = sorted(set(markers) - covered)
     if not uncovered:
         return False
@@ -2688,9 +2701,7 @@ def _check_companion_marker_ref(a: Artifact):
         return False
     known = set(drawn)
     for line in list(a.flow_legend_lines or [])[1:]:
-        m = re.match(r"^\s*(\d+)\s*[.)]", str(line))
-        if m:
-            known.add(int(m.group(1)))
+        known.update(flow_step_numbers(str(line)))
     unknown = sorted(set(a.companion_cited_markers) - known)
     if not unknown:
         return False
@@ -2700,8 +2711,6 @@ def _check_companion_marker_ref(a: Artifact):
     )
 
 
-#: A Flow step line ``N. <text>`` / ``N) <text>``.
-_FLOW_STEP_RE = re.compile(r"^\s*(\d+)\s*[.)]")
 #: An edge label that is only marker numbers (``7``, ``7, 8``, ``7/8``).
 _MARKER_LIST_RE = re.compile(r"^[\d\s,/&+-]+$")
 #: The explicit opt-out a Flow line carries when its step is deliberately not
@@ -2734,12 +2743,11 @@ def _check_flow_step_undrawn(a: Artifact):
     missing: list[int] = []
     for line in list(a.flow_legend_lines)[1:]:
         text = str(line)
-        m = _FLOW_STEP_RE.match(text)
-        if not m or NOT_DRAWN_TOKEN in text.lower():
+        if NOT_DRAWN_TOKEN in text.lower():
             continue
-        n = int(m.group(1))
-        if n not in drawn and n not in missing:
-            missing.append(n)
+        for n in flow_step_numbers(text):
+            if n not in drawn and n not in missing:
+                missing.append(n)
     if not missing:
         return False
     missing.sort()
@@ -2966,7 +2974,7 @@ def _check_overlay_legend_coverage(a: Artifact):
     for term in uncovered:
         if term not in offenders:
             offenders.append(term)
-    return RuleHit(offenders=tuple(offenders), reason="undocumented-overlay")
+    return RuleHit(offenders=tuple(offenders), reason="undocumented-overlay:" + ",".join(offenders))
 
 
 def _check_indistinguishable_role_glyphs(a: Artifact):
