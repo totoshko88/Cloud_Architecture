@@ -624,6 +624,19 @@ class Edge:
     # Explicit routing waypoints (model coords) so parallel runs never share a
     # corridor. Each is (x, y).
     points: Sequence[tuple[float, float]] = ()
+    #: 1.19.0 (FB-24): where the marker sits along the edge, ``0`` (source end)
+    #: to ``1`` (target end). Written as the signed ``x`` of the edge's
+    #: ``mxGeometry`` (``2 * label_pos - 1``), which is where draw.io draws the
+    #: label. ``None`` (default) writes no ``x``: today's placement, so the
+    #: output is byte-identical. The marker de-collision pass may still move a
+    #: pinned marker; ``build_diagram(marker_report=)`` lists every move.
+    label_pos: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.label_pos is not None and not 0.0 <= self.label_pos <= 1.0:
+            raise ValueError(
+                f"Edge {self.id!r}: label_pos must be within 0..1, got {self.label_pos}"
+            )
 
 
 def peering_legs(
@@ -1846,6 +1859,7 @@ def _orthogonalised(
                 exit=exit_frac,
                 entry=entry_frac,
                 points=tuple(pts),
+                label_pos=e.label_pos,
             )
         )
     return out
@@ -1890,6 +1904,17 @@ def _marker_value(marker: str, skin: Skin | None) -> str:
         "font-size:11px'&gt;" + esc + "&lt;/span&gt;"
     )
     return span
+
+
+def _geom_x(label_pos: float) -> str:
+    """The signed ``mxGeometry x`` for a ``0..1`` ``label_pos`` (4 decimals, as
+    :func:`rule_engine.orthogonalise._set_geom_relative_x` writes it).
+
+    shortcut: the geometry parser reads ``x=0`` as "no x" (an unpinned marker),
+    so the exact middle is written as ``0.0001`` (0.005% of the route off the
+    midpoint) to stay pinned; upgrade when the parser keeps presence."""
+    text = f"{2.0 * label_pos - 1.0:.4f}".rstrip("0").rstrip(".")
+    return "0.0001" if text in ("0", "-0") else text
 
 
 def edge_cell(
@@ -1949,6 +1974,8 @@ def edge_cell(
         f'        <mxCell id="{e.id}" value="{value}" style="{style}" '
         f'edge="1" parent="{parent}" source="{e.source}" target="{e.target}">\n'
     )
+    # FB-24: an explicit marker position is the signed x of the label geometry.
+    xattr = "" if e.label_pos is None else f' x="{_geom_x(e.label_pos)}"'
     if e.points:
         ox, oy = origin
         pts = "".join(
@@ -1957,14 +1984,14 @@ def edge_cell(
         )
         return (
             head
-            + '          <mxGeometry relative="1" as="geometry">\n'
+            + f'          <mxGeometry{xattr} relative="1" as="geometry">\n'
             + '            <Array as="points">\n'
             + pts
             + "            </Array>\n"
             + "          </mxGeometry>\n"
             + "        </mxCell>\n"
         )
-    return head + '          <mxGeometry relative="1" as="geometry" />\n        </mxCell>\n'
+    return head + f'          <mxGeometry{xattr} relative="1" as="geometry" />\n        </mxCell>\n'
 
 
 def text_cell(
@@ -2310,6 +2337,7 @@ def build_diagram(
     growth_report: list[str] | None = None,
     max_container_growth: int | None = None,
     overlay_labels: Mapping[str, str] | None = None,
+    marker_report: list[str] | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2390,6 +2418,11 @@ def build_diagram(
     only takes routes that fit inside the containers. A caller-supplied
     ``caption_plan`` growing past the bound adds ``growth-over-limit:<id>``.
     Neither parameter changes the output when left at its default.
+    ``marker_report`` (1.19.0, opt-in): when a list is given, one line
+    ``marker-moved:<edge>:<requested>-><final>`` (both ``0..1``) is appended for
+    each edge whose explicit ``Edge.label_pos`` the marker de-collision pass had
+    to slide off a caption, icon, border or another line. It never changes the
+    output.
     ``overlay_labels`` (1.19.0, opt-in): ``{overlay term: display label}``;
     each node carrying the term gets ``overlaylabel=<label>`` in its style
     (``overlay=<term>`` stays the key), and the caller's Legend may name the
@@ -2587,7 +2620,30 @@ def build_diagram(
         cells = "".join(callout_cell(c) for c in callouts)
         text = text.replace("      </root>", cells + "      </root>", 1)
 
-    return _cover_page(marker_hygiene_text(pin_long_marker_anchors_text(text))[0], page_w, page_h)
+    text, slid = marker_hygiene_text(pin_long_marker_anchors_text(text))
+    if marker_report is not None:
+        marker_report.extend(_marker_moved_lines(text, slid, edges))
+    return _cover_page(text, page_w, page_h)
+
+
+_EDGE_LABEL_X_RE = r'<mxCell id="{eid}"[^>]*?>\s*<mxGeometry\b[^>]*?\bx="(-?[0-9.]+)"'
+
+
+def _marker_moved_lines(text: str, slid: Sequence[str], edges: Sequence[Edge]) -> list[str]:
+    """``marker-moved`` lines for the explicitly placed markers in ``slid``."""
+    lines: list[str] = []
+    wanted = {e.id: e.label_pos for e in edges if e.label_pos is not None}
+    for eid in slid:
+        asked = wanted.get(eid)
+        if asked is None:
+            continue
+        m = re.search(_EDGE_LABEL_X_RE.format(eid=re.escape(eid)), text)
+        if m is None:
+            continue
+        final = (float(m.group(1)) + 1.0) / 2.0
+        if abs(final - asked) > 1e-3:
+            lines.append(f"marker-moved:{eid}:{asked:.4f}->{final:.4f}")
+    return lines
 
 
 #: Most re-routed pinned edges the per-edge no-worse guard re-scores; above it

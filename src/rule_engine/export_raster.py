@@ -79,13 +79,21 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from rule_engine.engine_assets import locate_asset, sniff_mime
+from rule_engine.engine_assets import asset_root, locate_asset, sniff_mime
 
 # The asset root defaults to the CURRENT WORKING DIRECTORY (the workspace a
 # user runs the exporter in), NOT a repo path — the packaged console script
 # has no repo checkout. ``image=assets/vendor/...`` tokens are resolved under
-# this root; ``--repo-root`` / the ``repo_root`` argument override it.
-ASSET_ROOT = Path.cwd()
+# this root; ``--repo-root`` / the ``repo_root`` argument override it. The
+# ``RULE_ENGINE_ASSET_ROOT`` environment variable sets it without a chdir
+# (1.19.0, FB-13). ``ASSET_ROOT`` is resolved on access (PEP 562), not at import.
+
+
+def __getattr__(name: str) -> Path:
+    if name == "ASSET_ROOT":
+        return asset_root()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # image=<path> where <path> is a workspace-relative asset file we must inline.
 _ASSET_IMAGE_RE = re.compile(r"image=(assets/vendor/[^;\"]+)")
@@ -256,7 +264,7 @@ def _mime_for(path: Path, data: bytes | None = None) -> str:
     return sniff_mime(data, path.name)
 
 
-def missing_assets(text: str, repo_root: Path = ASSET_ROOT) -> list[str]:
+def missing_assets(text: str, repo_root: Path | None = None) -> list[str]:
     """Return the ``assets/vendor`` paths referenced by ``text`` that do not exist.
 
     Every ``image=assets/vendor/...`` token whose target file is absent under
@@ -272,7 +280,7 @@ def missing_assets(text: str, repo_root: Path = ASSET_ROOT) -> list[str]:
     return seen
 
 
-def inline_local_images(text: str, repo_root: Path = ASSET_ROOT) -> str:
+def inline_local_images(text: str, repo_root: Path | None = None) -> str:
     """Rewrite every ``image=assets/vendor/...`` token to an inlined data URI.
 
     Non-asset image styles (draw.io ``img/lib`` internals, ``data:`` URIs, and
@@ -537,7 +545,7 @@ def compute_scale(
 
 def export_one(
     source: str | Path,
-    repo_root: Path = ASSET_ROOT,
+    repo_root: Path | None = None,
     drawio: str = "drawio",
     max_width_override: int | None = None,
     paper: str | None = None,
@@ -554,6 +562,7 @@ def export_one(
     * ``subprocess.TimeoutExpired`` if the CLI hangs past ``EXPORT_TIMEOUT``;
     * ``FileNotFoundError`` if the CLI is absent.
     """
+    repo_root = asset_root(repo_root)
     source = Path(source)
     out_png = Path(str(source) + ".png")
     original = source.read_text(encoding="utf-8")
@@ -769,7 +778,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--all", action="store_true", help="export every examples/**/*.drawio")
     parser.add_argument(
         "--repo-root",
-        default=str(ASSET_ROOT),
+        default=str(asset_root()),
         help="root under which image=assets/vendor/... paths resolve (default: CWD)",
     )
     parser.add_argument(
