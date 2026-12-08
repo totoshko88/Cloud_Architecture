@@ -217,11 +217,6 @@ def test_topology_with_only_a_virtual_network_draws_cleanly(tmp_path: Path) -> N
     assert _blocking(_draw(out, "dia-topo", topo)) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="engine limit, not ingest: the azure `subnet` container style (shape=label;image=...) "
-    "is read as a node by geometric-containment when `rule-engine-draw --topology` nests it",
-)
 @pytest.mark.parametrize("name", NAMES[:2])
 def test_topology_with_subnets_drawn_for_azure(name: str, tmp_path: Path) -> None:
     run_ingest(name, tmp_path)
