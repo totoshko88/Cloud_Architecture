@@ -1,6 +1,6 @@
 # Static IaC ingest (`rule-engine-ingest`)
 
-`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON), **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)), **Terraform HCL** (`.tf` files, see [Terraform HCL](#terraform-hcl)) and Bicep as the ARM JSON `bicep build` writes (see [ARM JSON (Bicep)](#arm-json-bicep)). SAM is not part of it. VPC and subnet containers are opt-in (`--topology`, below).
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON), **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)), **Terraform HCL** (`.tf` files, see [Terraform HCL](#terraform-hcl)) and Bicep as the ARM JSON `bicep build` writes (see [ARM JSON (Bicep)](#arm-json-bicep)). AWS SAM templates are read as CloudFormation (see [SAM](#sam)). VPC and subnet containers are opt-in (`--topology`, below).
 
 ## Use
 
@@ -33,7 +33,7 @@ Exit codes: `0` written, `2` usage error, unsafe or over-budget input, or `--str
 
 ## Type table
 
-`mappings/iac-types.yaml` has one row per native type, with exactly one of `role` (drawn, plus the `domain` file it lands in), `container`, `plumbing`, `ignore` or `opaque`. It holds CloudFormation (`AWS::...`) and Terraform (`aws_...`) spellings, read by `--from cloudformation` and `--from terraform`. A type that is not listed is reported as `unmapped`. It is never drawn as a look-alike icon and never dropped silently. Where `profiles/terminology.yaml` also resolves a type, a test checks that both give the same role. To add a type, add a row; no code changes.
+`mappings/iac-types.yaml` has one row per native type, with exactly one of `role` (drawn, plus the `domain` file it lands in), `container`, `plumbing`, `ignore` or `opaque`. It holds CloudFormation and SAM (`AWS::...`), Terraform (`aws_...`) and Azure ARM spellings, read by `--from cloudformation`, `--from terraform` and `--from bicep`. A `role` is one of the 16 core roles or one of the five extended draw roles below. A type that is not listed is reported as `unmapped`. It is never drawn as a look-alike icon and never dropped silently. Where `profiles/terminology.yaml` also resolves a type, a test checks that both give the same role. To add a type, add a row; no code changes.
 
 ## Edges
 
@@ -44,6 +44,35 @@ A reference becomes an edge only between two **drawn** resources.
 - Identity, control and container resources (`ignore`, `container`) never carry an edge. `DependsOn` is ordering and is not an edge. One edge per pair of resources.
 
 Edges carry a text label on purpose. `rule-engine-draw` turns a missing label into a numbered marker but writes no Flow list for it, and a numbered marker without a Flow list is a `flow-legend` ERROR.
+
+## Extended draw roles
+
+Five roles sit beside the 16 core roles (`constants.EXTENDED_RESOURCE_TYPES`; `constants.DRAW_ROLES` is both). They are the names that already existed as icon keys in `mappings/roles.yaml` and the provider mappings, so no icon mechanism is new. The core stays the contract of the terminology table and of collectors; `schemas/inventory.schema.json` lists all 21 so a Snapshot written by ingest validates.
+
+| Role | Lane | Scope | AWS | Azure |
+| --- | --- | --- | --- | --- |
+| `dynamodb` | data | regional | DynamoDB table | Cosmos DB account (`azure2/databases/Azure_Cosmos_DB.svg`) |
+| `sns` | async | regional | SNS topic | Event Grid topic, domain, system topic (`azure2/integration/Event_Grid_Topics.svg`) |
+| `api_gateway` | router | regional | API Gateway REST and HTTP API | API Management service (`azure2/app_services/API_Management_Services.svg`) |
+| `ecs` | workers | regional | ECS cluster and service | Container Apps, Container Instances (`azure2/containers/Container_Instances.svg`) |
+| `step_functions` | workers | regional | Step Functions state machine, `AWS::Serverless::StateMachine` | none (no ARM type maps) |
+
+- **Why these.** The 40-type lists left DynamoDB, SNS, API Gateway and three ECS types unmapped on Terraform, and Cosmos DB, API Management and Container Apps on Azure; they are the commonest services of a serverless or container stack. `step_functions` is the only role added for SAM (`AWS::Serverless::StateMachine`).
+- **Placement.** All five are regional services: with `--topology` they stay in the region box beside the VPC, never forced into a subnet. ECS is a regional control plane (its tasks' network interfaces are not drawn). They are `regional` in `layout.base.ROLE_SCOPE`, so `scope-placement` reports one that a diagram draws inside a VPC (`regional-in-vpc`).
+- **Plumbing, not nodes.** An ECS task definition, the API Gateway resource / method / integration / deployment / stage rows and their v2 route / integration / stage rows are plumbing, so the API is joined to the function behind it (`routes to`) and the service to the queue or table its task points at.
+- **Icons.** Azure uses built-in draw.io `azure2` shapes, so those need no icon pack. AWS uses the provider mapping's existing entries (official AWS pack SVG paths, as every AWS role does); the fast CI jobs draw them without the pack, and the pack is only needed for the raster. GCP and OCI have an icon for `dynamodb` and `api_gateway` only, so drawing an `sns`, `ecs` or `step_functions` Snapshot with `--provider gcp|oci` stops with the usual `no icon for role` error. Ingest only writes AWS and Azure Snapshots.
+- **Domains.** `database` (`dynamodb`), `messaging` (`sns`), `containers` (`ecs`), `serverless` (`api_gateway`, `step_functions`; inventory-standards.md has no domain for an API front door, and the functions behind it are in the same file).
+
+## SAM
+
+`--from cloudformation` accepts a template with `Transform: AWS::Serverless-2016-10-31` (a string or a list that contains it). Nothing is expanded or executed and no `sam` binary or network is used; the template text is the only input.
+
+- **Types.** `AWS::Serverless::Function` is `serverless_fn`, `Api` and `HttpApi` are `api_gateway`, `SimpleTable` is `dynamodb`, `StateMachine` is `step_functions`. `LayerVersion` is `ignore` (a code layer is not a node). `Application` is `opaque`: a nested application is reported and never fetched.
+- **Event edges.** In a function's `Events`, an `Api`, `HttpApi`, `SQS`, `SNS`, `S3`, `DynamoDB` or `Kinesis` event whose properties hold a literal `Ref`, `Fn::GetAtt` or `Fn::Sub` of a resource of the template gives an edge **from that resource to the function** (`kind: event`, label `triggers`). A resource that is an event source has no second `uses` edge in the other direction. `Schedule`, `CloudWatchEvent` and `EventBridgeRule` name no resource, so they give no edge. An `Api` or `HttpApi` event without a literal `RestApiId` / `ApiId` leaves the implicit API (`ServerlessRestApi`) that SAM would create; it is not drawn and the function gets an `implicit-api` note with a fixed phrase.
+- **Policies and environment.** Policy templates (`DynamoDBCrudPolicy`, `SQSSendMessagePolicy`, `S3ReadPolicy` ...), inline policy statements, `Environment.Variables`, `DeadLetterQueue` and `DefinitionSubstitutions` are read like any property: a literal reference to a drawn resource is a `uses` edge from the function (or state machine). Execution roles and permissions SAM would generate are not synthesised.
+- **Globals.** Only references in `Globals` are read, and only for the type they name (`Globals.Function` for every function, `Api`, `HttpApi`, `SimpleTable`, `StateMachine`). They add `uses` edges; they never change a role. Their values are not part of a resource's digest.
+- **Notes.** The template gets one `transform-not-expanded` note (for SAM: its implicit resources are not created; for another transform: not applied). An event source that is not a resource of the template is an `unresolved-reference` note, as for any reference.
+- **Limits.** A `!If` or `Fn::Sub` that hides which resource is the source is not followed. Implicit resources (the `ServerlessRestApi`, `ServerlessHttpApi`, execution roles, permissions) are never created. A Kinesis stream or an event bus is not drawn yet because it has no role.
 
 ## Safety
 
@@ -96,7 +125,7 @@ A `.tf.json` configuration file (top-level `resource`) is not plan JSON: name it
 - **Topology.** `--topology` works as above: `aws_vpc` / `aws_subnet` are the containers, a subnet's parent is the VPC it references, a resource's home is the subnet it references (directly, or through one undrawn resource such as `aws_db_subnet_group`).
 - **Notes, not resources.** Data sources (`mode: data`) are notes (`data-source`); a resource the plan only deletes is a note (`planned-delete`). Every managed instance is drawn or in `failures`, exactly once.
 - **Secrets.** Only the address, type, `tags` and a digest are kept. The digest drops every attribute Terraform marks sensitive (`sensitive_values`, `sensitive_attributes`) and every secret-named key. Tags with a secret-named key are redacted, and a tag whose value is secret-shaped (an inline `password=`, a JWT) is dropped. Plan `variables`, `prior_state`, outputs and every other attribute value are never read into the output; the shared secret detector runs on every file before anything is written. Remote state is not fetched and `*.tfvars` is not read.
-- **Types.** Terraform `aws_*` rows map to the same 16 roles; other providers' types (`random_password`, `null_resource`) and AWS types without a role are `unmapped`. Of a curated list of 40 common Terraform AWS types (`tests/test_iac_terraform_json.py`), 16 are drawn and 34 have a row; the 6 left are DynamoDB, SNS, API Gateway and three ECS types, which wait for a wider role vocabulary.
+- **Types.** Terraform `aws_*` rows map to the same roles as CloudFormation; other providers' types (`random_password`, `null_resource`) and AWS types without a role are `unmapped`. Of a curated list of 40 common Terraform AWS types (`tests/test_iac_terraform_json.py`; general knowledge, not a corpus), 21 are drawn and all 40 have a row (before the extended roles: 16 drawn, 34 with a row). The 5 new drawn types are DynamoDB table, SNS topic, API Gateway REST API, ECS cluster and ECS service; the ECS task definition is plumbing.
 
 ## Terraform HCL
 
@@ -119,14 +148,14 @@ rule-engine-ingest --from terraform --input network.tf --input app.tf --out out/
 
 ### HCL versus plan JSON of the same stack
 
-`tests/fixtures/iac/terraform-hcl/web-tier/` is the stack of `tests/fixtures/iac/terraform/tf-1-plan-web-tier.json` written as HCL. Both give the same 8 drawn nodes, the same 5 edges, the same topology and the same `failures` list. They differ in the notes (a plan knows its `planned-delete`; the HCL has the `module-not-expanded` call) and in the digests (a plan holds computed values, a configuration holds expressions), so a digest is only comparable between two runs of the same format. What HCL cannot know: computed ids and ARNs, the real number of instances behind `count = var.n` or `for_each = local.x`, anything a module creates, and which `count` expression is true.
+`tests/fixtures/iac/terraform-hcl/web-tier/` is the stack of `tests/fixtures/iac/terraform/tf-1-plan-web-tier.json` written as HCL. Both give the same 9 drawn nodes, the same 6 edges, the same topology and the same `failures` list. They differ in the notes (a plan knows its `planned-delete`; the HCL has the `module-not-expanded` call) and in the digests (a plan holds computed values, a configuration holds expressions), so a digest is only comparable between two runs of the same format. What HCL cannot know: computed ids and ARNs, the real number of instances behind `count = var.n` or `for_each = local.x`, anything a module creates, and which `count` expression is true.
 
 ## Known limits
 
 - **Topology is a reading of references.** A resource that references several subnets (a load balancer) is nested in the first one only. A network-scoped resource that references no subnet, or only a VPC that has subnets (the layout engine overlaps a VPC-direct node with subnet nodes), goes in the region box; `rule-engine-draw` prints a `scope-placement` layout warning and `rule-engine-lint` reports it as an ERROR on a landscape, so the gap is visible instead of guessed. Availability-zone boxes, security groups, route tables and public/private subnet styling are not drawn. Container captions use the logical id, not the CIDR. A template with no VPC gets no `topology.json`.
-- **Types without a role** (DynamoDB, SNS, API Gateway, ECS, NAT/IGW and others) are reported, not drawn, because the engine has 16 roles. They need a wider role vocabulary first.
+- **Types without a role** (NAT/IGW, Kinesis, EventBridge, IAM and others) are reported, not drawn. DynamoDB, SNS, API Gateway, ECS and Step Functions have a role since 1.19.0 (see [Extended draw roles](#extended-draw-roles)).
 - **More than 50 drawn resources**: `rule-engine-draw --type landscape` refuses with a split request. Collapsing replicas and splitting by VPC is not implemented.
-- `Condition` resources are drawn as normal and noted; there is no overlay for "may not exist" yet. `Transform` (SAM) is not expanded, nested stacks are not fetched, `Fn::ForEach` and `Fn::Transform` are not expanded.
+- `Condition` resources are drawn as normal and noted; there is no overlay for "may not exist" yet. `Transform` other than SAM is not expanded; SAM is read statically (see [SAM](#sam)). Nested stacks are not fetched, `Fn::ForEach` and `Fn::Transform` are not expanded.
 - Unconnected nodes are common (a bucket nothing references) and give `node-connectivity` / `graph-islands` WARNINGs. They are not hidden or linked by invented edges.
 - The raster export of `rule-engine-draw` needs the draw.io CLI and the icon packs and is skipped when they are absent; the `.drawio` and `.diagram.md` are still written.
 - Reference-derived edges are a reading of the template, not a statement about runtime traffic.
@@ -148,8 +177,8 @@ rule-engine-draw --snapshot out/inventory-azure-my-rg-westeurope-2026-01-01_0000
 - **Copy loops and conditions.** One node stands for a whole `copy` block (`copy-loop` note, not expanded). `condition` gives a `conditional` note. `existing: true` resources are not drawn (`existing-resource` note).
 - **Subnets.** Subnets declared inline in a virtual network's `properties.subnets` (literal names) become subnet containers, as separate `.../subnets` resources do. `--topology` places a node in the subnet it references directly or through one undrawn resource (a network interface).
 - **Secrets.** Parameters are never read, so a `secureString` / `secureObject` default cannot reach any output. Properties are only hashed, after secret-named keys (`*password`, `*secret`, `*key`, `connectionString`, `sas*`) and values that use a secure parameter are dropped. `Microsoft.KeyVault/vaults/secrets` is `ignore`. `tests/test_iac_bicep_arm.py` plants canaries in every such place and asserts none reaches an output file.
-- **Types.** The `azure:` table in `mappings/iac-types.yaml` uses the existing 16 roles only. A `:kind` suffix refines a type by the resource's `kind`: `Microsoft.Web/sites:functionapp` is a serverless function, `Microsoft.CognitiveServices/accounts:openai` / `:aiservices` an LLM platform; plain web apps, Cosmos DB, Event Hubs, API Management, Container Apps and similar are `unmapped` in `failures.json`, never a look-alike. Application Gateway is mapped to the `lb` role.
+- **Types.** The `azure:` table in `mappings/iac-types.yaml` uses the 16 core roles and the extended ones. A `:kind` suffix refines a type by the resource's `kind`: `Microsoft.Web/sites:functionapp` is a serverless function, `Microsoft.CognitiveServices/accounts:openai` / `:aiservices` an LLM platform; plain web apps, Event Hubs, Container Registry and similar are `unmapped` in `failures.json`, never a look-alike. Cosmos DB is `dynamodb`, API Management `api_gateway`, Container Apps and Container Instances `ecs`, Event Grid topics and domains `sns` (see below). Application Gateway is mapped to the `lb` role.
 
-Of a curated list of 40 common Azure ARM types (general knowledge, not a corpus measurement; `tests/test_iac_bicep_arm.py`), 15 are drawn, 15 more have a row (network containers, interface, security group, public IP and similar `ignore` rows, a linked deployment as `opaque`), and 10 are unmapped (8 outright, plus `Microsoft.Web/sites` and `Microsoft.CognitiveServices/accounts` whose role depends on `kind`).
+Of a curated list of 40 common Azure ARM types (general knowledge, not a corpus measurement; `tests/test_iac_bicep_arm.py`), 18 are drawn, 15 more have a row (network containers, interface, security group, public IP and similar `ignore` rows, a linked deployment as `opaque`), and 7 are unmapped (5 outright, plus `Microsoft.Web/sites` and `Microsoft.CognitiveServices/accounts` whose role depends on `kind`). Before the extended roles: 15 drawn, 15 with a row, 10 unmapped.
 
 Limits: Bicep source is not parsed; parameter and variable values, `copyIndex()` names and cross-module parameter flows are not followed; a node with no subnet reference stays outside the VNet even when Azure would put it in one; `rule-engine-draw --provider azure --topology` with **subnets** currently fails the `geometric-containment` lint (the Azure `subnet` container style is read as a node by the engine; a VNet without subnets draws cleanly), so use the flat diagram or `--topology` without subnets until the engine is fixed.

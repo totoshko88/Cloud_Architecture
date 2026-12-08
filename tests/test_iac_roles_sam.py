@@ -104,6 +104,33 @@ def test_roles_fixture_draws_the_new_services_and_wires_plumbing(tmp_path: Path)
     }
 
 
+#: A curated list of 40 common CloudFormation types (general knowledge of typical
+#: stacks, the CloudFormation twin of the Terraform and ARM lists; not a corpus).
+COMMON_40_CFN = (
+    "AWS::EC2::Instance AWS::EC2::VPC AWS::EC2::Subnet AWS::EC2::SecurityGroup AWS::S3::Bucket "
+    "AWS::ElasticLoadBalancingV2::LoadBalancer AWS::ElasticLoadBalancingV2::TargetGroup "
+    "AWS::ElasticLoadBalancingV2::Listener AWS::RDS::DBInstance AWS::Lambda::Function "
+    "AWS::IAM::Role AWS::Route53::RecordSet AWS::Route53::HostedZone "
+    "AWS::CloudFront::Distribution AWS::SQS::Queue AWS::SNS::Topic AWS::DynamoDB::Table "
+    "AWS::EKS::Cluster AWS::ElastiCache::CacheCluster AWS::SecretsManager::Secret "
+    "AWS::EFS::FileSystem AWS::WAFv2::WebACL AWS::AutoScaling::AutoScalingGroup "
+    "AWS::EC2::LaunchTemplate AWS::EC2::RouteTable AWS::EC2::SubnetRouteTableAssociation "
+    "AWS::EC2::InternetGateway AWS::EC2::NatGateway AWS::EC2::EIP AWS::KMS::Key "
+    "AWS::Logs::LogGroup AWS::CloudWatch::Alarm AWS::ECS::Cluster AWS::ECS::Service "
+    "AWS::ECS::TaskDefinition AWS::ApiGateway::RestApi AWS::RDS::DBCluster AWS::IAM::Policy "
+    "AWS::CloudFormation::Stack AWS::Events::Rule"
+).split()
+
+
+def test_common_cloudformation_types_are_handled() -> None:
+    """Before the extended roles: 15 drawn, 33 with a row. Now 20 and 39."""
+    rows = load_type_map("aws")
+    assert len(COMMON_40_CFN) == len(set(COMMON_40_CFN)) == 40
+    drawn = [t for t in COMMON_40_CFN if t in rows and rows[t].kind == "role"]
+    assert len(drawn) == 20, drawn
+    assert [t for t in COMMON_40_CFN if t not in rows] == ["AWS::Events::Rule"]
+
+
 # --------------------------------------------------------------------------- #
 # SAM
 # --------------------------------------------------------------------------- #
