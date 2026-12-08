@@ -1,0 +1,65 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.0",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {"address": "aws_vpc.main", "mode": "managed", "type": "aws_vpc", "name": "main", "values": {}, "sensitive_values": {}},
+        {"address": "aws_subnet.private[1]", "mode": "managed", "type": "aws_subnet", "name": "private", "index": 1, "values": {}, "sensitive_values": {}},
+        {"address": "aws_subnet.private[0]", "mode": "managed", "type": "aws_subnet", "name": "private", "index": 0, "values": {}, "sensitive_values": {}},
+        {"address": "aws_instance.web[1]", "mode": "managed", "type": "aws_instance", "name": "web", "index": 1, "values": {}, "sensitive_values": {}},
+        {"address": "aws_instance.web[0]", "mode": "managed", "type": "aws_instance", "name": "web", "index": 0, "values": {}, "sensitive_values": {}},
+        {"address": "aws_instance.bastion", "mode": "managed", "type": "aws_instance", "name": "bastion", "values": {}, "sensitive_values": {}},
+        {"address": "aws_sqs_queue.q[\"refunds\"]", "mode": "managed", "type": "aws_sqs_queue", "name": "q", "index": "refunds", "values": {}, "sensitive_values": {}},
+        {"address": "aws_sqs_queue.q[\"orders\"]", "mode": "managed", "type": "aws_sqs_queue", "name": "q", "index": "orders", "values": {}, "sensitive_values": {}},
+        {"address": "aws_s3_bucket.data[\"logs.archive\"]", "mode": "managed", "type": "aws_s3_bucket", "name": "data", "index": "logs.archive", "values": {}, "sensitive_values": {}},
+        {"address": "aws_lambda_function.handler[\"orders\"]", "mode": "managed", "type": "aws_lambda_function", "name": "handler", "index": "orders", "values": {}, "sensitive_values": {}}
+      ],
+      "child_modules": [
+        {"address": "module.svc[1]",
+         "resources": [
+           {"address": "module.svc[1].aws_lambda_function.this", "mode": "managed", "type": "aws_lambda_function", "name": "this", "values": {}, "sensitive_values": {}},
+           {"address": "module.svc[1].aws_s3_bucket.this", "mode": "managed", "type": "aws_s3_bucket", "name": "this", "values": {}, "sensitive_values": {}}
+         ]},
+        {"address": "module.svc[0]",
+         "resources": [
+           {"address": "module.svc[0].aws_lambda_function.this", "mode": "managed", "type": "aws_lambda_function", "name": "this", "values": {}, "sensitive_values": {}},
+           {"address": "module.svc[0].aws_s3_bucket.this", "mode": "managed", "type": "aws_s3_bucket", "name": "this", "values": {}, "sensitive_values": {}}
+         ]}
+      ]
+    }
+  },
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {"address": "aws_vpc.main", "mode": "managed", "type": "aws_vpc", "name": "main", "expressions": {}},
+        {"address": "aws_subnet.private", "mode": "managed", "type": "aws_subnet", "name": "private",
+         "count_expression": {"constant_value": 2},
+         "expressions": {"vpc_id": {"references": ["aws_vpc.main.id", "aws_vpc.main"]}}},
+        {"address": "aws_instance.web", "mode": "managed", "type": "aws_instance", "name": "web",
+         "count_expression": {"constant_value": 2},
+         "expressions": {"subnet_id": {"references": ["aws_subnet.private", "count.index"]}}},
+        {"address": "aws_instance.bastion", "mode": "managed", "type": "aws_instance", "name": "bastion",
+         "expressions": {"subnet_id": {"references": ["aws_subnet.private[1].id", "aws_subnet.private[1]", "aws_subnet.private"]}}},
+        {"address": "aws_sqs_queue.q", "mode": "managed", "type": "aws_sqs_queue", "name": "q",
+         "for_each_expression": {"references": ["local.queues"]}, "expressions": {}},
+        {"address": "aws_s3_bucket.data", "mode": "managed", "type": "aws_s3_bucket", "name": "data", "expressions": {}},
+        {"address": "aws_lambda_function.handler", "mode": "managed", "type": "aws_lambda_function", "name": "handler",
+         "expressions": {"environment": [{"variables": {"references": ["aws_sqs_queue.q[\"orders\"].url", "aws_sqs_queue.q[\"orders\"]", "aws_sqs_queue.q", "each.key"]}}]}}
+      ],
+      "module_calls": {
+        "svc": {
+          "source": "./svc",
+          "count_expression": {"constant_value": 2},
+          "module": {
+            "resources": [
+              {"address": "aws_lambda_function.this", "mode": "managed", "type": "aws_lambda_function", "name": "this",
+               "expressions": {"environment": [{"variables": {"references": ["aws_s3_bucket.this.bucket", "aws_s3_bucket.this"]}}]}},
+              {"address": "aws_s3_bucket.this", "mode": "managed", "type": "aws_s3_bucket", "name": "this", "expressions": {}}
+            ]
+          }
+        }
+      }
+    }
+  }
+}

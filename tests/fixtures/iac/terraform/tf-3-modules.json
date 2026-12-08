@@ -1,0 +1,92 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.0",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {"address": "aws_s3_bucket.logs", "mode": "managed", "type": "aws_s3_bucket", "name": "logs",
+         "values": {"bucket": "example-logs"}, "sensitive_values": {}}
+      ],
+      "child_modules": [
+        {"address": "module.network",
+         "resources": [
+           {"address": "module.network.aws_vpc.this", "mode": "managed", "type": "aws_vpc", "name": "this",
+            "values": {"cidr_block": "10.1.0.0/16"}, "sensitive_values": {}},
+           {"address": "module.network.aws_subnet.private", "mode": "managed", "type": "aws_subnet", "name": "private",
+            "values": {"cidr_block": "10.1.1.0/24"}, "sensitive_values": {}}
+         ]},
+        {"address": "module.app",
+         "resources": [
+           {"address": "module.app.aws_lb.this", "mode": "managed", "type": "aws_lb", "name": "this",
+            "values": {"name": "app"}, "sensitive_values": {}},
+           {"address": "module.app.aws_lb_listener.this", "mode": "managed", "type": "aws_lb_listener", "name": "this",
+            "values": {"port": 443}, "sensitive_values": {}},
+           {"address": "module.app.aws_lb_target_group.this", "mode": "managed", "type": "aws_lb_target_group", "name": "this",
+            "values": {"port": 8080}, "sensitive_values": {}},
+           {"address": "module.app.aws_autoscaling_group.this", "mode": "managed", "type": "aws_autoscaling_group", "name": "this",
+            "values": {"min_size": 2, "max_size": 4}, "sensitive_values": {}}
+         ],
+         "child_modules": [
+           {"address": "module.app.module.db",
+            "resources": [
+              {"address": "module.app.module.db.aws_rds_cluster.this", "mode": "managed", "type": "aws_rds_cluster", "name": "this",
+               "values": {"engine": "aurora-postgresql", "master_password": "Module-Master-Password-Secret-31"},
+               "sensitive_values": {"master_password": true}},
+              {"address": "module.app.module.db.aws_secretsmanager_secret.this", "mode": "managed", "type": "aws_secretsmanager_secret", "name": "this",
+               "values": {"name": "db-credentials"}, "sensitive_values": {}}
+            ]}
+         ]}
+      ]
+    }
+  },
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {"address": "aws_s3_bucket.logs", "mode": "managed", "type": "aws_s3_bucket", "name": "logs", "expressions": {}}
+      ],
+      "module_calls": {
+        "network": {
+          "source": "./modules/network",
+          "module": {
+            "resources": [
+              {"address": "aws_vpc.this", "mode": "managed", "type": "aws_vpc", "name": "this", "expressions": {}},
+              {"address": "aws_subnet.private", "mode": "managed", "type": "aws_subnet", "name": "private",
+               "expressions": {"vpc_id": {"references": ["aws_vpc.this.id", "aws_vpc.this"]}}}
+            ]
+          }
+        },
+        "app": {
+          "source": "./modules/app",
+          "expressions": {"subnet_id": {"references": ["module.network.subnet_id", "module.network"]}},
+          "module": {
+            "resources": [
+              {"address": "aws_lb.this", "mode": "managed", "type": "aws_lb", "name": "this",
+               "expressions": {"subnets": {"references": ["var.subnet_id"]},
+                               "access_logs": [{"bucket": {"references": ["var.log_bucket"]}}]}},
+              {"address": "aws_lb_listener.this", "mode": "managed", "type": "aws_lb_listener", "name": "this",
+               "expressions": {"load_balancer_arn": {"references": ["aws_lb.this.arn", "aws_lb.this"]},
+                               "default_action": [{"target_group_arn": {"references": ["aws_lb_target_group.this.arn", "aws_lb_target_group.this"]}}]}},
+              {"address": "aws_lb_target_group.this", "mode": "managed", "type": "aws_lb_target_group", "name": "this", "expressions": {}},
+              {"address": "aws_autoscaling_group.this", "mode": "managed", "type": "aws_autoscaling_group", "name": "this",
+               "expressions": {"target_group_arns": {"references": ["aws_lb_target_group.this.arn", "aws_lb_target_group.this"]},
+                               "tag": [{"value": {"references": ["module.db.endpoint", "module.db"]}}]}}
+            ],
+            "module_calls": {
+              "db": {
+                "source": "./db",
+                "module": {
+                  "resources": [
+                    {"address": "aws_rds_cluster.this", "mode": "managed", "type": "aws_rds_cluster", "name": "this",
+                     "expressions": {"master_password": {"references": ["var.master_password"]}}},
+                    {"address": "aws_secretsmanager_secret.this", "mode": "managed", "type": "aws_secretsmanager_secret", "name": "this",
+                     "expressions": {"description": {"references": ["aws_rds_cluster.this.endpoint", "aws_rds_cluster.this"]}}}
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from rule_engine.iac import cloudformation
+from rule_engine.iac import cloudformation, terraform_json
 from rule_engine.iac.emit import (
     DEFAULT_STAMP,
     EmitResult,
@@ -30,27 +30,33 @@ from rule_engine.iac.typemap import load_type_map
 
 EXIT_OK = 0
 EXIT_ERROR = 2
-_SOURCES = ("cloudformation",)
+_SOURCES = ("cloudformation", "terraform")
 
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rule-engine-ingest",
         description=(
-            "Read an infrastructure-as-code template as data (no network, no "
+            "Read an infrastructure-as-code template, Terraform plan or state JSON as data (no network, no "
             "subprocess) and write an inventory Snapshot plus relationships.json "
             "for rule-engine-draw."
         ),
     )
     p.add_argument("--from", dest="source", required=True, choices=_SOURCES)
     p.add_argument(
-        "--input", action="append", required=True, metavar="FILE", help="template file (repeatable)"
+        "--input",
+        action="append",
+        required=True,
+        metavar="FILE",
+        help="template, plan or state file (repeatable)",
     )
     p.add_argument(
         "--out", required=True, metavar="DIR", help="directory that receives the Snapshot folder"
     )
     p.add_argument("--provider", default="aws", choices=("aws",))
-    p.add_argument("--boundary-id", default="cloudformation")
+    p.add_argument(
+        "--boundary-id", default=None, help="default: the --from value (cloudformation, terraform)"
+    )
     p.add_argument("--region", default="unspecified")
     p.add_argument(
         "--stamp",
@@ -86,14 +92,17 @@ def _summary(result: EmitResult) -> list[str]:
 
 def _run(args: argparse.Namespace) -> int:
     limits = Limits(max_bytes=args.max_bytes, max_resources=args.max_resources)
-    boundary = check_segment(args.boundary_id, "--boundary-id")
+    boundary = check_segment(
+        args.source if args.boundary_id is None else args.boundary_id, "--boundary-id"
+    )
     region = check_segment(args.region, "--region")
     stamp = check_stamp(args.stamp)
     rows = load_type_map(args.provider)
-    graph = cloudformation.parse_files([Path(x) for x in args.input], limits)
+    parse = terraform_json.parse_files if args.source == "terraform" else cloudformation.parse_files
+    graph = parse([Path(x) for x in args.input], limits)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = write_snapshot(graph, rows, out, boundary, region, stamp, args.topology)
+    result = write_snapshot(graph, rows, out, boundary, region, stamp, args.topology, args.source)
     print(result.snapshot_dir)
     print(result.relationships_path)
     if result.topology_path is not None:

@@ -127,7 +127,11 @@ def _dump(obj: Any) -> str:
     return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
-def _manifest(boundary: str, region: str, stamp: str, file_count: int, drawn: int) -> str:
+def _manifest(
+    boundary: str, region: str, stamp: str, file_count: int, drawn: int, source: str
+) -> str:
+    if source == "terraform":
+        return _terraform_manifest(boundary, region, stamp, file_count, drawn)
     day = date(int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10]))
     review = day + timedelta(days=180)
     return f"""---
@@ -176,6 +180,59 @@ If rule-engine-check-snapshot reports a file count warning, re-run the ingest in
 ## See Also
 
 The inventory-standards document defines the Snapshot folder name, the Manifest fields and the per-domain files. The diagram generator reads this folder through rule-engine-draw, and the relationships.json file written next to the Snapshot folder supplies the edges. The iac-types mapping file lists which template types are drawn, collapsed into edges, ignored or reported. The iac-ingest guide in the docs folder explains the safety rules of the static parser, the budgets that bound the input size, and the known limits of this first version, including the flat account box without VPC or subnet containers and the lack of SAM, Terraform and Bicep support.
+"""
+
+
+def _terraform_manifest(boundary: str, region: str, stamp: str, file_count: int, drawn: int) -> str:
+    day = date(int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10]))
+    review = day + timedelta(days=180)
+    return f"""---
+id: aws-{boundary}-manifest-{stamp}
+title: IaC ingest Manifest {boundary}
+kb_namespace: cloud-architecture
+section: inventory-snapshots
+category: manifest
+status: draft
+updated: {day.isoformat()}
+owner: platform-engineering
+author: rule-engine-ingest
+next_review_date: {review.isoformat()}
+tags:
+  - aws
+  - inventory
+  - snapshot
+  - iac
+  - terraform
+related_docs: []
+---
+
+# IaC ingest Manifest {boundary}
+
+## Overview
+
+This Manifest is the root record of an inventory Snapshot that was produced by a static read of Terraform plan or state JSON, not by enumerating a live account. No terraform binary, provider plugin or module download was used, nothing was fetched and no provider API was called, so no provider state was read or changed. The Snapshot holds {drawn} resource instance(s) that map to a diagram role. Every other managed resource instance is listed with its reason in failures.json instead of being dropped. The metadata is limited to the resource address, the declared type, literal tags and a digest of the attributes, and no attribute value is copied into any file, so sensitive values never reach the Snapshot.
+
+## Main Content
+
+The seven mandatory Manifest fields are recorded below. The resources come from the plan or state document only, so their ids are Terraform resource addresses, including the module path and the count or for_each index, and not physical cloud ids. The folder stamp is a fixed value unless it was set on the command line, because the document carries no collection time that is used here.
+
+| Field | Value |
+| --- | --- |
+| provider | aws |
+| boundary_id | {boundary} |
+| region_set | {region} |
+| caller_identity | iac-ingest (static parse, no credentials) |
+| tool_versions | rule-engine-ingest static parser, no external tool |
+| file_count | {file_count} |
+| delta_instructions | Re-run the ingest on a new plan or state and compare by resource address |
+
+## Troubleshooting
+
+If rule-engine-check-snapshot reports a file count warning, re-run the ingest instead of editing this file, because the count is computed from the files written. A resource that is missing from the diagram is listed in failures.json with the reason it was not drawn: unmapped means the type has no row in mappings/iac-types.yaml, ignored and plumbing mean the resource is never a node, and container means network grouping. Data sources and resources a plan deletes are notes, not resources. A reference to a module output or a variable is not followed and is noted. If the ingest refuses a document, the message names the limit that was exceeded or the shape that was not recognised.
+
+## See Also
+
+The inventory-standards document defines the Snapshot folder name, the Manifest fields and the per-domain files. The diagram generator reads this folder through rule-engine-draw, and the relationships.json file written next to the Snapshot folder supplies the edges, taken from configuration references, state dependencies and known link attributes such as vpc_id and subnet_id. The iac-types mapping file lists which Terraform types are drawn, collapsed into edges, ignored or reported. The iac-ingest guide in the docs folder explains the safety rules of the static parser, the budgets that bound the input size, and the known limits, including that HCL source files are not read in this version.
 """
 
 
@@ -285,6 +342,7 @@ def build_plan(
     region: str,
     stamp: str,
     topology: bool = False,
+    source: str = "cloudformation",
 ) -> Plan:
     """All Snapshot files as ``{relative path: text}`` plus the relationships text."""
     drawn, skipped = classify(graph, rows)
@@ -304,7 +362,7 @@ def build_plan(
     for domain, docs in domains.items():
         files[f"{domain}.json"] = _dump({"resources": docs, "service": domain})
     files["failures.json"] = _dump(_failures_doc(skipped, graph.notes))
-    files[_MANIFEST_NAME] = _manifest(boundary, region, stamp, len(files) + 1, len(drawn))
+    files[_MANIFEST_NAME] = _manifest(boundary, region, stamp, len(files) + 1, len(drawn), source)
     edges = derive_edges({r.address: r for r in graph.resources}, rows)
     topo = build_topology(graph, rows, drawn) if topology else None
     return Plan(files, _dump(_relationships(edges)), len(drawn), tuple(skipped), len(edges), topo)
@@ -331,9 +389,10 @@ def write_snapshot(
     region: str,
     stamp: str,
     topology: bool = False,
+    source: str = "cloudformation",
 ) -> EmitResult:
     """Build, check and write the Snapshot under ``out_dir``; refuse to overwrite."""
-    plan = build_plan(graph, rows, boundary, region, stamp, topology)
+    plan = build_plan(graph, rows, boundary, region, stamp, topology, source)
     _refuse_secrets(plan)
     snapshot = out_dir / f"inventory-aws-{boundary}-{region}-{stamp}"
     rel_path = out_dir / "relationships.json"
