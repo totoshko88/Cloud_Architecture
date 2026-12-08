@@ -608,7 +608,8 @@ def graph_from_template(
             canon[key.lower()] = key
     ctx = _Ctx(limits=limits, canon=canon, kinds=kinds)
     _template_scope(template, "", ctx, 0)
-    return sorted(ctx.resources, key=lambda r: r.address), list(ctx.notes)
+    notes = sorted(ctx.notes, key=lambda d: (d.address, d.reason, d.detail))
+    return sorted(ctx.resources, key=lambda r: r.address), notes
 
 
 def _read_arm(path: Path, limits: Limits) -> Any:
