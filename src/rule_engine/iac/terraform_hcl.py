@@ -397,13 +397,13 @@ def graph_from_configs(
             suffixes, sfx_notes = _suffixes(decl, local, limits)
             notes.extend(sfx_notes)
             refs_of[local] = body_references(decl.body)
-            digest = (_digest(decl.body), _tags(decl.body))
+            summary = (_digest(decl.body), _tags(decl.body))
             for suffix in suffixes:
                 address = _check_address(local + suffix)
                 owner[address] = file_name
                 if len(owner) > limits.max_resources:
                     raise IngestError(f"more than {limits.max_resources} resources in total")
-                digests[address] = digest
+                digests[address] = summary
                 instances.append(_Instance(address, "", decl.rtype, decl.name, {}, ()))
         notes.extend(_data_note(f"data.{t}.{n}", t) for t, n in cfg.data)
         notes.extend(

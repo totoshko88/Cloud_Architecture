@@ -1,6 +1,6 @@
 # Static IaC ingest (`rule-engine-ingest`)
 
-`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON) and **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)). Terraform HCL, Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
+`rule-engine-ingest` turns an infrastructure-as-code template into the existing inventory Snapshot, so `rule-engine-draw` can draw it without any change. It reads **CloudFormation** (YAML or JSON), **Terraform JSON** (a plan from `terraform show -json` or a state file, see [Terraform JSON](#terraform-json)) and **Terraform HCL** (`.tf` files, see [Terraform HCL](#terraform-hcl)). Bicep and SAM are not part of it. VPC and subnet containers are opt-in (`--topology`, below).
 
 ## Use
 
@@ -14,7 +14,7 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
 
 | Option | Meaning |
 | --- | --- |
-| `--input FILE` | Template file, repeatable. Regular files only; symbolic links, directories and missing files are refused. |
+| `--input FILE` | Template file, repeatable. Regular files only; symbolic links and missing files are refused. With `--from terraform` a directory (or a `.tf` / `.tf.json` file) is read as Terraform configuration. |
 | `--out DIR` | Receives `inventory-aws-<boundary>-<region>-<stamp>/` and `relationships.json`. Nothing is overwritten. |
 | `--boundary-id`, `--region` | Folder-name segments and manifest values (the `--from` value and `unspecified` by default). Letters, digits, `_ . -`. |
 | `--stamp YYYY-MM-DD_HHMM` | Folder stamp. Default is the fixed `2026-01-01_0000`, never the clock, so output is reproducible. |
@@ -87,7 +87,7 @@ rule-engine-ingest --from terraform --input terraform.tfstate --out out-state/
 | shown state (`terraform show -json`) | `format_version` and `values` | `values.root_module` and its child modules | link attributes |
 | state file (`terraform.tfstate`) | `version` (only 4) and `resources` | `resources[].instances[]` | instance `dependencies` and link attributes |
 
-A `.tf.json` HCL file (top-level `resource`) is refused with a message; HCL is a later phase.
+A `.tf.json` configuration file (top-level `resource`) is not plan JSON: name it `*.tf.json` or pass a directory and it is read as [Terraform HCL](#terraform-hcl).
 
 - **Ids.** A node's id is the full Terraform address with the module path and the `count` / `for_each` index as Terraform writes it: `module.app[0].aws_instance.web["blue"]`. The Snapshot `id` and `name` keep it verbatim; the node id is its slug (`module-app-0-aws-instance-web-blue`). Two addresses that slug to one id (`web["a.b"]` and `web["a-b"]`) are refused with exit 2, never silently merged. The same address in two input files is refused.
 - **References.** A configuration reference is resolved inside its own module instance, so `module.svc[0]` and `module.svc[1]` stay apart. An indexed reference (`aws_subnet.private[1]`) names that one instance; a bare one (`aws_subnet.private`, which is what `count.index` gives) names every instance. Inputs, locals, `each` / `count` values and data sources are not resources. A reference to a module output (`module.db.endpoint`) is not followed and is noted in `failures.json` as `unresolved-reference`, so edges across a module boundary are missing.
@@ -97,6 +97,29 @@ A `.tf.json` HCL file (top-level `resource`) is refused with a message; HCL is a
 - **Notes, not resources.** Data sources (`mode: data`) are notes (`data-source`); a resource the plan only deletes is a note (`planned-delete`). Every managed instance is drawn or in `failures`, exactly once.
 - **Secrets.** Only the address, type, `tags` and a digest are kept. The digest drops every attribute Terraform marks sensitive (`sensitive_values`, `sensitive_attributes`) and every secret-named key. Tags with a secret-named key are redacted, and a tag whose value is secret-shaped (an inline `password=`, a JWT) is dropped. Plan `variables`, `prior_state`, outputs and every other attribute value are never read into the output; the shared secret detector runs on every file before anything is written. Remote state is not fetched and `*.tfvars` is not read.
 - **Types.** Terraform `aws_*` rows map to the same 16 roles; other providers' types (`random_password`, `null_resource`) and AWS types without a role are `unmapped`. Of a curated list of 40 common Terraform AWS types (`tests/test_iac_terraform_json.py`), 16 are drawn and 34 have a row; the 6 left are DynamoDB, SNS, API Gateway and three ECS types, which wait for a wider role vocabulary.
+
+## Terraform HCL
+
+```bash
+pip install 'rule-engine[iac-hcl]'          # once: the optional HCL parser
+rule-engine-ingest --from terraform --input infra/ --out out/ --region eu-west-1 --topology
+rule-engine-ingest --from terraform --input network.tf --input app.tf --out out/
+```
+
+`--input` may be a directory (its own `*.tf` and `*.tf.json` files, sorted by name, **not** its subdirectories), or `.tf` / `.tf.json` files. All inputs are one root module. Plan or state JSON and HCL cannot be mixed in one run (exit 2).
+
+- **Optional dependency.** `.tf` text is parsed by [`python-hcl2`](https://github.com/amplify-education/python-hcl2) (MIT licence; pulls `lark` and `regex`), declared as the extra `iac-hcl` (`python-hcl2>=8.2,<9`; the output format of 8.x is what the reader expects) and imported only when a `.tf` file is read. Without it the command exits 2 with `reading Terraform .tf files needs the optional package python-hcl2; install it with pip install 'rule-engine[iac-hcl]'`, no traceback. The base install has no new dependency; CloudFormation, plan / state JSON and `*.tf.json` never need the extra. The `dev` extra includes it so the tests (and CI) run the HCL cases.
+- **Static only.** No `terraform init` / `plan` / `validate`, no provider, no network, no module download, no function evaluation.
+- **Addresses and instances** follow the JSON reader: `aws_instance.web`, `aws_subnet.private[1]`, `aws_sqs_queue.q["orders"]`. `count` is expanded only when it is an integer literal (`count = 0` draws nothing and is noted as `count-zero`); `for_each` only when it is an object literal whose keys have no interpolation. Anything else (`count = var.n`, `for_each = toset([...])`, `for_each = local.map`) is **one node at the bare address** plus a note (`count-unexpanded`, `for-each-unexpanded`); no expression is evaluated.
+- **Edges** come from references in attribute expressions (also inside `dynamic` blocks and string interpolations), resolved by the same code as the plan JSON reader: an indexed reference with a literal index (`aws_subnet.s[0]`, `q["orders"]`) names that instance, every other form (`aws_subnet.s`, `aws_subnet.s[*]`, `aws_subnet.s[count.index]`) names all instances. `var.`, `local.`, `each.`, `count.`, `data.` and iteration names are not resources. A reference to a module output is a note (`unresolved-reference`), as is one to a resource not declared in the input. `depends_on`, `count` / `for_each` expressions, `lifecycle`, `provisioner` and `connection` give no edge, which is also what a plan's `configuration` expressions give. There is no link-attribute matching (a configuration has no ids).
+- **Modules.** A `module` block is a note (`module-not-expanded`); its source is never read, fetched or echoed, and its resources are not drawn. Resources inside a local module directory are read only if you pass that directory as an input (as its own root, so its addresses have no module prefix).
+- **Topology and unmapped types** behave as for JSON: `aws_vpc` / `aws_subnet` are the containers, unmapped types go to `failures.json`, no role is added.
+- **Secrets.** `variable` blocks (defaults included), `locals`, `output`, `provider`, `terraform` and `data` bodies are never put in the output, and `*.tfvars` files and `.terraform/` are never opened (naming a `.tfvars` file is an error). Only the address, type, redacted literal `tags` and a digest of the attributes (secret-named keys dropped) are kept; a tag with an interpolation is dropped, a secret-shaped tag value is dropped. A parse error names the file and line, never the source text. The shared secret detector still runs on everything before it is written.
+- **`*.tf.json`** is plain JSON read with the same depth and node budgets; it needs no extra.
+
+### HCL versus plan JSON of the same stack
+
+`tests/fixtures/iac/terraform-hcl/web-tier/` is the stack of `tests/fixtures/iac/terraform/tf-1-plan-web-tier.json` written as HCL. Both give the same 8 drawn nodes, the same 5 edges, the same topology and the same `failures` list. They differ in the notes (a plan knows its `planned-delete`; the HCL has the `module-not-expanded` call) and in the digests (a plan holds computed values, a configuration holds expressions), so a digest is only comparable between two runs of the same format. What HCL cannot know: computed ids and ARNs, the real number of instances behind `count = var.n` or `for_each = local.x`, anything a module creates, and which `count` expression is true.
 
 ## Known limits
 
