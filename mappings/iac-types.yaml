@@ -1,4 +1,4 @@
-# IaC native type -> how `rule-engine-ingest` treats it (CloudFormation and Terraform JSON).
+# IaC native type -> how `rule-engine-ingest` treats it (CloudFormation, Terraform JSON, ARM JSON).
 #
 # One row per spelling. Exactly one of these keys per row:
 #   role:      one of the 16 diagram roles (constants.RESOURCE_TYPES); the
@@ -160,3 +160,83 @@ aws:
 
   # ---- opaque: never fetched --------------------------------------------
   AWS::CloudFormation::Stack: {opaque: true}
+
+# ---- Azure (read by `--from bicep`: ARM JSON from `bicep build`) ------------
+# Same row kinds and the same 16 roles. Keys are the canonical ARM spelling (the
+# parser matches type names case-insensitively). A `:kind` suffix refines a type
+# by its `kind` property (lower case): a plain Microsoft.Web/sites is a web app
+# and has no role, while `functionapp` is a serverless function.
+azure:
+  # ---- drawn roles -------------------------------------------------------
+  Microsoft.Compute/virtualMachines: {role: compute_instance, domain: compute}
+  Microsoft.Compute/virtualMachineScaleSets: {role: compute_instance, domain: compute}
+  Microsoft.Storage/storageAccounts: {role: object_store, domain: storage}
+  Microsoft.Storage/storageAccounts/fileServices/shares: {role: file_system, domain: storage}
+  Microsoft.Sql/servers: {role: managed_sql, domain: database}
+  Microsoft.DBforPostgreSQL/flexibleServers: {role: managed_sql, domain: database}
+  Microsoft.DBforMySQL/flexibleServers: {role: managed_sql, domain: database}
+  Microsoft.Web/sites:functionapp: {role: serverless_fn, domain: serverless}
+  Microsoft.ContainerService/managedClusters: {role: managed_k8s, domain: containers}
+  Microsoft.KeyVault/vaults: {role: secrets_store, domain: secrets}
+  Microsoft.Network/loadBalancers: {role: lb, domain: loadbalancing}
+  Microsoft.Network/applicationGateways: {role: lb, domain: loadbalancing}
+  Microsoft.Cdn/profiles: {role: cdn, domain: edge}
+  Microsoft.Network/frontDoors: {role: cdn, domain: edge}
+  Microsoft.Network/dnsZones: {role: dns, domain: edge}
+  Microsoft.Network/privateDnsZones: {role: dns, domain: edge}
+  Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies: {role: waf, domain: edge}
+  Microsoft.Network/FrontDoorWebApplicationFirewallPolicies: {role: waf, domain: edge}
+  Microsoft.Cache/redis: {role: cache, domain: database}
+  Microsoft.Cache/redisEnterprise: {role: cache, domain: database}
+  Microsoft.ServiceBus/namespaces: {role: message_queue, domain: messaging}
+  Microsoft.CognitiveServices/accounts:openai: {role: llm_platform, domain: ai}
+  Microsoft.CognitiveServices/accounts:aiservices: {role: llm_platform, domain: ai}
+
+  # ---- containers --------------------------------------------------------
+  Microsoft.Network/virtualNetworks: {container: vpc}
+  Microsoft.Network/virtualNetworks/subnets: {container: subnet}
+
+  # ---- plumbing ----------------------------------------------------------
+  Microsoft.Network/dnsZones/A: {plumbing: true}
+  Microsoft.Network/dnsZones/AAAA: {plumbing: true}
+  Microsoft.Network/dnsZones/CNAME: {plumbing: true}
+  Microsoft.Cdn/profiles/afdEndpoints: {plumbing: true}
+  Microsoft.Cdn/profiles/afdEndpoints/routes: {plumbing: true}
+  Microsoft.Cdn/profiles/originGroups: {plumbing: true}
+  Microsoft.Cdn/profiles/originGroups/origins: {plumbing: true}
+  Microsoft.Cdn/profiles/endpoints: {plumbing: true}
+  Microsoft.Cdn/profiles/endpoints/origins: {plumbing: true}
+
+  # ---- ignored: identity, control, attachments, children of a drawn node --
+  Microsoft.Network/networkInterfaces: {ignore: true}
+  Microsoft.Network/publicIPAddresses: {ignore: true}
+  Microsoft.Network/networkSecurityGroups: {ignore: true}
+  Microsoft.Network/networkSecurityGroups/securityRules: {ignore: true}
+  Microsoft.Network/routeTables: {ignore: true}
+  Microsoft.Network/natGateways: {ignore: true}
+  Microsoft.Network/privateEndpoints: {ignore: true}
+  Microsoft.Network/privateDnsZones/virtualNetworkLinks: {ignore: true}
+  Microsoft.Network/virtualNetworks/virtualNetworkPeerings: {ignore: true}
+  Microsoft.Network/loadBalancers/backendAddressPools: {ignore: true}
+  Microsoft.Authorization/roleAssignments: {ignore: true}
+  Microsoft.Authorization/roleDefinitions: {ignore: true}
+  Microsoft.ManagedIdentity/userAssignedIdentities: {ignore: true}
+  Microsoft.Web/serverfarms: {ignore: true}
+  Microsoft.Web/sites/config: {ignore: true}
+  Microsoft.OperationalInsights/workspaces: {ignore: true}
+  Microsoft.Insights/components: {ignore: true}
+  Microsoft.Insights/diagnosticSettings: {ignore: true}
+  Microsoft.Compute/disks: {ignore: true}
+  Microsoft.Compute/availabilitySets: {ignore: true}
+  Microsoft.Compute/virtualMachines/extensions: {ignore: true}
+  Microsoft.Sql/servers/databases: {ignore: true}  # drawn through its server
+  Microsoft.Sql/servers/firewallRules: {ignore: true}
+  Microsoft.KeyVault/vaults/secrets: {ignore: true}  # value-bearing; never read
+  Microsoft.Storage/storageAccounts/blobServices: {ignore: true}
+  Microsoft.Storage/storageAccounts/blobServices/containers: {ignore: true}
+  Microsoft.Storage/storageAccounts/fileServices: {ignore: true}
+  Microsoft.ServiceBus/namespaces/queues: {ignore: true}
+  Microsoft.ServiceBus/namespaces/topics: {ignore: true}
+
+  # ---- opaque: a linked template is never fetched -------------------------
+  Microsoft.Resources/deployments: {opaque: true}

@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from rule_engine.iac import cloudformation, terraform_hcl, terraform_json
+from rule_engine.iac import bicep_arm, cloudformation, terraform_hcl, terraform_json
 from rule_engine.iac.emit import (
     DEFAULT_STAMP,
     EmitResult,
@@ -31,7 +31,7 @@ from rule_engine.iac.typemap import load_type_map
 
 EXIT_OK = 0
 EXIT_ERROR = 2
-_SOURCES = ("cloudformation", "terraform")
+_SOURCES = ("cloudformation", "terraform", "bicep", "arm")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -54,7 +54,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--out", required=True, metavar="DIR", help="directory that receives the Snapshot folder"
     )
-    p.add_argument("--provider", default="aws", choices=("aws",))
+    p.add_argument(
+        "--provider",
+        default=None,
+        choices=("aws", "azure"),
+        help="default: aws, or azure for --from bicep",
+    )
     p.add_argument(
         "--boundary-id", default=None, help="default: the --from value (cloudformation, terraform)"
     )
@@ -91,7 +96,18 @@ def _summary(result: EmitResult) -> list[str]:
     return lines
 
 
-def _parse(source: str, paths: list[Path], limits: Limits) -> IacGraph:
+def _provider(chosen: str | None, source: str) -> str:
+    wanted = "azure" if source == "bicep" else "aws"
+    if chosen not in (None, wanted):
+        raise IngestError(
+            f"--from {source} reads {wanted} templates; --provider {chosen} is refused"
+        )
+    return wanted
+
+
+def _parse(source: str, paths: list[Path], limits: Limits, type_names: list[str]) -> IacGraph:
+    if source == "bicep":
+        return bicep_arm.parse_files(paths, limits, type_names)
     if source == "cloudformation":
         return cloudformation.parse_files(paths, limits)
     hcl = [p for p in paths if terraform_hcl.is_hcl_input(p)]
@@ -106,16 +122,20 @@ def _parse(source: str, paths: list[Path], limits: Limits) -> IacGraph:
 
 def _run(args: argparse.Namespace) -> int:
     limits = Limits(max_bytes=args.max_bytes, max_resources=args.max_resources)
+    source = "bicep" if args.source == "arm" else args.source
     boundary = check_segment(
-        args.source if args.boundary_id is None else args.boundary_id, "--boundary-id"
+        source if args.boundary_id is None else args.boundary_id, "--boundary-id"
     )
     region = check_segment(args.region, "--region")
     stamp = check_stamp(args.stamp)
-    rows = load_type_map(args.provider)
-    graph = _parse(args.source, [Path(x) for x in args.input], limits)
+    provider = _provider(args.provider, source)
+    rows = load_type_map(provider)
+    graph = _parse(source, [Path(x) for x in args.input], limits, sorted(rows))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = write_snapshot(graph, rows, out, boundary, region, stamp, args.topology, args.source)
+    result = write_snapshot(
+        graph, rows, out, boundary, region, stamp, args.topology, source, provider
+    )
     print(result.snapshot_dir)
     print(result.relationships_path)
     if result.topology_path is not None:

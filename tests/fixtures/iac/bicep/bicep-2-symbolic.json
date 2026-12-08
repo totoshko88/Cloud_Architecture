@@ -1,0 +1,155 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "languageVersion": "2.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.24.24.22086"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    }
+  },
+  "resources": {
+    "vnet": {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2023-04-01",
+      "name": "vnet-sym",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.1.0.0/16"
+          ]
+        }
+      }
+    },
+    "subnetApp": {
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "apiVersion": "2023-04-01",
+      "name": "[format('{0}/{1}', 'vnet-sym', 'app')]",
+      "properties": {
+        "addressPrefix": "10.1.1.0/24"
+      },
+      "dependsOn": [
+        "vnet"
+      ]
+    },
+    "nic": {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2023-04-01",
+      "name": "nic-sym",
+      "location": "[parameters('location')]",
+      "properties": {
+        "ipConfigurations": [
+          {
+            "name": "ipc",
+            "properties": {
+              "subnet": {
+                "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-sym', 'app')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "subnetApp"
+      ]
+    },
+    "vm": {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2023-03-01",
+      "name": "vm-sym",
+      "location": "[parameters('location')]",
+      "properties": {
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[resourceInfo('nic').id]"
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "nic"
+      ]
+    },
+    "kv": {
+      "type": "Microsoft.KeyVault/vaults",
+      "apiVersion": "2023-02-01",
+      "name": "[format('kv-{0}', uniqueString(resourceGroup().id))]",
+      "location": "[parameters('location')]",
+      "properties": {}
+    },
+    "func": {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2022-09-01",
+      "name": "func-sym",
+      "kind": "functionapp",
+      "location": "[parameters('location')]",
+      "properties": {
+        "keyVaultReferenceIdentity": "[reference('kv').vaultUri]"
+      },
+      "dependsOn": [
+        "kv"
+      ]
+    },
+    "oldStore": {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "stexisting001",
+      "existing": true
+    },
+    "queue": {
+      "type": "Microsoft.ServiceBus/namespaces",
+      "apiVersion": "2022-10-01-preview",
+      "name": "sb-sym",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard"
+      },
+      "dependsOn": [
+        "oldStore"
+      ]
+    },
+    "ai": {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2023-05-01",
+      "name": "ai-sym",
+      "kind": "OpenAI",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "S0"
+      },
+      "properties": {}
+    },
+    "speech": {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2023-05-01",
+      "name": "speech-sym",
+      "kind": "SpeechServices",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "S0"
+      },
+      "properties": {}
+    },
+    "mystery": {
+      "type": "Microsoft.Network/applicationGateways",
+      "apiVersion": "2023-04-01",
+      "name": "[parameters('gwName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "x": "[reference(parameters('other')).id]"
+      },
+      "dependsOn": [
+        "subnetApp",
+        "missing"
+      ]
+    }
+  }
+}

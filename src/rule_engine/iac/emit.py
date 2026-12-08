@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from rule_engine import secret_safety
+from rule_engine.iac.arm_manifest import arm_manifest
 from rule_engine.iac.edges import derive_edges
 from rule_engine.iac.limits import IngestError
 from rule_engine.iac.model import Diagnostic, IacEdge, IacGraph, IacResource
@@ -107,14 +108,16 @@ def classify(
     return drawn, skipped
 
 
-def _resource_doc(res: IacResource, row: TypeRow, boundary: str, region: str) -> dict[str, Any]:
+def _resource_doc(
+    res: IacResource, row: TypeRow, boundary: str, region: str, provider: str = "aws"
+) -> dict[str, Any]:
     doc: dict[str, Any] = {
         "boundary": boundary,
         "config_digest": res.config_digest,
         "id": res.address,
         "name": res.address,
         "native_type": res.native_type,
-        "provider": "aws",
+        "provider": provider,
         "region": region,
         "resource_type": row.role,
         "tags": dict(res.tags),
@@ -132,6 +135,8 @@ def _manifest(
 ) -> str:
     if source == "terraform":
         return _terraform_manifest(boundary, region, stamp, file_count, drawn)
+    if source == "bicep":
+        return arm_manifest(boundary, region, stamp, file_count, drawn)
     day = date(int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10]))
     review = day + timedelta(days=180)
     return f"""---
@@ -343,6 +348,7 @@ def build_plan(
     stamp: str,
     topology: bool = False,
     source: str = "cloudformation",
+    provider: str = "aws",
 ) -> Plan:
     """All Snapshot files as ``{relative path: text}`` plus the relationships text."""
     drawn, skipped = classify(graph, rows)
@@ -356,7 +362,7 @@ def build_plan(
     files: dict[str, str] = {}
     for res in drawn:
         row = rows[res.native_type]
-        doc = _resource_doc(res, row, boundary, region)
+        doc = _resource_doc(res, row, boundary, region, provider)
         domains.setdefault(row.domain, []).append(doc)
         files[f"resources/{row.domain}-{_slug(res.address)}/resource.json"] = _dump(doc)
     for domain, docs in domains.items():
@@ -390,11 +396,12 @@ def write_snapshot(
     stamp: str,
     topology: bool = False,
     source: str = "cloudformation",
+    provider: str = "aws",
 ) -> EmitResult:
     """Build, check and write the Snapshot under ``out_dir``; refuse to overwrite."""
-    plan = build_plan(graph, rows, boundary, region, stamp, topology, source)
+    plan = build_plan(graph, rows, boundary, region, stamp, topology, source, provider)
     _refuse_secrets(plan)
-    snapshot = out_dir / f"inventory-aws-{boundary}-{region}-{stamp}"
+    snapshot = out_dir / f"inventory-{provider}-{boundary}-{region}-{stamp}"
     rel_path = out_dir / "relationships.json"
     topo_path = out_dir / "topology.json" if plan.topology is not None else None
     if snapshot.exists() or rel_path.exists() or (topo_path is not None and topo_path.exists()):
