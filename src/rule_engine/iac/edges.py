@@ -87,14 +87,16 @@ def derive_edges(
         for ref in resources[name].refs:
             if ref in role_of:
                 edges.add(IacEdge(name, ref, "reference"))
+    for name in role_of:
+        for source in resources[name].fed_by:
+            if source in role_of:
+                edges.add(IacEdge(source, name, "event"))
     adj = _adjacency(resources)
     for cluster in _plumbing_clusters(plumbing, adj):
         edges.update(_through_plumbing(cluster, adj, role_of))
-    kept: list[IacEdge] = []
-    pairs: set[frozenset[str]] = set()
-    for edge in sorted(edges, key=lambda e: (e.source, e.target, e.kind)):
-        pair = frozenset((edge.source, edge.target))
-        if pair not in pairs:  # one edge per pair, whichever direction came first
-            pairs.add(pair)
-            kept.append(edge)
-    return tuple(kept)
+    chosen: dict[frozenset[str], IacEdge] = {}
+    # One edge per pair: an event source wins (its direction is the real one), then
+    # whichever direction sorts first.
+    for edge in sorted(edges, key=lambda e: (e.kind != "event", e.source, e.target, e.kind)):
+        chosen.setdefault(frozenset((edge.source, edge.target)), edge)
+    return tuple(sorted(chosen.values(), key=lambda e: (e.source, e.target, e.kind)))

@@ -1,0 +1,107 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: SAM app - API, HTTP API, queue, topic, bucket, table and stream events, policy templates
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    Environment:
+      Variables:
+        TABLE: !Ref Table
+Resources:
+  RestApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+  Http:
+    Type: AWS::Serverless::HttpApi
+  Table:
+    Type: AWS::Serverless::SimpleTable
+  Jobs:
+    Type: AWS::SQS::Queue
+  Alerts:
+    Type: AWS::SNS::Topic
+  Uploads:
+    Type: AWS::S3::Bucket
+  Events:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      ShardCount: 1
+  Deps:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: layer/
+  Handler:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.handler
+      CodeUri: src/
+      Layers:
+        - !Ref Deps
+      Events:
+        Get:
+          Type: Api
+          Properties:
+            Path: /items
+            Method: get
+            RestApiId: !Ref RestApi
+        Any:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Http
+        Poll:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Jobs.Arn
+        Notify:
+          Type: SNS
+          Properties:
+            Topic: !Ref Alerts
+        Put:
+          Type: S3
+          Properties:
+            Bucket: !Ref Uploads
+            Events: s3:ObjectCreated:*
+        Stream:
+          Type: Kinesis
+          Properties:
+            Stream: !GetAtt Events.Arn
+            StartingPosition: LATEST
+        Nightly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Table
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt Jobs.QueueName
+        - S3ReadPolicy:
+            BucketName: !Ref Uploads
+        - AWSLambdaBasicExecutionRole
+  Reporter:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: report.handler
+      CodeUri: src/
+      Events:
+        Implicit:
+          Type: Api
+          Properties:
+            Path: /report
+            Method: get
+  Workflow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      DefinitionUri: flow.asl.json
+      DefinitionSubstitutions:
+        HandlerArn: !GetAtt Handler.Arn
+      Events:
+        Hourly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+  Shared:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: https://example.invalid/shared.yaml

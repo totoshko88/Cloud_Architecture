@@ -151,6 +151,15 @@ ROLE_SCOPE: dict[str, str] = {
     "sec": "regional",
     "llm_platform": "regional",
     "ecr": "regional",
+    # 1.19.0 IaC draw roles (constants.EXTENDED_RESOURCE_TYPES): managed services
+    # reached through regional endpoints. ECS / Container Apps are a regional
+    # control plane (like managed_k8s in the regional column), never forced into
+    # a subnet; a task's ENI is not drawn.
+    "dynamodb": "regional",
+    "sns": "regional",
+    "api_gateway": "regional",
+    "ecs": "regional",
+    "step_functions": "regional",
     # 1.13.0 feedback (A): three mapping-coverage roles. Neptune is a graph DB
     # inside the network boundary; OpenSearch and ACM are regional managed
     # services. Aliases carry the same scope.

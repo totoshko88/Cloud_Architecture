@@ -34,7 +34,12 @@
         "dns",
         "waf",
         "lb",
-        "cache"
+        "cache",
+        "dynamodb",
+        "sns",
+        "api_gateway",
+        "ecs",
+        "step_functions"
       ]
     },
     "native_type": { "type": "string", "minLength": 1 },

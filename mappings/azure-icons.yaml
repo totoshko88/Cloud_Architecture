@@ -167,6 +167,17 @@ resources:
     icon_id: azure2.event_grid_topics
     brand_hex: "#0078D4"
     style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/integration/Event_Grid_Topics.svg"
+  # 1.19.0 IaC roles: the pub/sub topic role (`sns`) is an Event Grid topic on Azure
+  # (same built-in glyph as `eventbridge`), and the container-service role (`ecs`)
+  # is Azure Container Instances (the built-in azure2 glyph, no icon pack needed).
+  sns:
+    icon_id: azure2.event_grid_topics
+    brand_hex: "#0078D4"
+    style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/integration/Event_Grid_Topics.svg"
+  ecs:
+    icon_id: azure2.container_instances
+    brand_hex: "#0078D4"
+    style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/containers/Container_Instances.svg"
   dns:
     icon_id: azure2.dns_zones
     brand_hex: "#0078D4"

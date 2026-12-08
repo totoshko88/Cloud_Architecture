@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from rule_engine.constants import RESOURCE_TYPES, resolve_bundled_dir
+from rule_engine.constants import DRAW_ROLES, resolve_bundled_dir
 from rule_engine.iac.limits import IngestError
 
 #: The row kinds a type can have (the one key each row carries).
@@ -46,8 +46,8 @@ def _row(provider: str, native: str, raw: Any) -> TypeRow:
     if kind != "role":
         return TypeRow(kind=kind)
     role, domain = str(raw["role"]), str(raw.get("domain", ""))
-    if role not in RESOURCE_TYPES:
-        raise IngestError(f"{where}: role {role!r} is not one of the 16 roles")
+    if role not in DRAW_ROLES:
+        raise IngestError(f"{where}: role {role!r} is not a draw role")
     if not domain.isidentifier():
         raise IngestError(f"{where}: a role row needs a `domain` (a file stem)")
     return TypeRow(kind="role", role=role, domain=domain)

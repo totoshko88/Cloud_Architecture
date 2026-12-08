@@ -23,7 +23,7 @@ import pytest
 
 from rule_engine import cli as lint_cli
 from rule_engine import snapshot_gate
-from rule_engine.constants import RESOURCE_TYPES
+from rule_engine.constants import DRAW_ROLES
 from rule_engine.draw_cli import generate
 from rule_engine.iac import bicep_arm
 from rule_engine.iac import cli as ingest_cli
@@ -602,7 +602,7 @@ def test_every_azure_row_is_a_known_role_and_agrees_with_the_terminology() -> No
     for native, row in rows.items():
         if row.kind != "role":
             continue
-        assert row.role in RESOURCE_TYPES, native
+        assert row.role in DRAW_ROLES, native
         resolved = resolve_resource_type(native.split(":")[0], "azure")
         assert resolved in (None, row.role), (native, resolved, row.role)
 

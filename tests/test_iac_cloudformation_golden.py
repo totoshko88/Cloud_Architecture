@@ -20,7 +20,7 @@ import pytest
 
 from rule_engine import cli as lint_cli
 from rule_engine import snapshot_gate
-from rule_engine.constants import RESOURCE_TYPES
+from rule_engine.constants import DRAW_ROLES
 from rule_engine.draw_cli import generate
 from rule_engine.iac import cli as ingest_cli
 from rule_engine.iac.typemap import load_type_map
@@ -34,6 +34,9 @@ NAMES = (
     "cfn-2-web-tier.json",
     "cfn-3-unmapped.yaml",
     "cfn-4-conditions.yaml",
+    "cfn-6-roles.yaml",
+    "sam-1-serverless.yaml",
+    "sam-2-list-transform.json",
 )
 REGION = "us-east-1"
 
@@ -126,7 +129,7 @@ def test_unmapped_types_are_never_drawn(tmp_path: Path) -> None:
         for p in snapshot_dir(tmp_path).glob("*.json")
         if p.name != "failures.json"
     )
-    for native in ("DynamoDB", "SNS", "ApiGateway"):
+    for native in ("Kinesis", "EventBus", "AppSync"):
         assert native not in text
 
 
@@ -149,7 +152,7 @@ def test_ingest_prints_an_unmapped_summary_on_stderr(
         ]
     )
     err = capsys.readouterr().err
-    assert "unmapped: Events (AWS::DynamoDB::Table)" in err
+    assert "unmapped: Events (AWS::Kinesis::Stream)" in err
     assert "3 drawn, 5 not drawn" in err
 
 
@@ -214,7 +217,7 @@ def test_every_role_row_is_a_known_role_and_agrees_with_the_terminology() -> Non
     for native, row in rows.items():
         if row.kind != "role":
             continue
-        assert row.role in RESOURCE_TYPES, native
+        assert row.role in DRAW_ROLES, native
         resolved = resolve_resource_type(native, "aws")
         assert resolved in (None, row.role), (native, resolved, row.role)
 

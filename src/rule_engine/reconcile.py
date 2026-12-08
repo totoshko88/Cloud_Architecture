@@ -70,7 +70,7 @@ from typing import (
     Any,
 )
 
-from rule_engine.constants import PROVIDERS, RESOURCE_TYPES, resolve_bundled_dir, seed_icons
+from rule_engine.constants import DRAW_ROLES, PROVIDERS, resolve_bundled_dir, seed_icons
 from rule_engine.identity import flat
 from rule_engine.normalizer import resolve_resource_type
 from rule_engine.snapshot_gate import is_failures_file
@@ -94,7 +94,7 @@ __all__ = [
 # resource types plus the seven presentation roles. Identical (by the
 # ``test_resource_types`` contract) to the role set declared in
 # ``mappings/roles.yaml``, so a role returned here is always a drawable role.
-_VALID_ROLES = frozenset(RESOURCE_TYPES)
+_VALID_ROLES = frozenset(DRAW_ROLES)
 
 # Native-type field aliases, matched by their :func:`flat` spelling so a
 # PascalCase SDK response (``ResourceType``, ``Type``, ``Kind``) resolves like
