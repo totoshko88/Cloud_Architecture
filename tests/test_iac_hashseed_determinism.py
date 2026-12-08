@@ -1,6 +1,6 @@
 """The ingest and the diagram drawn from it must not depend on ``PYTHONHASHSEED``.
 
-One subprocess per seed ingests every CloudFormation, Terraform JSON and ARM (Bicep) fixture, draws each Snapshot
+One subprocess per seed ingests every CloudFormation, SAM, Terraform JSON and ARM (Bicep) fixture, draws each Snapshot
 (without the raster export, and with the topology when the template has a VPC) and hashes every byte written; the digests must be
 equal. Modelled on ``tests/test_lint_hashseed_determinism.py``.
 """
@@ -27,6 +27,7 @@ import json
 
 digest = hashlib.sha256()
 cases = [("cloudformation", t) for t in sorted(Path(sys.argv[1]).glob("cfn-*"))]
+cases += [("cloudformation", t) for t in sorted(Path(sys.argv[1]).glob("sam-*"))]
 cases += [("terraform", t) for t in sorted(Path(sys.argv[2]).glob("tf-*.json"))]
 cases += [("bicep", t) for t in sorted(Path(sys.argv[3]).glob("bicep-*.json"))]
 for source, template in cases:

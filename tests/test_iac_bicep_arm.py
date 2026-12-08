@@ -40,6 +40,7 @@ NAMES = (
     "bicep-3-nested-deployment.json",
     "bicep-4-copy-condition.json",
     "bicep-5-secrets.json",
+    "bicep-6-roles.json",
 )
 REGION = "westeurope"
 LIMITS = Limits()
@@ -250,7 +251,7 @@ def test_classic_template_edges_roles_and_topology(tmp_path: Path) -> None:
     assert "serverless-sites-func-worker" in _resource_ids(tmp_path)  # kind functionapp
     reasons = _reasons(tmp_path)
     assert reasons["sites/app-portal"] == "unmapped"  # a plain web app has no role
-    assert reasons["databaseAccounts/cosmos-main"] == "unmapped"
+    assert "databaseAccounts/cosmos-main" not in reasons  # drawn since the dynamodb role
     assert reasons["networkInterfaces/nic-web"] == "ignored"
     assert reasons["servers/sql-main/databases/appdb"] == "ignored"
     topo = _json(tmp_path / "topology.json")
@@ -539,7 +540,7 @@ def test_strict_types_exits_2_on_an_unmapped_type(tmp_path: Path) -> None:
 
 
 def test_all_unmapped_writes_nothing(tmp_path: Path) -> None:
-    doc = _template([{"type": "Microsoft.DocumentDB/databaseAccounts", "name": "c"}])
+    doc = _template([{"type": "Microsoft.EventHub/namespaces", "name": "c"}])
     assert "nothing to write" in _ingest_error(tmp_path, _write(tmp_path, doc))
 
 
@@ -617,13 +618,10 @@ def test_common_azure_types_are_handled() -> None:
 
 
 #: Of the 40 above: drawn with a role, and left without a row (reported as unmapped).
-COMMON_DRAWN = 15
+COMMON_DRAWN = 18
 COMMON_UNHANDLED = [
-    "Microsoft.ApiManagement/service",
-    "Microsoft.App/containerApps",
     "Microsoft.CognitiveServices/accounts",  # only its openai / aiservices kinds have a role
     "Microsoft.ContainerRegistry/registries",
-    "Microsoft.DocumentDB/databaseAccounts",
     "Microsoft.EventHub/namespaces",
     "Microsoft.Network/azureFirewalls",
     "Microsoft.Network/bastionHosts",

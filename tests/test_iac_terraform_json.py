@@ -37,6 +37,7 @@ NAMES = (
     "tf-3-modules.json",
     "tf-4-count-for-each.json",
     "tf-5-secrets.json",
+    "tf-6-roles.json",
 )
 REGION = "us-east-1"
 LIMITS = Limits()
@@ -176,7 +177,11 @@ def test_plan_and_state_of_one_stack_agree(tmp_path: Path) -> None:
         ("aws_lb.web", "aws_instance.web", "via-plumbing"),
         ("aws_sqs_queue.jobs", "aws_lambda_function.worker", "via-plumbing"),
     }
-    assert _pairs(tmp_path / "p") == expected
+    # The plan's configuration references the table; the state's `dependencies` of
+    # the worker do not list it, so only the plan draws that edge.
+    assert _pairs(tmp_path / "p") == expected | {
+        ("aws_lambda_function.worker", "aws_dynamodb_table.sessions", "reference")
+    }
     assert _pairs(tmp_path / "s") == expected
     plan_topo = _json(tmp_path / "p" / "topology.json")
     state_topo = _json(tmp_path / "s" / "topology.json")
@@ -199,7 +204,7 @@ def test_plan_notes_data_sources_and_planned_deletes(tmp_path: Path) -> None:
         ("data.aws_ami.base", "data-source"),
     }
     reasons = {f["address"]: f["reason"] for f in failures["failures"]}
-    assert reasons["aws_dynamodb_table.sessions"] == "unmapped"
+    assert "aws_dynamodb_table.sessions" not in reasons  # drawn since the dynamodb role
     assert reasons["aws_lb_listener.http"] == "plumbing"
     assert reasons["aws_vpc.main"] == "container"
     assert reasons["aws_iam_role.worker"] == "ignored"
@@ -381,16 +386,11 @@ def test_common_terraform_types_are_handled() -> None:
     assert len(COMMON_40) == 40
     drawn = [t for t in COMMON_40 if t in rows and rows[t].kind == "role"]
     handled = [t for t in COMMON_40 if t in rows]
-    assert len(drawn) == 16, drawn
-    # Unmapped: no role in the 16-role vocabulary yet (phase 6).
-    assert sorted(set(COMMON_40) - set(handled)) == [
-        "aws_api_gateway_rest_api",
-        "aws_dynamodb_table",
-        "aws_ecs_cluster",
-        "aws_ecs_service",
-        "aws_ecs_task_definition",
-        "aws_sns_topic",
-    ]
+    assert len(drawn) == 21, drawn
+    # Phase 6 added dynamodb, sns, api_gateway and ecs roles: every type of the list
+    # now has a row (the task definition is plumbing, not a node).
+    assert sorted(set(COMMON_40) - set(handled)) == []
+    assert len(handled) == 40
 
 
 # --------------------------------------------------------------------------- #

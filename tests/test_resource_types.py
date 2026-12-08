@@ -62,11 +62,17 @@ def test_resource_type_vocabulary_is_one_set() -> None:
     assert len(C.RESOURCE_TYPES) == 16
     assert constants_set == set(C.NEUTRAL_RESOURCE_TYPES) | set(C.DIAGRAM_ROLE_TYPES)
 
-    assert schema_set == constants_set, (
-        "schema resource_type.enum and constants.RESOURCE_TYPES disagree: "
-        f"only in schema={schema_set - constants_set}, "
-        f"only in constants={constants_set - schema_set}"
+    # 1.19.0: the schema enum is the 16 core types plus the five extended draw roles.
+    assert len(C.EXTENDED_RESOURCE_TYPES) == 5
+    assert not set(C.EXTENDED_RESOURCE_TYPES) & constants_set
+    assert C.DRAW_ROLES == C.RESOURCE_TYPES + C.EXTENDED_RESOURCE_TYPES
+    draw_set = set(C.DRAW_ROLES)
+    assert schema_set == draw_set, (
+        "schema resource_type.enum and constants.DRAW_ROLES disagree: "
+        f"only in schema={schema_set - draw_set}, "
+        f"only in constants={draw_set - schema_set}"
     )
+    assert set(C.EXTENDED_RESOURCE_TYPES) <= roles_set, "extended roles need a roles.yaml entry"
     # roles.yaml must include all 16 core roles; it may have additional extended
     # roles for AWS-specific services beyond the core set.
     missing_core_roles = constants_set - roles_set
