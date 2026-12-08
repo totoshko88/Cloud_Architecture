@@ -319,9 +319,9 @@ def _suffixes(decl: _Decl, address: str, limits: Limits) -> tuple[list[str], lis
 # --------------------------------------------------------------------------- #
 
 
-def _walk_strings(value: Any, iterators: list[str]) -> Iterable[str]:
+def _walk_strings(name: str, value: Any, iterators: list[str]) -> Iterable[str]:
     """Every string under ``value`` (iteration names of ``dynamic`` blocks go to ``iterators``)."""
-    stack: list[tuple[str, Any]] = [("", value)]
+    stack: list[tuple[str, Any]] = [(name, value)]
     while stack:
         key, obj = stack.pop()
         if isinstance(obj, dict):
@@ -356,7 +356,7 @@ def body_references(body: dict[str, Any]) -> list[str]:
         _expression_text(s)
         for key, value in sorted(body.items())
         if key not in _NO_REF_KEYS and key != "__is_block__"
-        for s in _walk_strings(value, iterators)
+        for s in _walk_strings(key, value, iterators)
     ]
     local_names = set(iterators)
     for text in texts:

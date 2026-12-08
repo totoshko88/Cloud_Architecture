@@ -498,7 +498,7 @@ def document_kind(doc: Any) -> str:
         return "state"
     if "resource" in doc:
         raise IngestError(
-            "Terraform configuration JSON: pass it with a .tf.json file name or a directory"
+            "Terraform HCL JSON (*.tf.json): pass it with a .tf.json file name or a directory"
         )
     raise IngestError("not a Terraform plan or state JSON document")
 
