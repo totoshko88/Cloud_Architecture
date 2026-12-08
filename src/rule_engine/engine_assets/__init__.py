@@ -21,6 +21,7 @@ PNG brand mark is inlined as ``image/png`` rather than mislabelled
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 #: Directory holding the bundled assets (this package).
@@ -45,14 +46,31 @@ def bundled_path(rel: str) -> Path | None:
     return None
 
 
+#: Environment variable naming the directory ``assets/...`` paths resolve under.
+ASSET_ROOT_ENV = "RULE_ENGINE_ASSET_ROOT"
+
+
+def asset_root(root: str | Path | None = None) -> Path:
+    """The directory vendor assets resolve under, read fresh on every call.
+
+    Priority: the explicit ``root``, then the ``RULE_ENGINE_ASSET_ROOT``
+    environment variable (when non-empty), then the current working directory.
+    Nothing is cached, so a caller can set the variable (or change directory)
+    at any time."""
+    if root is not None:
+        return Path(root)
+    env = os.environ.get(ASSET_ROOT_ENV, "")
+    return Path(env) if env else Path.cwd()
+
+
 def locate_asset(rel: str, root: str | Path | None = None) -> Path | None:
     """Resolve an ``assets/...`` path: ``root``/``rel`` if present, else the bundled copy.
 
-    ``root`` defaults to the current working directory (the workspace root the
-    builders and exporter read assets from). Returns ``None`` when neither
-    exists.
+    ``root`` defaults to :func:`asset_root` (``RULE_ENGINE_ASSET_ROOT``, else the
+    current working directory the builders and exporter read assets from).
+    Returns ``None`` when neither exists.
     """
-    base = Path(root) if root is not None else Path.cwd()
+    base = asset_root(root)
     cand = base / rel
     if cand.is_file():
         return cand
@@ -85,4 +103,12 @@ def sniff_mime(data: bytes, name: str = "") -> str:
     }.get(suffix, "application/octet-stream")
 
 
-__all__ = ["BUNDLED_ROOT", "BUNDLED_PREFIXES", "bundled_path", "locate_asset", "sniff_mime"]
+__all__ = [
+    "ASSET_ROOT_ENV",
+    "asset_root",
+    "BUNDLED_ROOT",
+    "BUNDLED_PREFIXES",
+    "bundled_path",
+    "locate_asset",
+    "sniff_mime",
+]

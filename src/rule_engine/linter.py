@@ -1532,12 +1532,39 @@ def _container_style_providers(a: Artifact) -> list[str]:
     """The provider profile(s) a diagram's containers are judged against.
 
     The first whitespace token of the title cell names the provider
-    (``aws Quick Partner Data — …``); a title naming none (``multicloud …``, or
-    no title) is judged against all five profiles."""
+    (``aws Quick Partner Data — …``). A title naming none (``multicloud …``, or
+    no title) is judged against the providers whose icons are drawn on the
+    canvas (``_canvas_providers``); a canvas with no derivable provider is
+    judged against none, so a neutral dashed box is never taken for, say,
+    ``kubernetes.boundary``."""
     from rule_engine.constants import PROVIDERS
 
     token = ((a.title_cell or "").split() or [""])[0].lower()
-    return [token] if token in PROVIDERS else list(PROVIDERS)
+    return [token] if token in PROVIDERS else _canvas_providers(a)
+
+
+def _canvas_providers(a: Artifact) -> list[str]:
+    """Providers (in ``PROVIDERS`` order) whose icon reverse index holds at least
+    one icon drawn on the canvas. Empty when no drawn icon belongs to a provider."""
+    from rule_engine import reconcile
+    from rule_engine.constants import PROVIDERS
+
+    signatures = {
+        sig
+        for sig in (reconcile._drawn_signature(r) for r in getattr(a, "icon_refs", None) or [])
+        if sig is not None
+    }
+    if not signatures:
+        return []
+    found: list[str] = []
+    for provider in PROVIDERS:
+        try:
+            reverse = reconcile._reverse_role_index(provider)
+        except Exception:
+            continue
+        if any(sig in reverse for sig in signatures):
+            found.append(provider)
+    return found
 
 
 def _check_container_style(a: Artifact):

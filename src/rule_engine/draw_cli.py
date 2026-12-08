@@ -918,7 +918,7 @@ def generate(
         try:
             from rule_engine.export_raster import export_one
 
-            png = export_one(drawio_path, repo_root=Path.cwd(), drawio=drawio)
+            png = export_one(drawio_path, repo_root=None, drawio=drawio)
             result["raster"] = str(png)
         except Exception as exc:  # noqa: BLE001 - export is best-effort
             # A missing/failed draw.io CLI (or a missing vendor asset) never

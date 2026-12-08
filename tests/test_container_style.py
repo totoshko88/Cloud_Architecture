@@ -18,6 +18,7 @@ from rule_engine import icon_resolver
 from rule_engine.cli import parse_artifacts
 from rule_engine.constants import PROVIDERS
 from rule_engine.geometry import Box, DiagramGeometry
+from rule_engine.icon_refs import IconRef
 from rule_engine.linter import Artifact, lint
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -153,12 +154,46 @@ def test_multicloud_title_checks_all_providers():
     bad = vnet.replace(f"strokeColor={stroke}", "strokeColor=#000000")
     g = _geo(boundary_vnet=bad)
     base = dict(kind="diagram", node_names=[], geometry=g)
-    multi = lint(Artifact(title_cell="multicloud x — a / b | 2026-10-06 | v1", **base))
+    # 1.19.0: a title with no provider token is judged against the providers
+    # whose icons are drawn, so the canvas carries one Azure icon.
+    azure_icon = IconRef("n1", "azure2", "img/lib/azure2/networking/Virtual_Networks.svg")
+    multi = lint(Artifact(title_cell="multicloud x — a / b | 2026-10-06 | v1", icon_refs=[azure_icon], **base))
     hits = [f for f in multi["findings"] if f["rule"] == "container-style"]
     assert len(hits) == 1 and hits[0]["severity"] == "ERROR"
     assert hits[0]["reason"].startswith("azure.network_boundary:strokeColor")
     aws_only = lint(Artifact(title_cell="aws x — a / b | 2026-10-06 | v1", **base))
     assert not [f for f in aws_only["findings"] if f["rule"] == "container-style"]
+
+
+def _k8s_lane_artifact(title, icon_refs):
+    # A neutral dashed borderless lane has the kubernetes.boundary signature.
+    lane = _style("kubernetes", "boundary").replace("#326CE5", "#000000")
+    g = _geo(lane=lane)
+    return Artifact(
+        title_cell=title, kind="diagram", node_names=[], geometry=g, icon_refs=icon_refs
+    )
+
+
+def _art_hits(art):
+    return [f for f in lint(art)["findings"] if f["rule"] == "container-style"]
+
+
+def test_untitled_canvas_without_vendor_icons_judges_no_container():
+    # 1.19.0 (FB-23): no provider token and no derivable provider -> a neutral
+    # dashed lane is not a kubernetes.boundary.
+    assert _art_hits(_k8s_lane_artifact("lanes x — a / b | 2026-10-06 | v1", [])) == []
+    assert _art_hits(_k8s_lane_artifact("", [])) == []
+
+
+def test_untitled_canvas_with_only_aws_icons_never_matches_kubernetes():
+    aws = IconRef("n1", "image", "assets/vendor/aws-icons/x/Arch_Amazon-Simple-Storage-Service_48.svg")
+    assert _art_hits(_k8s_lane_artifact("lanes x", [aws])) == []
+
+
+def test_title_provider_token_still_wins_over_canvas_icons():
+    art = _k8s_lane_artifact("kubernetes x — a / b | 2026-10-06 | v1", [])
+    hits = _art_hits(art)
+    assert len(hits) == 1 and hits[0]["reason"].startswith("kubernetes.boundary:strokeColor")
 
 
 def test_closest_candidate_is_named_on_a_shared_signature():
