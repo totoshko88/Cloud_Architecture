@@ -12,19 +12,24 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import random
 from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from rule_engine.constants import DRAW_ROLES, EXTENDED_RESOURCE_TYPES
 from rule_engine.draw import LANE_OF, lane_of
 from rule_engine.iac import cli as ingest_cli
 from rule_engine.iac.cloudformation import parse_text
+from rule_engine.iac.emit import build_plan
 from rule_engine.iac.limits import Limits
+from rule_engine.iac.model import IacGraph
 from rule_engine.iac.typemap import load_type_map
 from rule_engine.icon_resolver import resolve_icon
-from rule_engine.layout.base import ROLE_SCOPE, LANES
+from rule_engine.layout.base import LANES, ROLE_SCOPE
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "iac" / "cloudformation"
 LIMITS = Limits()
@@ -192,3 +197,50 @@ Resources:
     by = {r.address: r for r in resources}
     assert by["F"].refs == ("Table",)
     assert by["S"].refs == ()
+
+
+# --------------------------------------------------------------------------- #
+# Properties
+# --------------------------------------------------------------------------- #
+
+_EVENT_PROP = {
+    "Api": ("AWS::Serverless::Api", "RestApiId"),
+    "HttpApi": ("AWS::Serverless::HttpApi", "ApiId"),
+    "SQS": ("AWS::SQS::Queue", "Queue"),
+    "SNS": ("AWS::SNS::Topic", "Topic"),
+    "S3": ("AWS::S3::Bucket", "Bucket"),
+}
+
+
+@st.composite
+def _sam_templates(draw: st.DrawFn) -> dict[str, Any]:
+    kinds = draw(st.lists(st.sampled_from(sorted(_EVENT_PROP)), min_size=1, max_size=5))
+    resources: dict[str, Any] = {}
+    events: dict[str, Any] = {}
+    for i, kind in enumerate(kinds):
+        rtype, prop = _EVENT_PROP[kind]
+        resources[f"Src{i}"] = {"Type": rtype}
+        target: Any = (
+            {"Ref": f"Src{i}"} if draw(st.booleans()) else {"Fn::GetAtt": [f"Src{i}", "Arn"]}
+        )
+        events[f"E{i}"] = {"Type": kind, "Properties": {prop: target}}
+    resources["Fn"] = {"Type": "AWS::Serverless::Function", "Properties": {"Events": events}}
+    return {"Transform": "AWS::Serverless-2016-10-31", "Resources": resources}
+
+
+@given(template=_sam_templates(), seed=st.integers(0, 10_000))
+def test_sam_event_edges_run_source_to_function_in_any_order(
+    template: dict[str, Any], seed: int
+) -> None:
+    def edges_of(doc: dict[str, Any]) -> list[tuple[str, str, str]]:
+        resources, _ = parse_text(json.dumps(doc), "t.json", LIMITS)
+        graph = IacGraph(resources=tuple(resources))
+        plan = build_plan(graph, load_type_map("aws"), "b", "r", "2026-01-01_0000")
+        return [(e["source"], e["target"], e["kind"]) for e in json.loads(plan.relationships)]
+
+    expected = sorted((f"Src{i}", "Fn", "event") for i in range(len(template["Resources"]) - 1))
+    assert edges_of(template) == expected
+    events = list(template["Resources"]["Fn"]["Properties"]["Events"].items())
+    random.Random(seed).shuffle(events)
+    template["Resources"]["Fn"]["Properties"]["Events"] = dict(events)
+    assert edges_of(template) == expected
