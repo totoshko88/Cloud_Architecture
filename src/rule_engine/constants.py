@@ -147,6 +147,9 @@ CONTAINER_KINDS: tuple[str, ...] = (
     # from the container-padding vertical spill. Default-inert: no shipped golden
     # declares it, so every golden `.drawio` stays byte-identical.
     "edge_lane",
+    # 1.19.0 (FB-08): the outer "AWS Cloud" group that encloses accounts. A
+    # boundary-ONLY kind declared by the aws profile only.
+    "aws_cloud",
 )
 
 #: The two container kinds EVERY profile must declare (Requirement 2 AC6). The

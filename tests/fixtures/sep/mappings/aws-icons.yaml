@@ -636,7 +636,7 @@ containers:
     icon_id: mxgraph.aws4.group_security_group
     brand_hex: "#232F3E"
     # Public subnet — padlock group icon, green fill #F2F6E8.
-    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#248814;fontSize=12;html=1"
+    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;fillColor=#F2F6E8;strokeColor=#7AA116;dashed=0;verticalAlign=top;align=left;spacingLeft=30;fontColor=#1D6B0E;fontSize=12;html=1"
   on_premises:
     icon_id: mxgraph.aws4.group_corporate_data_center
     brand_hex: "#232F3E"
