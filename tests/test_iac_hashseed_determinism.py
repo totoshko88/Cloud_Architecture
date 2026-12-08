@@ -67,15 +67,16 @@ def _digest(seed: str) -> str:
 
 
 def test_fixtures_exist() -> None:
-    assert len(list(FIXTURES.glob("cfn-*"))) == 5
+    assert len(list(FIXTURES.glob("cfn-*"))) == 6
+    assert len(list(FIXTURES.glob("sam-*"))) == 2
 
 
 def test_terraform_fixtures_exist() -> None:
-    assert len(list(TERRAFORM.glob("tf-*.json"))) == 5
+    assert len(list(TERRAFORM.glob("tf-*.json"))) == 6
 
 
 def test_bicep_fixtures_exist() -> None:
-    assert len(list(BICEP.glob("bicep-*.json"))) == 5
+    assert len(list(BICEP.glob("bicep-*.json"))) == 6
 
 
 def test_ingest_and_draw_are_byte_identical_across_hash_seeds() -> None:
