@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from rule_engine.iac import bicep_arm, cloudformation, terraform_hcl, terraform_json
+from rule_engine.iac.aggregate import DEFAULT_MIN_SIZE, Aggregate, aggregate
 from rule_engine.iac.emit import (
     DEFAULT_STAMP,
     EmitResult,
@@ -27,7 +28,8 @@ from rule_engine.iac.limits import (
     Limits,
 )
 from rule_engine.iac.model import IacGraph
-from rule_engine.iac.typemap import load_type_map
+from rule_engine.iac.split import MODES, SplitResult, write_split
+from rule_engine.iac.typemap import TypeRow, load_type_map
 
 EXIT_OK = 0
 EXIT_ERROR = 2
@@ -78,6 +80,26 @@ def _parser() -> argparse.ArgumentParser:
         help="also write topology.json (VPC / subnet containers and node placement) "
         "for `rule-engine-draw --topology`",
     )
+    p.add_argument(
+        "--aggregate",
+        action="store_true",
+        help="collapse same-type resources with the same neighbours into one counted node "
+        "(`aws_instance.web[0..11] x12`); members are listed in failures.json",
+    )
+    p.add_argument(
+        "--aggregate-min",
+        type=int,
+        default=DEFAULT_MIN_SIZE,
+        metavar="N",
+        help=f"smallest group --aggregate collapses (default {DEFAULT_MIN_SIZE}, at least 2)",
+    )
+    p.add_argument(
+        "--split",
+        choices=MODES,
+        default=None,
+        help="write one Snapshot per VPC or Terraform module under parts/, a summary Snapshot "
+        "and split-index.json; auto does so only above the 50-node landscape cap",
+    )
     p.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
     p.add_argument("--max-resources", type=int, default=DEFAULT_MAX_RESOURCES)
     return p
@@ -94,6 +116,53 @@ def _summary(result: EmitResult) -> list[str]:
             lines.append(f"  unmapped: {d.address} ({d.native_type})")
     lines.append(f"  details: {result.snapshot_dir / 'failures.json'}")
     return lines
+
+
+def _aggregate_lines(found: tuple[Aggregate, ...]) -> list[str]:
+    if not found:
+        return []
+    total = sum(len(a.members) for a in found)
+    lines = [f"  aggregated: {total} resource(s) into {len(found)} node(s)"]
+    return lines + [f"    {a.address} <- {len(a.members)} member(s)" for a in found]
+
+
+def _print_split(result: SplitResult) -> None:
+    for _, res in result.parts:
+        print(res.snapshot_dir)
+        print(res.relationships_path)
+        if res.topology_path is not None:
+            print(res.topology_path)
+    print(result.summary.snapshot_dir)
+    print(result.summary.relationships_path)
+    print(result.index_path)
+    lines = [
+        f"rule-engine-ingest: split into {len(result.parts)} part(s) plus a summary, "
+        f"{result.cross_edges} edge(s) cross groups",
+        f"  index: {result.index_path}",
+    ]
+    print("\n".join([*lines, *(f"  warning: {w}" for w in result.warnings)]), file=sys.stderr)
+
+
+def _run_split(
+    args: argparse.Namespace,
+    graph: IacGraph,
+    rows: dict[str, TypeRow],
+    out: Path,
+    ids: tuple[str, str, str],
+    kind: tuple[str, str],
+) -> int | None:
+    """Exit code of a split run, or ``None`` when ``--split auto`` found nothing to split."""
+    split = write_split(graph, rows, out, ids, args.topology, kind[0], kind[1], args.split)
+    if split is None:
+        print(
+            "rule-engine-ingest: --split auto: within the node cap or no VPC / module to "
+            "split by; writing one Snapshot",
+            file=sys.stderr,
+        )
+        return None
+    _print_split(split)
+    unmapped = [d for _, r in split.parts for d in r.plan.not_drawn if d.reason == "unmapped"]
+    return EXIT_ERROR if args.strict_types and unmapped else EXIT_OK
 
 
 def _provider(chosen: str | None, source: str) -> str:
@@ -131,8 +200,16 @@ def _run(args: argparse.Namespace) -> int:
     provider = _provider(args.provider, source)
     rows = load_type_map(provider)
     graph = _parse(source, [Path(x) for x in args.input], limits, sorted(rows))
+    found: tuple[Aggregate, ...] = ()
+    if args.aggregate:
+        graph, found = aggregate(graph, rows, args.aggregate_min)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.split is not None:
+        done = _run_split(args, graph, rows, out, (boundary, region, stamp), (source, provider))
+        if done is not None:
+            print("\n".join(_aggregate_lines(found)), file=sys.stderr)
+            return done
     result = write_snapshot(
         graph, rows, out, boundary, region, stamp, args.topology, source, provider
     )
@@ -140,7 +217,7 @@ def _run(args: argparse.Namespace) -> int:
     print(result.relationships_path)
     if result.topology_path is not None:
         print(result.topology_path)
-    print("\n".join(_summary(result)), file=sys.stderr)
+    print("\n".join([*_summary(result), *_aggregate_lines(found)]), file=sys.stderr)
     unmapped = [d for d in result.plan.not_drawn if d.reason == "unmapped"]
     return EXIT_ERROR if args.strict_types and unmapped else EXIT_OK
 

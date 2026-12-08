@@ -20,6 +20,8 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
 | `--stamp YYYY-MM-DD_HHMM` | Folder stamp. Default is the fixed `2026-01-01_0000`, never the clock, so output is reproducible. |
 | `--strict-types` | Exit 2 when any resource type is unmapped. |
 | `--topology` | Also write `topology.json` (VPC and subnet containers and which node sits in which) when the template declares a VPC. Off by default. |
+| `--aggregate`, `--aggregate-min N` | Collapse same-type resources with the same neighbours into one counted node (see [Large inputs](#large-inputs)). Off by default; groups of `N` or more (default 3, at least 2). |
+| `--split auto\|vpc\|module` | Write one Snapshot per VPC or Terraform module plus a summary and an index (see [Large inputs](#large-inputs)). Off by default. |
 | `--max-bytes`, `--max-resources` | Input budgets (10 MiB, 5000). |
 
 Exit codes: `0` written, `2` usage error, unsafe or over-budget input, or `--strict-types` with an unmapped type. A summary goes to stderr; the paths of the Snapshot and of `relationships.json` go to stdout.
@@ -149,6 +151,36 @@ rule-engine-ingest --from terraform --input network.tf --input app.tf --out out/
 ### HCL versus plan JSON of the same stack
 
 `tests/fixtures/iac/terraform-hcl/web-tier/` is the stack of `tests/fixtures/iac/terraform/tf-1-plan-web-tier.json` written as HCL. Both give the same 9 drawn nodes, the same 6 edges, the same topology and the same `failures` list. They differ in the notes (a plan knows its `planned-delete`; the HCL has the `module-not-expanded` call) and in the digests (a plan holds computed values, a configuration holds expressions), so a digest is only comparable between two runs of the same format. What HCL cannot know: computed ids and ARNs, the real number of instances behind `count = var.n` or `for_each = local.x`, anything a module creates, and which `count` expression is true.
+
+## Large inputs
+
+`rule-engine-draw --type landscape` refuses a Snapshot of more than 50 role-bearing resources (`SnapshotSplitRequired`). Two opt-in flags of `rule-engine-ingest` bring a large template or plan under that cap. Without them nothing changes: the output and every golden are byte-identical.
+
+```bash
+rule-engine-ingest --from terraform --input plan.json --out out/ --aggregate
+rule-engine-ingest --from terraform --input plan.json --out out/ --aggregate --split auto --topology
+```
+
+**`--aggregate`.** Resources are grouped by one deterministic key: the native type plus the resources they reference, the resources that feed them (SAM events) and the resources that reference them. Subnet and VPC references are part of that, so members of a group share a container. A group of 3 or more (`--aggregate-min`) becomes one node whose id is its label: `aws_instance.web[0..11] x12` when the members are one indexed resource, else `<first member> x<N>` (members in natural order, so `[2]` sorts before `[10]`). The node keeps the members' common tags and carries a digest of their digests; edges, the topology and `relationships.json` see only the aggregate. Every member stays on record: `failures.json` has one note per member, reason `aggregated`, detail `member of <aggregate id>`, and the stderr summary lists each aggregate. Limit: one pass, so members whose neighbours are themselves aggregated are not merged (their raw neighbour ids differ); two groups with the same type but different neighbours stay two nodes.
+
+**`--split`.** With `auto` nothing happens unless the drawn count (after `--aggregate`) is over the landscape cap of 50; `vpc` and `module` always split when they find two groups. `auto` tries `vpc` first (the same VPC and subnet reading as `--topology`), then `module` (Terraform addresses, the first `module.<name>` segment, `root` for the rest). A resource that is not in a VPC (a bucket, a queue) joins the group of its nearest neighbour that is; one with no such neighbour goes to `shared`. Every resource, drawn or not, lands in exactly one part, so nothing is dropped. Layout under `--out`:
+
+```text
+parts/<group>/inventory-<provider>-<boundary>-<group>-<region>-<stamp>/   one Snapshot per group
+parts/<group>/relationships.json, topology.json                           edges inside the group
+summary/inventory-<provider>-<boundary>-summary-<region>-<stamp>/         one node per (group, type), counted
+summary/relationships.json                                                edges between those nodes
+split-index.json                                                          mode, cap, parts, summary, edges that cross groups
+```
+
+Folder names are the group id lower-cased with `[^a-z0-9]` turned into `-`; two groups that collapse to the same name are an error. Draw each part as a `landscape` and the summary as a `summary` or `landscape`:
+
+```bash
+rule-engine-draw --snapshot out/parts/vpc0/inventory-... --provider aws --type landscape \
+    --relationships out/parts/vpc0/relationships.json --out out/diagram-vpc0
+```
+
+Limits: an edge between two groups is not drawn in either part, only in the summary and in `split-index.json` (`cross_edges`); a part or the summary can still be over 50 nodes, which is reported on stderr (add `--aggregate`); the summary holds one node per group and type, so many groups of many types can exceed the cap; `--split` does not write the top-level `relationships.json` or `topology.json`, and refuses to overwrite `parts/`, `summary/` or `split-index.json`. `--strict-types` applies to the parts.
 
 ## Known limits
 

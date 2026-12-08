@@ -48,6 +48,21 @@ for source, template in cases:
             if path.is_file():
                 digest.update(path.relative_to(out).as_posix().encode())
                 digest.update(path.read_bytes())
+# Phase 7: the large generated input, aggregated and split (both ways).
+sys.path.insert(0, sys.argv[4])
+from test_iac_aggregate_split import template
+big = Path(tempfile.mkdtemp()) / "big.json"
+big.write_text(json.dumps(template(3, 25, 2, link=False)))
+for extra in (["--aggregate"], ["--split", "vpc", "--topology"], ["--aggregate", "--split", "module"]):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        rc = main(["--from", "cloudformation", "--input", str(big), "--out", str(out),
+                   "--boundary-id", "b", "--region", "us-east-1", *extra])
+        assert rc in (0, 2), rc
+        for path in sorted(out.rglob("*")):
+            if path.is_file():
+                digest.update(path.relative_to(out).as_posix().encode())
+                digest.update(path.read_bytes())
 print(digest.hexdigest())
 """
 
@@ -55,7 +70,15 @@ print(digest.hexdigest())
 def _digest(seed: str) -> str:
     env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(ROOT / "src")}
     proc = subprocess.run(
-        [sys.executable, "-c", _CODE, str(FIXTURES), str(TERRAFORM), str(BICEP)],
+        [
+            sys.executable,
+            "-c",
+            _CODE,
+            str(FIXTURES),
+            str(TERRAFORM),
+            str(BICEP),
+            str(ROOT / "tests"),
+        ],
         cwd=ROOT,
         env=env,
         capture_output=True,

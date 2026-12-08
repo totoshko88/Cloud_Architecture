@@ -400,6 +400,18 @@ def write_snapshot(
 ) -> EmitResult:
     """Build, check and write the Snapshot under ``out_dir``; refuse to overwrite."""
     plan = build_plan(graph, rows, boundary, region, stamp, topology, source, provider)
+    return write_plan(plan, out_dir, boundary, region, stamp, provider)
+
+
+def check_plan(plan: Plan) -> None:
+    """Refuse a plan that holds a secret-shaped value (nothing is written yet)."""
+    _refuse_secrets(plan)
+
+
+def write_plan(
+    plan: Plan, out_dir: Path, boundary: str, region: str, stamp: str, provider: str = "aws"
+) -> EmitResult:
+    """Check and write a built plan under ``out_dir``; refuse to overwrite."""
     _refuse_secrets(plan)
     snapshot = out_dir / f"inventory-{provider}-{boundary}-{region}-{stamp}"
     rel_path = out_dir / "relationships.json"
