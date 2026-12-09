@@ -38,6 +38,7 @@ __all__ = [
     "EXTENDED_RESOURCE_TYPES",
     "DRAW_ROLES",
     "CONTAINER_KINDS",
+    "NEUTRAL_CONTAINER_KINDS",
     "REQUIRED_CONTAINER_KINDS",
     "ICON_SOURCES",
     "BRAND_HEX",
@@ -175,6 +176,13 @@ CONTAINER_KINDS: tuple[str, ...] = (
     # boundary-ONLY kind declared by the aws profile only.
     "aws_cloud",
 )
+
+#: Provider-neutral container kinds (1.20.0, opt-in; FB-23): a ``kind=lane`` /
+#: ``kind=panel`` token marks a dashed box as a plain lane or panel. It is a
+#: container (nodes nest in it) but belongs to no provider: ``container-style``
+#: never judges its colours and no scope category is read from it. Not in
+#: :data:`CONTAINER_KINDS`, because no profile declares a style for it.
+NEUTRAL_CONTAINER_KINDS: tuple[str, ...] = ("lane", "panel")
 
 #: The two container kinds EVERY profile must declare (Requirement 2 AC6). The
 #: remaining members of :data:`CONTAINER_KINDS` are optional nested-level styles.
@@ -409,7 +417,7 @@ def is_boundary_container_style(cell_id: str, style: str) -> bool:
         # 1.13.0: an overlay ring is a dashed borderless rectangle by design,
         # but it outlines a node; it is never a Boundary.
         return False
-    if style_kind_token(style) in CONTAINER_KINDS:
+    if style_kind_token(style) in (*CONTAINER_KINDS, *NEUTRAL_CONTAINER_KINDS):
         return True
     low = (style or "").lower()
     is_group = "group" in low or "container=1" in low

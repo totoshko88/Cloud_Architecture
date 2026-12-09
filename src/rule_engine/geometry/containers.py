@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from rule_engine import text_metrics as _tm
+from rule_engine.constants import NEUTRAL_CONTAINER_KINDS as _NEUTRAL_KINDS
 from rule_engine.constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from rule_engine.diagram_layout import CONTAINER_PAD
 from rule_engine.geometry.captions import (
@@ -1039,6 +1040,16 @@ _CONTAINER_SIGNATURE_TOKENS = (
 )
 
 
+def _signature_tokens(drawn: Mapping[str, str]) -> tuple[str, ...]:
+    """The signature tokens compared for ``drawn`` (1.20.0, FB-23). ``opacity``
+    and ``emphasis`` are not signature tokens; a ``highlight`` box carries a
+    heavier ``strokeWidth`` of its own, so that one token is left out and the box
+    is recognised as the container it is."""
+    if drawn.get("emphasis") == "highlight":
+        return tuple(t for t in _CONTAINER_SIGNATURE_TOKENS if t != "strokeWidth")
+    return _CONTAINER_SIGNATURE_TOKENS
+
+
 #: Style tokens whose value must equal the declared container's (the colour).
 _CONTAINER_COLOUR_TOKENS = ("strokeColor", "fontColor")
 
@@ -1107,6 +1118,9 @@ def check_container_style(
             # An overlay marker draws a dashed box in its own vocabulary colour
             # (diagram-standards → Overlay Vocabulary); it is not a container.
             continue
+        if drawn.get("kind") in _NEUTRAL_KINDS:
+            # 1.20.0: a neutral lane / panel belongs to no provider.
+            continue
         gr = drawn.get("grIcon")
         if gr is not None:
             cands = [d for d in declared if d[0] == "aws" and d[2].get("grIcon") == gr]
@@ -1123,7 +1137,7 @@ def check_container_style(
                 and "grIcon" not in d[2]
                 and all(
                     _norm_token(d[2].get(t)) == _norm_token(drawn.get(t))
-                    for t in _CONTAINER_SIGNATURE_TOKENS
+                    for t in _signature_tokens(drawn)
                 )
             ]
         if not cands:
@@ -1234,7 +1248,7 @@ def classify_container_kinds(
     unknown token falls back to the signature match. No shipped golden carries a
     ``kind=`` token, so the signature path is unchanged for every golden. Pure."""
     drawn = _style_tokens(style)
-    if "overlay" in drawn:
+    if "overlay" in drawn or drawn.get("kind") in _NEUTRAL_KINDS:
         return set()
     hint = drawn.get("kind")
     if hint:
@@ -1265,7 +1279,7 @@ def classify_container_kinds(
                     continue
                 if all(
                     _norm_token(tokens.get(t)) == _norm_token(drawn.get(t))
-                    for t in _CONTAINER_SIGNATURE_TOKENS
+                    for t in _signature_tokens(drawn)
                 ):
                     kinds.add(kind)
     return kinds
