@@ -1005,7 +1005,7 @@ keeps its exact behavior.
 | `legend-placement` | WARNING; **ERROR** for `overlaps-node-*` | WARNING; **ERROR** for `overlaps-node-*` |
 | `container-caption-overflow` | WARNING; **ERROR** for `caption-overprints-node` | WARNING; **ERROR** for `caption-overprints-node` |
 | numbered flow markers | expected | optional (a landscape has no single path) |
-| `topology` / `comparison` | as `flow`, node cap 24 / panels | n/a (not a landscape; no `summary_of` needed) |
+| typed classes (topology, comparison) | as `flow`, node cap 24 / panels | n/a (not a landscape; no `summary_of` needed) |
 | `slide-*` rules | inert | inert (they apply only to `diagram_class: slide`, which is `flow` for every other rule) |
 | `overlay-legend-coverage` | **ERROR** when an overlay marker is undocumented (1.14.0) | **ERROR** when an overlay marker is undocumented (1.14.0) |
 | `overlay-rendered` | **ERROR** (1.14.0) | **ERROR** (1.14.0) |
