@@ -12,6 +12,8 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
     --provider aws --type landscape --relationships out/relationships.json --out out/diagram
 ```
 
+For a `landscape`, `rule-engine-draw` also writes the paired flow summary next to it: `out/diagram-summary.drawio` and `out/diagram-summary.diagram.md` (the landscape's `summary_of` names it, and it names the landscape as its `detailed_view`). When `--out` contains `landscape` that word becomes `summary` instead. The summary holds the first 12 drawn resources in lane order. Pass `--no-summary` to write the landscape alone (its `summary_of` then points at a file that is not there, a `summary-of-unresolved` WARNING).
+
 | Option | Meaning |
 | --- | --- |
 | `--input FILE` | Template file, repeatable. Regular files only; symbolic links and missing files are refused. With `--from terraform` a directory (or a `.tf` / `.tf.json` file) is read as Terraform configuration. |
