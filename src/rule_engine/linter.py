@@ -53,6 +53,14 @@ from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
 from rule_engine.edge_metrics import _FLOW_STEP_RE, flow_step_numbers
 from rule_engine.slide import DIAGRAM_CLASS_SLIDE, SlideSpec, pt_for
+from rule_engine.typed_classes import (
+    COMPARISON_PANEL_NODE_CAP,
+    DIAGRAM_CLASS_COMPARISON,
+    DIAGRAM_CLASS_TOPOLOGY,
+    TOPOLOGY_NODE_CAP,
+    over_cap_panels,
+    panel_node_counts,
+)
 
 # ---------------------------------------------------------------------------
 # Severities and rule names
@@ -193,6 +201,8 @@ RULE_SUMMARY_OF_UNRESOLVED = "summary-of-unresolved"
 # slide class (1.20.0, opt-in): every ``slide-*`` rule is inert unless the
 # companion declares ``diagram_class: slide``.
 RULE_SLIDE_CONFIG = "slide-config"
+# comparison class (1.20.0, opt-in): inert unless ``diagram_class: comparison``.
+RULE_PANEL_NODE_COUNT = "panel-node-count"
 RULE_SLIDE_WIDTH = "slide-width"
 RULE_SLIDE_ASPECT = "slide-aspect"
 RULE_SLIDE_MIN_PT = "slide-min-pt"
@@ -830,7 +840,10 @@ def _check_node_count(a: Artifact):
     if not _is_diagram(a):
         return False
     n = len(a.node_names)
-    if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() == DIAGRAM_CLASS_LANDSCAPE:
+    cls = (a.diagram_class or DIAGRAM_CLASS_FLOW).lower()
+    if cls == DIAGRAM_CLASS_TOPOLOGY:
+        return Severity.ERROR if n > TOPOLOGY_NODE_CAP else False
+    if cls in (DIAGRAM_CLASS_LANDSCAPE, DIAGRAM_CLASS_COMPARISON):
         if n > LANDSCAPE_NODE_ERROR:
             return Severity.ERROR
         if n > LANDSCAPE_NODE_WARN:
@@ -2941,8 +2954,8 @@ def _check_legend_placement(a: Artifact):
         return False
     node = [f for f in findings if f[1].startswith("overlaps-node-")]
     other = [f for f in findings if not f[1].startswith("overlaps-node-")]
-    if a.diagram_class == DIAGRAM_CLASS_SLIDE:
-        # 1.20.0 (FB-19): a slide pins Flow / Legend wherever the slide layout
+    if a.diagram_class in (DIAGRAM_CLASS_SLIDE, DIAGRAM_CLASS_COMPARISON):
+        # 1.20.0 (FB-19; comparison panels): a slide pins Flow / Legend wherever the slide layout
         # wants them, so only an overlap is judged, not the right-margin place.
         other = [f for f in other if f[1] != "left-of-diagram-body"]
     hits: list[RuleHit] = []
@@ -3009,6 +3022,35 @@ def _slide_geo(a: Artifact):
         return None
     geo = _geometry_of(a)
     return None if geo is None else (geo, a.slide)
+
+
+def _check_panel_node_count(a: Artifact):
+    """panel-node-count: a comparison panel is over its node cap, or the figure
+    has fewer than two panels (WARNING, comparison class only).
+
+    A panel is an outermost Boundary container; the cap is
+    ``COMPARISON_PANEL_NODE_CAP`` nodes per panel. offenders = the panels over
+    the cap; reason ``panel-over-cap:<id>=<n>`` or ``panels-missing:<n>``."""
+    if not _is_diagram(a) or a.diagram_class != DIAGRAM_CLASS_COMPARISON:
+        return False
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    counts = panel_node_counts(
+        {k: (b.x, b.y, b.w, b.h) for k, b in geo.nodes.items()},
+        {k: (b.x, b.y, b.w, b.h) for k, b in geo.containers.items()},
+    )
+    over = over_cap_panels(counts)
+    if over:
+        first_id, first_n = over[0]
+        return RuleHit(
+            offenders=tuple(cid for cid, _ in over),
+            reason=f"panel-over-cap:{first_id}={first_n}>{COMPARISON_PANEL_NODE_CAP}",
+        )
+    populated = [cid for cid, n in counts if n > 0]
+    if len(populated) < 2:
+        return RuleHit(offenders=(), reason=f"panels-missing:{len(populated)}")
+    return False
 
 
 def _check_slide_config(a: Artifact):
@@ -3784,6 +3826,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_ORPHAN_LANDSCAPE, Severity.ERROR), _check_orphan_landscape),
     (RuleSpec(RULE_SUMMARY_OF_UNRESOLVED, Severity.WARNING), _check_summary_of_unresolved),
     (RuleSpec(RULE_UNKNOWN_DIAGRAM_CLASS, Severity.WARNING), _check_unknown_diagram_class),
+    (RuleSpec(RULE_PANEL_NODE_COUNT, Severity.WARNING), _check_panel_node_count),
     (RuleSpec(RULE_SLIDE_CONFIG, Severity.WARNING), _check_slide_config),
     (RuleSpec(RULE_SLIDE_WIDTH, Severity.WARNING), _check_slide_width),
     (RuleSpec(RULE_SLIDE_ASPECT, Severity.WARNING), _check_slide_aspect),

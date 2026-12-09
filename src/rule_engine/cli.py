@@ -81,6 +81,7 @@ from .linter import (
 )
 from .ruleset import RulesetUnavailableError, require_ruleset
 from .slide import parse_slide_block
+from .typed_classes import TYPED_CLASSES
 
 # Exit codes.
 EXIT_OK = 0
@@ -535,7 +536,7 @@ def _companion_class_fields(
     diagram_type = None
     if fm:
         _cls = str(fm.get("diagram_class", "") or "").strip().lower()
-        if _cls in ("flow", "landscape", "slide"):
+        if _cls in ("flow", "landscape", "slide", *TYPED_CLASSES):
             diagram_class = _cls
         _so = fm.get("summary_of")
         summary_of = str(_so).strip() if _so else None
@@ -552,7 +553,9 @@ def _companion_class_fields(
 def _unknown_diagram_class(fm: dict[str, Any] | None) -> str | None:
     """Return a declared ``diagram_class`` that is neither flow nor landscape."""
     cls = str((fm or {}).get("diagram_class", "") or "").strip()
-    return cls if cls and cls.lower() not in ("flow", "landscape", "slide") else None
+    return (
+        cls if cls and cls.lower() not in ("flow", "landscape", "slide", *TYPED_CLASSES) else None
+    )
 
 
 def _overlay_coverage(

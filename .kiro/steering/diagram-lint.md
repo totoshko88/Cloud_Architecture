@@ -59,7 +59,8 @@ every applicable rule against every artifact.
 | `data-classification` | A dataflow diagram (companion `diagram_type` resolves to `TypeProfile.lint_profile == dataflow`) names a data store flagged as PII (`pii`/`personal`/`gdpr`/`pci`/`phi`/`sensitive`/`ccpa`) with no classification marker (`encrypted`/`classified`/`confidential`/`restricted`/`tokenized`/`anonymized`/`redacted`/`public-data`). Only a dataflow diagram is evaluated; every other diagram is unaffected. Raised to ERROR for `landscape`. | WARNING/ERROR | diagram-standards Diagram Class / R8 AC3 |
 | `orphan-landscape` | A `landscape`-class diagram declares no valid `summary_of` cross-link to a `flow` summary. | ERROR | diagram-standards Diagram Class |
 | `summary-of-unresolved` | A `landscape`'s `summary_of` names no sibling file in the diagram's own directory, or names a file in another folder (reason `summary-of-unresolved:<value>`). | WARNING | diagram-standards Diagram Class |
-| `unknown-diagram-class` | The companion's `diagram_class` is neither `flow`, `landscape` nor `slide`, so it is read as `flow` (reason `unknown-diagram-class:<value>`). | WARNING | diagram-standards Diagram Class |
+| `unknown-diagram-class` | The companion's `diagram_class` is neither `flow`, `landscape`, `slide`, `topology` nor `comparison`, so it is read as `flow` (reason `unknown-diagram-class:<value>`). | WARNING | diagram-standards Diagram Class |
+| `panel-node-count` | A `comparison` diagram has a panel (an outermost Boundary container) with more than 12 nodes (reason `panel-over-cap:<id>=<n>>12`, offenders the panels over the cap), or fewer than two panels holding nodes (reason `panels-missing:<n>`). Inert on every other class. 1.20.0, opt-in. | WARNING | diagram-standards Topology and comparison classes |
 | `slide-config` | A `diagram_class: slide` companion's `slide:` block is malformed: an unknown key, a missing `figure_width_in`, a non-positive number, a bad `aspect` pair or `title` mode (reason `slide-config:<reasons>`). Inert on every other class. 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
 | `slide-width` | A `slide` diagram's canvas (the `content_bbox` width, hidden cells excluded) is wider than `slide.max_model_width` (default 1600 px; reason `slide-width:<w>><max>`). 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
 | `slide-aspect` | A `slide` diagram's canvas width / height is outside `slide.aspect` (default 1.6 to 2.4; reason `slide-aspect:<w>x<h>=<ratio>:range-<lo>-<hi>`). 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
@@ -427,9 +428,19 @@ every applicable rule against every artifact.
   summary itself (follow-up); generate the summary next to it to clear the
   warning.
 - **`unknown-diagram-class` (WARNING)** — A companion `diagram_class` other
-  than `flow`, `landscape` or `slide` (for example a typo `landscap`) is read as `flow`;
+  than `flow`, `landscape`, `slide`, `topology` or `comparison` (for example a typo `landscap`) is read as `flow`;
   the rule reports the value instead of switching class silently.
 
+- **`topology` / `comparison` classes and `panel-node-count` (1.20.0, opt-in)** —
+  Both classes behave as `flow` for every rule except those named here: padding,
+  direction and routing stay WARNING and no `summary_of` is required (`orphan-landscape`
+  is landscape-only). `node-count`: `topology` is an ERROR above 24 nodes;
+  `comparison` uses the landscape thresholds for the whole figure (WARNING above
+  30, ERROR above 50). `panel-node-count` (WARNING, `comparison` only) holds each
+  panel to 12 nodes and expects at least two populated panels. On a `comparison`
+  `legend-placement` does not judge `left-of-diagram-body` (panels are separate
+  pictures; an overlap is still reported); `graph-islands` is landscape-only, so
+  it stays inert on both.
 - **`slide-config` / `slide-width` / `slide-aspect` / `slide-min-pt` /
   `slide-caption-wrap` (WARNING, 1.20.0, opt-in)** — Scoped to
   `diagram_class: slide`; on every other class they are inert, so no existing
@@ -994,6 +1005,7 @@ keeps its exact behavior.
 | `legend-placement` | WARNING; **ERROR** for `overlaps-node-*` | WARNING; **ERROR** for `overlaps-node-*` |
 | `container-caption-overflow` | WARNING; **ERROR** for `caption-overprints-node` | WARNING; **ERROR** for `caption-overprints-node` |
 | numbered flow markers | expected | optional (a landscape has no single path) |
+| typed classes (topology, comparison) | as `flow`, node cap 24 / panels | n/a (not a landscape; no `summary_of` needed) |
 | `slide-*` rules | inert | inert (they apply only to `diagram_class: slide`, which is `flow` for every other rule) |
 | `overlay-legend-coverage` | **ERROR** when an overlay marker is undocumented (1.14.0) | **ERROR** when an overlay marker is undocumented (1.14.0) |
 | `overlay-rendered` | **ERROR** (1.14.0) | **ERROR** (1.14.0) |

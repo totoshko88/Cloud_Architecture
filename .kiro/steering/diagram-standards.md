@@ -157,6 +157,24 @@ Rules:
   appear** on the landscape (or on the simple/summary when it is in scope) — see
   *Inventory completeness → diagram* below.
 
+## Topology and comparison classes (`diagram_class: topology | comparison`, 1.20.0, opt-in)
+
+A teaching figure of 13 to 21 nodes has no valid class: `flow` caps at 12 nodes
+and `landscape` needs a `summary_of` and makes padding and direction ERRORs. A
+companion may declare one of two further classes; every rule not named below
+treats them as `flow`, so padding, direction and routing stay WARNING and no
+summary is needed. No existing diagram changes.
+
+- **`topology`**: one figure above the flow cap. `node-count` is an ERROR above
+  24 nodes.
+- **`comparison`**: two or more side-by-side panels (before / after, provider A
+  / provider B). A panel is an outermost Boundary container. `panel-node-count`
+  (WARNING) holds each panel to 12 nodes and expects two populated panels;
+  `node-count` uses the landscape thresholds (WARNING above 30, ERROR above 50)
+  for the whole figure. Panels are separate pictures, so `legend-placement` does
+  not require the right margin (an overlap is still reported) and `graph-islands`
+  stays inert.
+
 ## Slide class (`diagram_class: slide`, 1.20.0, opt-in)
 
 A figure that is printed on a presentation slide is read at a different scale

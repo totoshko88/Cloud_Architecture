@@ -708,6 +708,16 @@
             },
             {
               "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "panel-node-count",
+              "name": "panel-node-count",
+              "shortDescription": {
+                "text": "A comparison diagram has a panel (an outermost Boundary container) with more than 12 nodes (reason panel-over-cap:<id>=<n>>12, offenders the panels over the..."
+              }
+            },
+            {
+              "defaultConfiguration": {
                 "level": "error"
               },
               "id": "parse-error",
@@ -883,7 +893,7 @@
               "id": "unknown-diagram-class",
               "name": "unknown-diagram-class",
               "shortDescription": {
-                "text": "The companion's diagram_class is neither flow, landscape nor slide, so it is read as flow (reason unknown-diagram-class:<value>)."
+                "text": "The companion's diagram_class is neither flow, landscape, slide, topology nor comparison, so it is read as flow (reason unknown-diagram-class:<value>)."
               }
             }
           ],
