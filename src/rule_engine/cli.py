@@ -66,7 +66,6 @@ from typing import Any
 
 from . import contrast as _contrast
 from . import edge_metrics as _edge_metrics
-from .slide import parse_slide_block
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
@@ -81,6 +80,7 @@ from .linter import (
     summary_of_resolves,
 )
 from .ruleset import RulesetUnavailableError, require_ruleset
+from .slide import parse_slide_block
 
 # Exit codes.
 EXIT_OK = 0

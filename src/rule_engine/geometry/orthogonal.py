@@ -595,7 +595,12 @@ def orthogonalise_route(
     # the moved turn stays aligned.
     if stretch:
         pts = stretch_contact_approach(
-            pts, required_leg_axis(entry_faces), at_end=True, faces=entry_faces, step=step, grid=grid
+            pts,
+            required_leg_axis(entry_faces),
+            at_end=True,
+            faces=entry_faces,
+            step=step,
+            grid=grid,
         )
         pts = stretch_contact_approach(
             pts, required_leg_axis(exit_faces), at_end=False, faces=exit_faces, step=step, grid=grid

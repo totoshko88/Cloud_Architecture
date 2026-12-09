@@ -3378,9 +3378,7 @@ def _assemble_document(
             _emit_flow_columns(flow_x, flow_y)
             legend_y = max(legend_y_legend, flow_y + tallest + GRID)
             leg_x, leg_y = legend_xy if legend_xy else (legend_x, legend_y)
-            parts.append(
-                text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin)
-            )
+            parts.append(text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin))
         else:
             # 1.13.0 phase 3 (item 14): in DOCUMENT mode the Flow box is a short
             # index (a few lines), so a caller's ``legend_y_legend`` computed
@@ -3407,9 +3405,7 @@ def _assemble_document(
                 text_cell("flow-legend", flow_lines, flow_x, flow_y, box_w, flow_box_h, skin=skin)
             )
             leg_x, leg_y = legend_xy if legend_xy else (legend_x, legend_y)
-            parts.append(
-                text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin)
-            )
+            parts.append(text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin))
     parts.append("      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n")
     return "".join(parts)
 
