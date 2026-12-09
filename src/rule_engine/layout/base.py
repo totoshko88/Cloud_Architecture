@@ -43,6 +43,7 @@ try:  # package-relative import when used as ``rule_engine.layout.base``
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
         Box,
+        caption_band,
     )
     from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
@@ -58,6 +59,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
         Box,
+        caption_band,
     )
     from layout.model import DiagramSpec  # type: ignore[no-redef]
 
@@ -2434,10 +2436,21 @@ def container_chain(spec: DiagramSpec, cid: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _bbox(boxes: list) -> tuple[float, float, float, float]:
+def _bbox(boxes: list, labels: dict[str, str] | None = None) -> tuple[float, float, float, float]:
     """Return ``(x, y, right, bottom)`` bounding box of node **footprints**
-    (icon + LABEL_BAND), matching the label-aware geometry validators."""
-    fps = [b.footprint(LABEL_BAND) for b in boxes]
+    (icon + caption band), matching the label-aware geometry validators.
+
+    A box whose id is in ``labels`` is measured with its real caption band
+    (:func:`caption_band`: one extra line per ``<br>``), so a two-line caption in
+    a container's last row does not run past the container. Any other box, and a
+    one-line caption, keeps the fixed ``LABEL_BAND`` (byte-identical)."""
+    labels = labels or {}
+    fps = [
+        b.footprint(
+            caption_band(labels[b.id], LABEL_BAND, b.font_px) if b.id in labels else LABEL_BAND
+        )
+        for b in boxes
+    ]
     return (
         min(f.x for f in fps),
         min(f.y for f in fps),
