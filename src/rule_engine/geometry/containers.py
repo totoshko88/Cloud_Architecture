@@ -7,10 +7,10 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from rule_engine import text_metrics as _tm
 from rule_engine.constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from rule_engine.diagram_layout import CONTAINER_PAD
 from rule_engine.geometry.captions import (
-    _CAPTION_TEXT_CHAR_W,
     _DRAWIO_LABEL_SPACING,
     CONTAINER_LABEL_BAND,
     _style_value,
@@ -785,7 +785,8 @@ def container_caption_need(label: str, style: str | None) -> float:
     spacing = float(_style_value(style or "", "spacing") or _DRAWIO_LABEL_SPACING)
     sl = float(_style_value(style or "", "spacingLeft") or 0.0)
     sr = float(_style_value(style or "", "spacingRight") or 0.0)
-    return max(len(ln) for ln in lines) * _CAPTION_TEXT_CHAR_W + sl + sr + 2 * spacing
+    char_w = _tm.char_w(_tm.font_px_of(style))
+    return max(len(ln) for ln in lines) * char_w + sl + sr + 2 * spacing
 
 
 def container_caption_rect(label: str, style: str | None, box: Box) -> Box | None:
@@ -797,8 +798,9 @@ def container_caption_rect(label: str, style: str | None, box: Box) -> Box | Non
     lines = caption_lines(label)
     if not lines:
         return None
-    text_w = max(len(ln) for ln in lines) * _CAPTION_TEXT_CHAR_W
     st = style or ""
+    font = _tm.font_px_of(st)
+    text_w = max(len(ln) for ln in lines) * _tm.char_w(font)
     spacing = float(_style_value(st, "spacing") or _DRAWIO_LABEL_SPACING)
     sl = float(_style_value(st, "spacingLeft") or 0.0) + spacing
     sr = float(_style_value(st, "spacingRight") or 0.0) + spacing
@@ -809,7 +811,7 @@ def container_caption_rect(label: str, style: str | None, box: Box) -> Box | Non
         x0 = box.right - sr - text_w
     else:
         x0 = box.x + sl + (box.w - sl - sr) / 2.0 - text_w / 2.0
-    h = CONTAINER_LABEL_BAND + CAPTION_LINE_H * (len(lines) - 1)
+    h = _tm.scaled(CONTAINER_LABEL_BAND, font) + _tm.scaled(CAPTION_LINE_H, font) * (len(lines) - 1)
     return Box(box.id, x0, box.y, text_w, h)
 
 

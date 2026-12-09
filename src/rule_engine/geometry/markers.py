@@ -196,8 +196,8 @@ def text_label_boxes(geo: DiagramGeometry) -> dict[str, Box]:
         anchor = marker_anchor(poly, e.label_pos)
         if anchor is None:
             continue
-        w = max(_tm.caption_text_width(e.label.strip()), float(GRID))
-        h = CAPTION_LINE_H
+        w = max(_tm.caption_text_width(e.label.strip(), font_px=e.font_px), float(GRID))
+        h = _tm.scaled(CAPTION_LINE_H, e.font_px)
         out[e.id] = Box(e.id, anchor[0] - w / 2.0, anchor[1] - h / 2.0, w, h)
     return out
 

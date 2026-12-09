@@ -42,7 +42,7 @@ from typing import Any, cast
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 from rule_engine.plan_context import fresh_scoped
-from rule_engine.text_metrics import FURNITURE_CHAR_W
+from rule_engine.text_metrics import font_px_of, furniture_char_w, scaled
 
 # ---------------------------------------------------------------------------
 # Canonical layout geometry (AWS reference). Do not fork these per provider.
@@ -185,6 +185,10 @@ class Skin:
     furniture_stroke: str = "black"
     edge_stroke: str | None = None
     marker_badge: str = "none"
+    #: Font size (px) of the Flow / Legend text boxes. The default 12 emits the
+    #: legacy style and the legacy 5.6px/char, 16px/line box sizing; any other
+    #: value scales the style token and both estimates with it.
+    font_px: float = 12.0
 
     def furniture_stroke_hex(self) -> str:
         """The resolved stroke colour token for a furniture box style."""
@@ -1576,6 +1580,8 @@ def _wrap_node_captions(
     untouched — so a diagram whose captions all fit is byte-identical."""
     from rule_engine.text_metrics import caption_text_width
 
+    label_font = font_px_of(_LABEL_STYLE)
+
     def _holder_width(n: Node) -> float | None:
         holders = [
             b
@@ -1597,7 +1603,7 @@ def _wrap_node_captions(
             w is None
             or "<br" in label
             or " " not in label.strip()
-            or caption_text_width(label) <= w
+            or caption_text_width(label, font_px=label_font) <= w
         ):
             out.append(n)
             continue
@@ -1606,7 +1612,7 @@ def _wrap_node_captions(
             cand = _wrap_caption_n_lines(label, k)
             if cand is None:
                 continue
-            longest = max(caption_text_width(ln) for ln in cand.split("<br>"))
+            longest = max(caption_text_width(ln, font_px=label_font) for ln in cand.split("<br>"))
             if longest <= w:
                 wrapped = cand
                 break
@@ -1703,6 +1709,8 @@ def flow_group_cells(
     from rule_engine.text_metrics import caption_text_width
 
     pos = {n.id: n for n in nodes}
+    node_font = font_px_of(_LABEL_STYLE)
+    group_font = font_px_of(_FLOW_GROUP_STYLE)
     out: list[str] = []
     for gi, (label, members) in enumerate(groups):
         boxes = [pos[m] for m in members if m in pos]
@@ -1711,11 +1719,18 @@ def flow_group_cells(
         x0 = min(n.x for n in boxes) - _FLOW_GROUP_PAD
         y0 = min(n.y for n in boxes) - _FLOW_GROUP_PAD - _FLOW_GROUP_CAPTION
         x1: float = max(n.x + ICON_SIZE for n in boxes) + _FLOW_GROUP_PAD
-        y1 = max(n.y + ICON_SIZE + caption_band(n.label) for n in boxes) + _FLOW_GROUP_PAD
+        y1 = (
+            max(n.y + ICON_SIZE + caption_band(n.label, font_px=node_font) for n in boxes)
+            + _FLOW_GROUP_PAD
+        )
         # 1.13.0: never narrower than its caption (spacingLeft 6 + text + pads),
         # so a one-member group does not truncate or overflow its name.
         x1 = max(
-            x1, x0 + caption_text_width(label) + _FLOW_GROUP_SPACING_LEFT + 2 * _FLOW_GROUP_PAD
+            x1,
+            x0
+            + caption_text_width(label, font_px=group_font)
+            + _FLOW_GROUP_SPACING_LEFT
+            + 2 * _FLOW_GROUP_PAD,
         )
         out.append(
             f'        <mxCell id="flowgroup-{gi}" value="{_xml_escape(label)}" '
@@ -1757,22 +1772,26 @@ def band_group_cells(
 
     pos = {n.id: n for n in nodes}
     styles = styles or {}
+    node_font = font_px_of(_LABEL_STYLE)
     out: list[str] = []
     for gi, (label, members) in enumerate(groups):
         boxes = [pos[m] for m in members if m in pos]
         if not boxes:
             continue
+        style = styles.get(f"bandgroup-{gi}") or styles.get(label) or _FLOW_GROUP_STYLE
         x0 = min(n.x for n in boxes) - _BAND_GROUP_PAD
         y0 = min(n.y for n in boxes) - _BAND_GROUP_PAD - _BAND_GROUP_CAPTION
         x1: float = max(n.x + ICON_SIZE for n in boxes) + _BAND_GROUP_PAD
-        y1 = max(n.y + ICON_SIZE + caption_band(n.label) for n in boxes) + _BAND_GROUP_PAD
+        y1 = (
+            max(n.y + ICON_SIZE + caption_band(n.label, font_px=node_font) for n in boxes)
+            + _BAND_GROUP_PAD
+        )
         # Never truncate the caption: widen the box to the right so the full
         # caption text fits within it (the band group's whole purpose over a
         # decorative flow group).
-        caption_w = caption_text_width(label) + 2 * _BAND_GROUP_PAD
+        caption_w = caption_text_width(label, font_px=font_px_of(style)) + 2 * _BAND_GROUP_PAD
         if caption_w > (x1 - x0):
             x1 = x0 + caption_w
-        style = styles.get(f"bandgroup-{gi}") or styles.get(label) or _FLOW_GROUP_STYLE
         out.append(
             f'        <mxCell id="bandgroup-{gi}" value="{_xml_escape(label)}" '
             f'style="{style}" vertex="1" parent="1">\n'
@@ -1992,14 +2011,14 @@ def text_cell(
 ) -> str:
     value = "&#10;".join(_xml_escape(line) for line in lines)
     style = _TEXT_STYLE
+    if skin is not None and skin.font_px != MIN_FONT_SIZE:
+        style = style.replace(f"fontSize={MIN_FONT_SIZE};", f"fontSize={skin.font_px:g};", 1)
     # Style channel: swap the furniture border colour. Default skin (or None)
     # keeps strokeColor=#000000, so the emitted style is byte-identical. Only a
     # non-black furniture_stroke rewrites the single strokeColor token in place,
     # preserving token order (fillColor and spacing are untouched).
     if skin is not None and skin.furniture_stroke != "black":
-        style = _TEXT_STYLE.replace(
-            "strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}"
-        )
+        style = style.replace("strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}")
     return (
         f'        <mxCell id="{cid}" value="{value}" style="{style}" '
         f'vertex="1" parent="1">\n'
@@ -2246,7 +2265,8 @@ def theme43_legend_placement(
     bottoms = [b.y + b.h for b in boundaries] + [n.y + ICON_SIZE for n in nodes]
     # Mode B clears the real body bottom: node captions and edge waypoints too.
     low: list[float] = list(bottoms)
-    low += [n.y + ICON_SIZE + caption_band(n.label) for n in nodes]
+    node_font = font_px_of(_LABEL_STYLE)
+    low += [n.y + ICON_SIZE + caption_band(n.label, font_px=node_font) for n in nodes]
     low += [p[1] for e in edges for p in (e.points or ())]
     body_left = min(lefts, default=0)
     body_right = max(rights, default=0)
@@ -3003,7 +3023,9 @@ def _edge_slots(
     boxes: dict[str, tuple[float, float]] = {n.id: (n.x, n.y) for n in nodes}
     filled = [(i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))]
     captions = {
-        n.id: node_caption_box(Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE), n.label)
+        n.id: node_caption_box(
+            Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE, font_px_of(_LABEL_STYLE)), n.label
+        )
         for n in nodes
         if caption_lines(n.label)
     }
@@ -3156,9 +3178,11 @@ def _assemble_document(
     # then the SAME width is applied to both so the pair reads as one aligned
     # block (diagram-standards → Legend/Flow furniture). ~5.6px per 12px glyph +
     # 2× the grid-step inner padding, rounded up to the grid.
+    furniture_px = skin.font_px if skin is not None else 12.0
+
     #: usable characters per line at a given box width (glyph ~5.6px + padding).
     def _chars_per_line(width: int) -> int:
-        return max(1, int((width - 2 * GRID) / FURNITURE_CHAR_W))
+        return max(1, int((width - 2 * GRID) / furniture_char_w(furniture_px)))
 
     def _text_h(lines: Sequence[str], width: int | None = None) -> int:
         # One 12px line ~= 16px of leading, plus one grid step of padding top and
@@ -3169,14 +3193,14 @@ def _assemble_document(
         else:
             cpl = _chars_per_line(width)
             visual = sum(max(1, -(-len(s) // cpl)) for s in lines)
-        return visual * 16 + 2 * GRID
+        return math.ceil(visual * scaled(16, furniture_px)) + 2 * GRID
 
     def _text_w(*line_groups: Sequence[str]) -> int:
         longest = max((len(s) for grp in line_groups for s in grp), default=20)
         # ~5.6px per 12px glyph (measured against the reference) + one grid step
         # of inner padding each side; rounded up to the grid. Tight to content so
         # the box is only as wide as its longest line, not oversized.
-        raw = int(longest * FURNITURE_CHAR_W) + 2 * GRID
+        raw = int(longest * furniture_char_w(furniture_px)) + 2 * GRID
         return int(-(-raw // GRID) * GRID)  # round up to a grid multiple
 
     def _flow_split(lines: Sequence[str], n: int) -> list[list[str]]:

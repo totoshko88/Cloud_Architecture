@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from rule_engine import text_metrics as _tm
 from rule_engine.geometry.captions import (
-    _CAPTION_TEXT_CHAR_W,
     caption_band,
     caption_lines,
     node_caption_box,
@@ -434,7 +434,7 @@ def check_edge_crosses_label(
                     b.x,
                     b.bottom,
                     b.w,
-                    caption_band(geo.node_labels.get(other, ""), label_band),
+                    caption_band(geo.node_labels.get(other, ""), label_band, b.font_px),
                 )
             crossed = any(
                 segment_crosses_box(p, q, band)
@@ -455,8 +455,8 @@ def caption_text_box(box: Box, label: str, label_band: float = LABEL_BAND) -> Bo
     touching the letters. :func:`node_caption_box` stays the lint measure."""
     lines = caption_lines(label)
     longest = max((len(ln) for ln in lines), default=0)
-    w = longest * _CAPTION_TEXT_CHAR_W
-    h = caption_band(label, label_band)
+    w = longest * _tm.char_w(box.font_px)
+    h = caption_band(label, label_band, box.font_px)
     return Box(box.id, box.x + box.w / 2.0 - w / 2.0, box.bottom, w, h)
 
 
