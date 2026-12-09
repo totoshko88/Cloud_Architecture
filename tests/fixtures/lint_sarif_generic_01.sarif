@@ -400,6 +400,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "emphasis-legend-coverage",
+              "name": "emphasis-legend-coverage",
+              "shortDescription": {
+                "text": "A cell carries an emphasis=<term> token (muted or highlight, 1.20.0, opt-in) whose term is not a whole Legend token and whose emphasislabel (4+ characters, if..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "entry-thirds",
               "name": "entry-thirds",
               "shortDescription": {

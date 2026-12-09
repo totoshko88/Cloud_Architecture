@@ -208,6 +208,8 @@ RULE_SLIDE_ASPECT = "slide-aspect"
 RULE_SLIDE_MIN_PT = "slide-min-pt"
 RULE_SLIDE_CAPTION_WRAP = "slide-caption-wrap"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
+# emphasis vocabulary (1.20.0, opt-in): inert unless a cell carries ``emphasis=``.
+RULE_EMPHASIS_LEGEND_COVERAGE = "emphasis-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
 RULE_OVERLAY_RENDERED = "overlay-rendered"
 # indistinguishable-role-glyphs (1.14.0, RE-FB-002): look-alike glyphs, no badge.
@@ -668,6 +670,10 @@ class Artifact:
     # marker is not covered by the legend.
     overlay_markers: Sequence[str] = field(default_factory=list)
     legend_overlay_terms: Sequence[str] = field(default_factory=list)
+    # emphasis vocabulary (1.20.0): the ``emphasis=<term>`` values the cells
+    # carry and the terms the Legend documents (token or ``emphasislabel``).
+    emphasis_markers: Sequence[str] = field(default_factory=list)
+    legend_emphasis_terms: Sequence[str] = field(default_factory=list)
     # overlay-rendered (1.14.0, RE-FB-001). ``legend_declared_overlays``: the
     # shaped overlay terms the Legend DEFINES (``<term> = …`` / ``… = <term>``);
     # ``unrendered_overlays``: node ids carrying a shaped overlay term with no
@@ -3208,6 +3214,26 @@ def _check_overlay_legend_coverage(a: Artifact):
     return RuleHit(offenders=tuple(offenders), reason="undocumented-overlay:" + ",".join(offenders))
 
 
+def _check_emphasis_legend_coverage(a: Artifact):
+    """emphasis-legend-coverage: an ``emphasis=`` term (``muted`` / ``highlight``)
+    is not explained in the Legend (WARNING, both classes; 1.20.0, FB-23).
+
+    A dimmed or heavily outlined part of a figure means something the reader
+    cannot guess. Covered like an overlay term: the term is a whole Legend
+    token, or its ``emphasislabel`` equals one whole Legend segment. A diagram
+    with no ``emphasis=`` token is unaffected. offenders = the uncovered terms;
+    reason ``undocumented-emphasis:<terms>``."""
+    if not _is_diagram(a) or not a.emphasis_markers:
+        return False
+    covered = {str(t).strip().lower() for t in a.legend_emphasis_terms}
+    offenders = tuple(
+        dict.fromkeys(str(m) for m in a.emphasis_markers if str(m).strip().lower() not in covered)
+    )
+    if not offenders:
+        return False
+    return RuleHit(offenders=offenders, reason="undocumented-emphasis:" + ",".join(offenders))
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -3839,6 +3865,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_overlay_legend_coverage,
     ),
     (RuleSpec(RULE_OVERLAY_RENDERED, Severity.ERROR), _check_overlay_rendered),
+    (RuleSpec(RULE_EMPHASIS_LEGEND_COVERAGE, Severity.WARNING), _check_emphasis_legend_coverage),
     (
         RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
         _check_indistinguishable_role_glyphs,
@@ -4163,6 +4190,7 @@ __all__ = [
     "RULE_ORPHAN_LANDSCAPE",
     "RULE_SUMMARY_OF_UNRESOLVED",
     "RULE_UNKNOWN_DIAGRAM_CLASS",
+    "RULE_EMPHASIS_LEGEND_COVERAGE",
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",
     "RULE_INDISTINGUISHABLE_ROLE_GLYPHS",

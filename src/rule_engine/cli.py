@@ -558,6 +558,40 @@ def _unknown_diagram_class(fm: dict[str, Any] | None) -> str | None:
     )
 
 
+def _emphasis_coverage(
+    cells: Mapping[str, Cell], legend_lines: list[str] | None
+) -> tuple[list[str], list[str]]:
+    """Emphasis terms the cells carry and the ones the Legend documents (1.20.0).
+
+    Same rule as an overlay term (:func:`_overlay_coverage`): the term is a
+    whole Legend token, or its ``emphasislabel`` (4+ characters) equals one whole
+    Legend segment."""
+    markers: list[str] = []
+    labels: dict[str, str] = {}
+    for cell in cells.values():
+        term = cell.style_map.get("emphasis")
+        if term:
+            markers.append(term)
+            label = (cell.style_map.get("emphasislabel") or "").strip()
+            if len(label) >= 4:
+                labels.setdefault(term, label)
+    covered: list[str] = []
+    if legend_lines is not None and markers:
+        body = list(legend_lines)
+        if body and body[0].strip().casefold() == _LEGEND_HEADING:
+            body = body[1:]
+        tokens = {
+            tok.casefold() for line in body for tok in re.split(r"[^A-Za-z0-9_\-]+", line) if tok
+        }
+        segments = _legend_segments(body)
+        for term in dict.fromkeys(markers):
+            if term.casefold() in tokens or (
+                term in labels and labels[term].casefold() in segments
+            ):
+                covered.append(term)
+    return markers, covered
+
+
 def _overlay_coverage(
     cells: Mapping[str, Cell], legend_lines: list[str] | None, title_cell: str | None
 ) -> tuple[list[str], list[str], list[str] | None, list[str], Any]:
@@ -736,6 +770,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         unrendered_overlays,
         indistinguishable_roles,
     ) = _overlay_coverage(cells, legend_lines, title_cell)
+    emphasis_markers, legend_emphasis_terms = _emphasis_coverage(cells, legend_lines)
 
     parse_errors: list[str] = []
     if companion_parse_failed:
@@ -786,6 +821,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         detailed_view=detailed_view,
         overlay_markers=overlay_markers,
         legend_overlay_terms=legend_overlay_terms,
+        emphasis_markers=emphasis_markers,
+        legend_emphasis_terms=legend_emphasis_terms,
         legend_declared_overlays=legend_declared_overlays,
         unrendered_overlays=unrendered_overlays,
         indistinguishable_roles=indistinguishable_roles,

@@ -224,6 +224,16 @@ class Node:
     #: machine token stays the key everywhere. Set via ``build_diagram(
     #: overlay_labels=...)`` or directly; see :func:`check_overlay_label`.
     overlay_label: str | None = None
+    #: Optional emphasis (1.20.0, opt-in; FB-23, FB-09): ``"muted"`` draws the
+    #: node at reduced opacity (:data:`EMPHASIS_MUTED_OPACITY`, the glyph is never
+    #: recoloured), ``"highlight"`` outlines it with a heavy ring. Written as
+    #: ``emphasis=<term>`` (see :func:`emphasis_suffix`); the Legend must name it
+    #: (``emphasis-legend-coverage``). ``standby`` + ``muted`` is the neutral
+    #: "dimmed, not running until recovery" state.
+    emphasis: str | None = None
+    #: Optional display label for ``emphasis`` (``emphasislabel=<text>``), the
+    #: same mechanism as ``overlay_label``.
+    emphasis_label: str | None = None
     #: Caption background colour; set by ``build_diagram`` only for a node whose
     #: caption an edge painted beneath it crosses (see ``_edge_slots``).
     label_bg: str | None = None
@@ -337,6 +347,9 @@ def overlay_ring_cell(n: Node, parent: str = "1", origin: tuple[float, float] = 
     nests with the node. Every parser skips the cell by its id prefix
     (``constants.OVERLAY_RING_PREFIX``); it is neither a node nor a boundary."""
     shape = _OVERLAY_SHAPE.get(n.overlay or "")
+    if not shape and n.emphasis == "highlight":
+        # 1.20.0 (FB-23): a highlighted node with no overlay gets a solid heavy ring.
+        shape = "dashed=0"
     if not shape:
         return ""
     from rule_engine.constants import OVERLAY_RING_PREFIX
@@ -346,6 +359,8 @@ def overlay_ring_cell(n: Node, parent: str = "1", origin: tuple[float, float] = 
     term = n.overlay or ""
     colour = _OVERLAY_RING_COLOUR.get(term, OVERLAY_RING_STROKE)
     width = _OVERLAY_RING_WIDTH.get(term, 1.5)
+    if n.emphasis == "highlight":
+        width = max(width, EMPHASIS_HIGHLIGHT_WIDTH)
     style = (
         "rounded=1;arcSize=6;absoluteArcSize=1;fillColor=none;"
         f"strokeColor={colour};strokeWidth={width:g};{shape};"
@@ -513,6 +528,83 @@ def _labelled_line(line: str, label: str) -> str:
     return f"{label} = {line.split(' = ', 1)[1]}" if " = " in line else line
 
 
+#: Emphasis terms (1.20.0, opt-in; FB-23). ``muted`` = reduced opacity;
+#: ``highlight`` = heavy outline. Neither recolours a pack glyph.
+EMPHASIS_TERMS = ("muted", "highlight")
+#: Opacity (percent) of a muted node or container.
+EMPHASIS_MUTED_OPACITY = 35
+#: Ring / container stroke width of a highlighted cell.
+EMPHASIS_HIGHLIGHT_WIDTH = 3
+
+#: The standard Legend line per emphasis term (:func:`emphasis_legend_lines`).
+EMPHASIS_LEGEND_LINES = {
+    "muted": "muted = dimmed, not active in this scenario (reduced opacity)",
+    "highlight": "highlight = emphasised (heavy outline)",
+}
+
+
+def check_emphasis(emphasis: str | None) -> str | None:
+    """``emphasis`` unchanged, or ``ValueError`` unless ``None`` / a member of
+    :data:`EMPHASIS_TERMS`."""
+    if emphasis is not None and emphasis not in EMPHASIS_TERMS:
+        raise ValueError(f"unknown emphasis {emphasis!r}; must be one of {EMPHASIS_TERMS}")
+    return emphasis
+
+
+def _with_emphasis_labels(items: Sequence[Any], emphasis_labels: Mapping[str, str] | None) -> list:
+    """``items`` (nodes / boundaries) with ``emphasis_labels[term]`` set on each
+    emphasised one without its own ``emphasis_label``; every emphasis and label
+    is validated."""
+    labels = {t: check_overlay_label(t, v) for t, v in (emphasis_labels or {}).items()}
+    out: list = []
+    for it in items:
+        check_emphasis(it.emphasis)
+        if it.emphasis and it.emphasis_label:
+            it = replace(it, emphasis_label=check_overlay_label(it.emphasis, it.emphasis_label))
+        elif it.emphasis and it.emphasis in labels:
+            it = replace(it, emphasis_label=labels[it.emphasis])
+        out.append(it)
+    return out
+
+
+def emphasis_legend_lines(
+    nodes: Sequence[Node],
+    boundaries: Sequence[Boundary] = (),
+    emphasis_labels: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """The standard Legend lines for the emphasis terms ``nodes`` and
+    ``boundaries`` carry, in first-use order (1.20.0, opt-in). A labelled term
+    (here or by its own ``emphasis_label``) names the label instead of the
+    token, which ``emphasis-legend-coverage`` accepts. No emphasis: ``()``."""
+    out: list[str] = []
+    for it in _with_emphasis_labels([*nodes, *boundaries], emphasis_labels):
+        line = EMPHASIS_LEGEND_LINES.get(it.emphasis or "")
+        if line and it.emphasis_label:
+            line = _labelled_line(line, it.emphasis_label)
+        if line and line not in out:
+            out.append(line)
+    return tuple(out)
+
+
+def emphasis_suffix(item: Node | Boundary) -> str:
+    """The style suffix that encodes ``item.emphasis``, or ``""``.
+
+    ``muted``: ``emphasis=muted;opacity=35``. ``highlight``: ``emphasis=
+    highlight`` (a node's heavy outline is its ring cell,
+    :func:`overlay_ring_cell`; a container gets ``strokeWidth``). The glyph is
+    never recoloured."""
+    if not item.emphasis:
+        return ""
+    out = f";emphasis={item.emphasis}"
+    if item.emphasis == "muted":
+        out += f";opacity={EMPHASIS_MUTED_OPACITY}"
+    elif isinstance(item, Boundary):
+        out += f";strokeWidth={EMPHASIS_HIGHLIGHT_WIDTH}"
+    if item.emphasis_label:
+        out += f";emphasislabel={item.emphasis_label}"
+    return out
+
+
 def overlay_legend_lines(
     nodes: Sequence[Node],
     edges: Sequence[Edge] = (),
@@ -584,7 +676,7 @@ def overlay_suffix(node: Node) -> str:
         # parsed model. Emitted ONLY when set; an unset external emits nothing,
         # so a pre-ITEM-B golden carries no token.
         out += ";external=1"
-    return out
+    return out + emphasis_suffix(node)
 
 
 @dataclass
@@ -717,6 +809,13 @@ class Boundary:
     #: byte-identical. This is the container KIND, distinct from the presentation
     #: ``kind`` above (which is legend-only).
     container_kind: str = ""
+    #: Optional emphasis (1.20.0, opt-in; FB-23): ``"muted"`` or ``"highlight"``,
+    #: see :attr:`Node.emphasis`. A muted box keeps its colours and only gains
+    #: ``opacity``; a highlighted box gets a heavier stroke. ``container-style``
+    #: judges the box as if the emphasis tokens were absent.
+    emphasis: str | None = None
+    #: Optional display label for ``emphasis`` (``emphasislabel=<text>``).
+    emphasis_label: str | None = None
 
 
 @dataclass
@@ -1247,7 +1346,7 @@ def _boundary_style(b: Boundary) -> str:
     # so every shipped golden is byte-identical.
     if b.container_kind and "kind=" not in base:
         base = f"{base};kind={b.container_kind}"
-    return base
+    return base + emphasis_suffix(b)
 
 
 def _set_style_token(style: str, key: str, value: str) -> str:
@@ -2349,6 +2448,7 @@ def build_diagram(
     growth_report: list[str] | None = None,
     max_container_growth: int | None = None,
     overlay_labels: Mapping[str, str] | None = None,
+    emphasis_labels: Mapping[str, str] | None = None,
     marker_report: list[str] | None = None,
     title_mode: str = "visible",
     flow_xy: tuple[int, int] | None = None,
@@ -2444,6 +2544,11 @@ def build_diagram(
     (``overlay=<term>`` stays the key), and the caller's Legend may name the
     label instead of the token (:func:`overlay_legend_lines` builds such a
     line). Invalid labels raise ``ValueError`` (:func:`check_overlay_label`).
+    ``emphasis_labels`` (1.20.0, opt-in): ``{emphasis term: display label}`` for
+    the nodes and boundaries carrying ``emphasis`` (``muted`` / ``highlight``,
+    FB-23); same validation and ``emphasislabel=`` token as ``overlay_labels``.
+    An unknown ``emphasis`` raises ``ValueError``. :func:`emphasis_legend_lines`
+    builds the matching Legend lines.
     Slide-class options (1.20.0, all opt-in; the defaults are byte-identical):
     ``title_mode="metadata"`` writes the title cell with ``visible="0"``, so
     the title stays in the file (``title-versioned`` still checks it) but is
@@ -2481,6 +2586,9 @@ def build_diagram(
     if overlay_labels or any(n.overlay_label for n in nodes):
         nodes = _with_overlay_labels(nodes, overlay_labels)
     # 1.14.0 (RE-FB-002): role tokens + badges for look-alike glyphs.
+    if emphasis_labels or any(n.emphasis for n in nodes) or any(b.emphasis for b in boundaries):
+        nodes = _with_emphasis_labels(nodes, emphasis_labels)
+        boundaries = _with_emphasis_labels(boundaries, emphasis_labels)
     nodes = _resolve_role_badges(nodes, title)
     # 1.13.0 phase 3 (item 7b): wrap a node label whose single-line caption is
     # wider than the boundary it sits in onto up to ``node_caption_wrap`` lines,
@@ -3477,9 +3585,16 @@ __all__ = [
     "build_diagram",
     "caption_safe_plan",
     "fit_boundary_captions",
+    "EMPHASIS_HIGHLIGHT_WIDTH",
+    "EMPHASIS_LEGEND_LINES",
+    "EMPHASIS_MUTED_OPACITY",
+    "EMPHASIS_TERMS",
     "OVERLAY_LEGEND_LINES",
     "OVERLAY_TERMS",
+    "check_emphasis",
     "check_overlay_label",
+    "emphasis_legend_lines",
+    "emphasis_suffix",
     "overlay_legend_lines",
     "overlay_ring_cell",
     "role_badge_cell",

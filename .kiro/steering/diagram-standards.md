@@ -462,6 +462,15 @@ or any other color violates Icon Fidelity and confuses the reader (red means
 "blocked/error", not "standby"). If you see a standby node with a changed
 fillColor, that is a defect to fix.
 
+**Emphasis vocabulary (1.20.0, opt-in).** A figure may mute or highlight part of itself (a course figure that dims what a scenario does not use; a DR diagram that dims what is not running until recovery). Two terms, set with `Node.emphasis` / `Boundary.emphasis` and written as `emphasis=<term>`:
+
+| Term | Meaning | Rendering |
+| --- | --- | --- |
+| `muted` | dimmed, not active in this scenario | `opacity=35` on the node or container; the glyph is never recoloured, so Icon Fidelity holds (opacity is not a recolour) |
+| `highlight` | emphasised | a solid 3pt neutral ring around a node (`overlayring-<id>`); `strokeWidth=3` on a container |
+
+`standby` + `muted` is the neutral dimmed standby state: the dashed ring says "passive peer", the 35% glyph says "not running", and neither uses the red of `spec-required-not-deployed` (a finding). The Legend must explain every term used (`emphasis-legend-coverage`, WARNING); `build_diagram(emphasis_labels={"muted": "Not running until recovery"})` writes `emphasislabel=<text>` and `emphasis_legend_lines()` builds the Legend line, exactly like the 1.19.0 overlay labels below. A neutral lane or panel is drawn as a dashed box carrying `kind=lane` or `kind=panel`: a container for nesting, never matched to a provider container, so `container-style` does not judge its colours.
+
 **Display labels for overlay terms (1.19.0, opt-in).** The machine token (`overlay=<term>`) stays the key in styles, SARIF and lint output, but a student-facing Legend may name a human label instead. `build_diagram(overlay_labels={"spec-required-not-deployed": "Not deployed until recovery"})` (or `Node.overlay_label` for one node) writes `overlaylabel=<label>` next to `overlay=<term>`; `overlay_legend_lines(nodes, edges, overlay_labels=...)` builds the standard line with the label in place of the token. A label is at least 4 characters and holds none of `; = " ' < > &` or a newline (`ValueError` otherwise). `overlay-legend-coverage` and `overlay-rendered` accept the label when it equals a whole Legend segment (split on `=` and `:`, cut at `(`, `;`, `,`), never a substring of prose. With no label set the standard wording and every output byte are unchanged.
 
 **`callout` (v1.10.0).** A **node label stays short — the service name** — so the
