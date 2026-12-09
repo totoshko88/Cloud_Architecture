@@ -80,6 +80,7 @@ from .linter import (
     summary_of_resolves,
 )
 from .ruleset import RulesetUnavailableError, require_ruleset
+from .slide import parse_slide_block
 
 # Exit codes.
 EXIT_OK = 0
@@ -534,7 +535,7 @@ def _companion_class_fields(
     diagram_type = None
     if fm:
         _cls = str(fm.get("diagram_class", "") or "").strip().lower()
-        if _cls in ("flow", "landscape"):
+        if _cls in ("flow", "landscape", "slide"):
             diagram_class = _cls
         _so = fm.get("summary_of")
         summary_of = str(_so).strip() if _so else None
@@ -551,7 +552,7 @@ def _companion_class_fields(
 def _unknown_diagram_class(fm: dict[str, Any] | None) -> str | None:
     """Return a declared ``diagram_class`` that is neither flow nor landscape."""
     cls = str((fm or {}).get("diagram_class", "") or "").strip()
-    return cls if cls and cls.lower() not in ("flow", "landscape") else None
+    return cls if cls and cls.lower() not in ("flow", "landscape", "slide") else None
 
 
 def _overlay_coverage(
@@ -651,7 +652,9 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     font_sizes: list[int] = []
     for cell in cells.values():
         fs = cell.style_map.get("fontSize")
-        if fs is not None:
+        # A hidden (``visible="0"``) cell, e.g. a metadata-only slide title, is
+        # not drawn, so its font size is not on the canvas (1.20.0).
+        if fs is not None and cell.visible:
             with contextlib.suppress(TypeError, ValueError):
                 font_sizes.append(int(float(fs)))
 
@@ -664,7 +667,9 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             "backdrop": _contrast.backdrop_for(cells, cid, page.background),
         }
         for cid, cell in cells.items()
-        if (cell.vertex or cell.edge) and not str(cid).startswith(("overlayring-", "rolebadge-"))
+        if (cell.vertex or cell.edge)
+        and cell.visible
+        and not str(cid).startswith(("overlayring-", "rolebadge-"))
     ]
 
     # Colour classes for ``colour-blind`` (1.16.0): edges, overlay rings and
@@ -714,6 +719,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
             flow_source = "missing"
     review_date = _edge_metrics.frontmatter_review_date(fm)
     diagram_class, summary_of, detailed_view, diagram_type = _companion_class_fields(fm)
+    slide_spec, slide_errors = parse_slide_block(fm)
     summary_of_resolved = (
         summary_of_resolves(path, summary_of)
         if summary_of and diagram_class == "landscape"
@@ -772,6 +778,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         summary_of=summary_of,
         summary_of_resolved=summary_of_resolved,
         unknown_diagram_class=_unknown_diagram_class(fm),
+        slide=slide_spec,
+        slide_errors=slide_errors,
         detailed_view=detailed_view,
         overlay_markers=overlay_markers,
         legend_overlay_terms=legend_overlay_terms,

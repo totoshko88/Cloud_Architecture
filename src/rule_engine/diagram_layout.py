@@ -1223,11 +1223,14 @@ class OciStencilIcon:
 # ---------------------------------------------------------------------------
 
 
-def title_cell(text: str, x: int = 40, y: int = 20, w: int = 900) -> str:
+def title_cell(text: str, x: int = 40, y: int = 20, w: int = 900, hidden: bool = False) -> str:
+    # ``hidden`` (1.20.0, slide ``title: metadata``): ``visible="0"`` keeps the
+    # title in the file for ``title-versioned`` but draws and measures nothing.
+    vis = ' visible="0"' if hidden else ""
     return (
         f'        <mxCell id="title" value="{_xml_escape(text)}" '
         'style="text;html=1;strokeColor=none;fillColor=none;align=left;'
-        'verticalAlign=middle;fontSize=16;fontStyle=1" vertex="1" parent="1">\n'
+        f'verticalAlign=middle;fontSize=16;fontStyle=1" vertex="1"{vis} parent="1">\n'
         f'          <mxGeometry x="{x}" y="{y}" width="{w}" height="30" as="geometry" />\n'
         "        </mxCell>\n"
     )
@@ -1806,6 +1809,7 @@ def _orthogonalised(
     edges: Sequence[Edge],
     nodes: Sequence[Node],
     keep_legal: AbstractSet[str] = frozenset(),
+    step: int = STAIR_STEP,
 ) -> list[Edge]:
     """Return ``edges`` with every route rewritten to axis-aligned legs (v1.6.0).
 
@@ -1866,6 +1870,7 @@ def _orthogonalised(
             contact_faces(*exit_frac),
             contact_faces(*entry_frac),
             stretch=not legal,
+            step=step,
         )
         out.append(replace(e, exit=exit_frac, entry=entry_frac, points=tuple(pts)))
     return out
@@ -2345,6 +2350,10 @@ def build_diagram(
     max_container_growth: int | None = None,
     overlay_labels: Mapping[str, str] | None = None,
     marker_report: list[str] | None = None,
+    title_mode: str = "visible",
+    flow_xy: tuple[int, int] | None = None,
+    legend_xy: tuple[int, int] | None = None,
+    approach_step: int | None = None,
 ) -> str:
     """Assemble a full ``.drawio`` document from the standard building blocks.
 
@@ -2435,6 +2444,14 @@ def build_diagram(
     (``overlay=<term>`` stays the key), and the caller's Legend may name the
     label instead of the token (:func:`overlay_legend_lines` builds such a
     line). Invalid labels raise ``ValueError`` (:func:`check_overlay_label`).
+    Slide-class options (1.20.0, all opt-in; the defaults are byte-identical):
+    ``title_mode="metadata"`` writes the title cell with ``visible="0"``, so
+    the title stays in the file (``title-versioned`` still checks it) but is
+    neither drawn nor counted in the canvas; ``flow_xy`` / ``legend_xy`` pin the
+    Flow box and the Legend box to their own ``(x, y)`` independently of
+    ``legend_x`` (FB-19); ``approach_step`` replaces :data:`STAIR_STEP` as the
+    minimum contact approach of the builder's route normalisation only (FB-10;
+    the layout engine's routers and the later repair passes keep 30 px).
     ``pinned_ids`` (1.13.0): which edges count as pinned. ``None`` (default)
     means every edge with explicit ``points``. A builder that hands over
     ``layout()``-routed edges (their points are the engine's own route, not a
@@ -2443,6 +2460,10 @@ def build_diagram(
     ``points`` but are not listed are engine/solver seeds: they are re-routed
     freely and only mentioned at DEBUG, never as "hand-pinned".
     """
+    if title_mode not in ("visible", "metadata"):
+        raise ValueError(f"unknown title_mode {title_mode!r}; must be 'visible' or 'metadata'")
+    if approach_step is not None and approach_step < GRID:
+        raise ValueError(f"approach_step must be >= {GRID} (one grid step); got {approach_step!r}")
     # 1.11.0 WS2: fail-honest on an unknown flow_steps presentation mode.
     if flow_steps not in ("box", "document", "panel"):
         raise ValueError(
@@ -2496,6 +2517,9 @@ def build_diagram(
         "band_group_styles": band_group_styles,
         "container_caption_wrap": container_caption_wrap,
         "membership": membership,
+        "title_mode": title_mode,
+        "flow_xy": flow_xy,
+        "legend_xy": legend_xy,
     }
     pinned = (
         frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
@@ -2514,7 +2538,7 @@ def build_diagram(
         if respect_pins is False or (respect_pins is None and pinned_ids == ())
         else pinned
     )
-    routed = _orthogonalised(edges, nodes, keep_legal=keep)
+    routed = _orthogonalised(edges, nodes, keep_legal=keep, step=approach_step or STAIR_STEP)
     seeds = sorted({e.id for e in edges if e.points} - pinned)
     pin_routes = {e.id: e for e in routed if e.id in pinned and e.points}
     text = _assemble_document(routed=routed, **kwargs)
@@ -3086,6 +3110,9 @@ def _assemble_document(
     band_group_styles: dict | None = None,
     container_caption_wrap: int = 0,
     membership: Mapping[str, str] | None = None,
+    title_mode: str = "visible",
+    flow_xy: tuple[int, int] | None = None,
+    legend_xy: tuple[int, int] | None = None,
 ) -> str:
     """Emit the ``.drawio`` document for already-routed edges (no hygiene)."""
     nodes = _overlay_labelled(nodes)
@@ -3102,7 +3129,7 @@ def _assemble_document(
         '        <mxCell id="0" />\n'
         '        <mxCell id="1" parent="0" />\n\n'
     )
-    parts.append(title_cell(title))
+    parts.append(title_cell(title, hidden=title_mode == "metadata"))
     parts.append("\n")
     # R3 (1.11.0, ENG-R3): the light-grey logical-group boxes (WS2) are purely
     # DECORATIVE context frames (``fillColor=none``). Emit them at the very BACK
@@ -3294,8 +3321,11 @@ def _assemble_document(
         # the row width). Flow sits left, Legend right, both at ``legend_y_flow``.
         # Keeping the row below (not right of) the body means the legend never
         # drives the canvas width, so a flow raster stays under its 1600px budget.
-        flow_x = legend_x
+        flow_x, flow_y = flow_xy if flow_xy else (legend_x, legend_y_flow)
         legend2_x = int(legend_x + box_w + GRID)
+        legend2_y = legend_y_flow
+        if legend_xy:
+            legend2_x, legend2_y = legend_xy
         if _multi_col:
             # The Flow columns run left-to-right from flow_x; the Legend follows
             # one grid step past the last column so the block stays one aligned row.
@@ -3308,10 +3338,16 @@ def _assemble_document(
                 max((_text_h(c, legend_w) for c in cols), default=flow_h),
                 legend_h,
             )
-            right = _emit_flow_columns(flow_x, legend_y_flow, row_h=row_h)
+            right = _emit_flow_columns(flow_x, flow_y, row_h=row_h)
             parts.append(
                 text_cell(
-                    "legend", legend_body, int(right + GRID), legend_y_flow, box_w, row_h, skin=skin
+                    "legend",
+                    legend_body,
+                    legend2_x if legend_xy else int(right + GRID),
+                    legend2_y,
+                    box_w,
+                    row_h,
+                    skin=skin,
                 )
             )
         else:
@@ -3319,10 +3355,10 @@ def _assemble_document(
             # side-by-side, so both render at the common max height.
             row_h = max(flow_h, legend_h)
             parts.append(
-                text_cell("flow-legend", flow_lines, flow_x, legend_y_flow, box_w, row_h, skin=skin)
+                text_cell("flow-legend", flow_lines, flow_x, flow_y, box_w, row_h, skin=skin)
             )
             parts.append(
-                text_cell("legend", legend_body, legend2_x, legend_y_flow, box_w, row_h, skin=skin)
+                text_cell("legend", legend_body, legend2_x, legend2_y, box_w, row_h, skin=skin)
             )
     else:
         # Mode A (default, stack): the Legend stacks BELOW the Flow box. A caller's
@@ -3331,6 +3367,7 @@ def _assemble_document(
         # two boxes would overlap — silently, because neither is a node, so no
         # geometry rule would catch it. Push the Legend down to clear the Flow box
         # by one grid step.
+        flow_x, flow_y = flow_xy if flow_xy else (legend_x, legend_y_flow)
         if _multi_col:
             # Multi-column Flow (FEAT-001 B / G22): the columns run left-to-right
             # at legend_y_flow; the Legend stacks below the TALLEST column so it
@@ -3338,11 +3375,10 @@ def _assemble_document(
             # the Flow block here but still sizes the Legend below it.
             cols = _flow_split(flow_lines, flow_columns or 1)
             tallest = max((_text_h(c, legend_w) for c in cols), default=flow_h)
-            _emit_flow_columns(legend_x, legend_y_flow)
-            legend_y = max(legend_y_legend, legend_y_flow + tallest + GRID)
-            parts.append(
-                text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin)
-            )
+            _emit_flow_columns(flow_x, flow_y)
+            legend_y = max(legend_y_legend, flow_y + tallest + GRID)
+            leg_x, leg_y = legend_xy if legend_xy else (legend_x, legend_y)
+            parts.append(text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin))
         else:
             # 1.13.0 phase 3 (item 14): in DOCUMENT mode the Flow box is a short
             # index (a few lines), so a caller's ``legend_y_legend`` computed
@@ -3352,7 +3388,7 @@ def _assemble_document(
             # index's real height instead — the caller value becomes a HINT
             # capped at the computed position, not a minimum. Box/panel modes
             # keep the caller value as a minimum (byte-identical).
-            computed_legend_y = legend_y_flow + flow_h + GRID
+            computed_legend_y = flow_y + flow_h + GRID
             if flow_steps == "document":
                 legend_y = computed_legend_y
             else:
@@ -3363,16 +3399,13 @@ def _assemble_document(
             # keep flow_h exactly, so their output is byte-identical.
             flow_box_h = flow_h
             if _panel:
-                flow_box_h = max(flow_h, int(page_h - legend_y_flow - CONTAINER_PAD))
-                legend_y = max(legend_y_legend, legend_y_flow + flow_box_h + GRID)
+                flow_box_h = max(flow_h, int(page_h - flow_y - CONTAINER_PAD))
+                legend_y = max(legend_y_legend, flow_y + flow_box_h + GRID)
             parts.append(
-                text_cell(
-                    "flow-legend", flow_lines, legend_x, legend_y_flow, box_w, flow_box_h, skin=skin
-                )
+                text_cell("flow-legend", flow_lines, flow_x, flow_y, box_w, flow_box_h, skin=skin)
             )
-            parts.append(
-                text_cell("legend", legend_body, legend_x, legend_y, box_w, legend_h, skin=skin)
-            )
+            leg_x, leg_y = legend_xy if legend_xy else (legend_x, legend_y)
+            parts.append(text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin))
     parts.append("      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n")
     return "".join(parts)
 

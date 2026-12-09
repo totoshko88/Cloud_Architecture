@@ -748,6 +748,56 @@
             },
             {
               "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "slide-aspect",
+              "name": "slide-aspect",
+              "shortDescription": {
+                "text": "A slide diagram's canvas width / height is outside slide.aspect (default 1.6 to 2.4;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "slide-caption-wrap",
+              "name": "slide-caption-wrap",
+              "shortDescription": {
+                "text": "A container caption on a slide diagram is wider than its box at its own font size, so it wraps or runs past the border (reason slide-caption-wrap:+<px>)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "slide-config",
+              "name": "slide-config",
+              "shortDescription": {
+                "text": "A diagram_class:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "slide-min-pt",
+              "name": "slide-min-pt",
+              "shortDescription": {
+                "text": "A text on a slide diagram prints below the slide minimum:"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "slide-width",
+              "name": "slide-width",
+              "shortDescription": {
+                "text": "A slide diagram's canvas (the content_bbox width, hidden cells excluded) is wider than slide.max_model_width (default 1600 px;"
+              }
+            },
+            {
+              "defaultConfiguration": {
                 "level": "error"
               },
               "id": "source-format",
@@ -833,7 +883,7 @@
               "id": "unknown-diagram-class",
               "name": "unknown-diagram-class",
               "shortDescription": {
-                "text": "The companion's diagram_class is neither flow nor landscape, so it is read as flow (reason unknown-diagram-class:<value>)."
+                "text": "The companion's diagram_class is neither flow, landscape nor slide, so it is read as flow (reason unknown-diagram-class:<value>)."
               }
             }
           ],

@@ -157,6 +157,43 @@ Rules:
   appear** on the landscape (or on the simple/summary when it is in scope) — see
   *Inventory completeness → diagram* below.
 
+## Slide class (`diagram_class: slide`, 1.20.0, opt-in)
+
+A figure that is printed on a presentation slide is read at a different scale
+from a page diagram: the same 12 px caption is 6 pt on a slide. A companion may
+declare `diagram_class: slide`; every other rule then treats the diagram as
+`flow`, and five `slide-*` rules (WARNING) apply. No existing diagram changes.
+
+```yaml
+diagram_class: slide
+slide:
+  figure_width_in: 8.75      # printed width of the figure on the slide
+  min_pt: 10                 # smallest on-slide size for captions and labels
+  furniture_min_pt: 8        # Flow / Legend (default min_pt - 2)
+  aspect: [1.6, 2.3]         # allowed model width / height (default [1.6, 2.4])
+  max_model_width: 1600      # px (default 1600, the flow raster budget)
+  title: metadata            # metadata | visible (default visible)
+```
+
+- On-slide size is `pt = fontSize * figure_width_in * 72 / model_width`
+  (`rule_engine.slide.pt_for`; `font_px_for` is its inverse). `slide-min-pt`
+  judges it for every labelled cell, `slide-width` and `slide-aspect` judge the
+  canvas, `slide-caption-wrap` reports a container caption wider than its box
+  at its own font size.
+- `title: metadata`: build with `build_diagram(title_mode="metadata")`; the
+  title cell is written with `visible="0"`, so a slide that already has a slide
+  title does not draw a second one, while `title-versioned` still checks the
+  text and `container-style` / `scope-placement` still read the provider from it.
+- `build_diagram(flow_xy=(x, y), legend_xy=(x, y))` pin the Flow and Legend
+  boxes independently of `legend_x`. On a slide `legend-placement` no longer
+  requires the right margin; an overlap with a node or container is still
+  reported.
+- `build_diagram(approach_step=N)` replaces the 30 px contact approach for the
+  builder's route normalisation only (default `None` keeps `STAIR_STEP`); the
+  layout engine's routers and the later repair passes keep 30 px.
+- The raster gate gives a slide the flow budget: 1600 px wide, 500 KB,
+  1000 px high.
+
 ## C4 layering & progressive disclosure (guidance)
 
 Do not encode a whole system on one canvas when the reader is asking a broad
