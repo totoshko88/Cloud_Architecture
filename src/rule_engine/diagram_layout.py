@@ -1848,20 +1848,7 @@ def _orthogonalised(
             contact_faces(*entry_frac),
             stretch=not legal,
         )
-        out.append(
-            Edge(
-                id=e.id,
-                source=e.source,
-                target=e.target,
-                marker=e.marker,
-                dashed=e.dashed,
-                peering=e.peering,
-                exit=exit_frac,
-                entry=entry_frac,
-                points=tuple(pts),
-                label_pos=e.label_pos,
-            )
-        )
+        out.append(replace(e, exit=exit_frac, entry=entry_frac, points=tuple(pts)))
     return out
 
 
