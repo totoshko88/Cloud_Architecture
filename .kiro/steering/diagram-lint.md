@@ -59,7 +59,12 @@ every applicable rule against every artifact.
 | `data-classification` | A dataflow diagram (companion `diagram_type` resolves to `TypeProfile.lint_profile == dataflow`) names a data store flagged as PII (`pii`/`personal`/`gdpr`/`pci`/`phi`/`sensitive`/`ccpa`) with no classification marker (`encrypted`/`classified`/`confidential`/`restricted`/`tokenized`/`anonymized`/`redacted`/`public-data`). Only a dataflow diagram is evaluated; every other diagram is unaffected. Raised to ERROR for `landscape`. | WARNING/ERROR | diagram-standards Diagram Class / R8 AC3 |
 | `orphan-landscape` | A `landscape`-class diagram declares no valid `summary_of` cross-link to a `flow` summary. | ERROR | diagram-standards Diagram Class |
 | `summary-of-unresolved` | A `landscape`'s `summary_of` names no sibling file in the diagram's own directory, or names a file in another folder (reason `summary-of-unresolved:<value>`). | WARNING | diagram-standards Diagram Class |
-| `unknown-diagram-class` | The companion's `diagram_class` is neither `flow` nor `landscape`, so it is read as `flow` (reason `unknown-diagram-class:<value>`). | WARNING | diagram-standards Diagram Class |
+| `unknown-diagram-class` | The companion's `diagram_class` is neither `flow`, `landscape` nor `slide`, so it is read as `flow` (reason `unknown-diagram-class:<value>`). | WARNING | diagram-standards Diagram Class |
+| `slide-config` | A `diagram_class: slide` companion's `slide:` block is malformed: an unknown key, a missing `figure_width_in`, a non-positive number, a bad `aspect` pair or `title` mode (reason `slide-config:<reasons>`). Inert on every other class. 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
+| `slide-width` | A `slide` diagram's canvas (the `content_bbox` width, hidden cells excluded) is wider than `slide.max_model_width` (default 1600 px; reason `slide-width:<w>><max>`). 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
+| `slide-aspect` | A `slide` diagram's canvas width / height is outside `slide.aspect` (default 1.6 to 2.4; reason `slide-aspect:<w>x<h>=<ratio>:range-<lo>-<hi>`). 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
+| `slide-min-pt` | A text on a `slide` diagram prints below the slide minimum: `pt = fontSize * figure_width_in * 72 / model_width`. Node captions, container captions and edge labels are judged against `min_pt` (default 10), the Flow / Legend text cells against `furniture_min_pt` (default `min_pt - 2`); offenders are the cell ids, reason `slide-min-pt:<worst pt>`. Skipped when the block has no `figure_width_in`. 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
+| `slide-caption-wrap` | A container caption on a `slide` diagram is wider than its box at its own font size, so it wraps or runs past the border (reason `slide-caption-wrap:+<px>`). Uses the font-aware caption metric of `container-caption-overflow`, scoped to the class. 1.20.0, opt-in. | WARNING | diagram-standards Slide class |
 | `overlay-legend-coverage` | A diagram carries an overlay marker (findings/state vocabulary) whose term does not appear as a whole token in a Legend line. **ERROR since 1.14.0** (was WARNING): a marker the Legend does not explain is a reader-facing defect. | ERROR | diagram-standards Overlay Vocabulary / R1 AC12 |
 | `overlay-rendered` | The Legend and the canvas disagree about an overlay (1.14.0, RE-FB-001): the Legend **defines** a shaped overlay term (a line where the term is one whole side of an `=`, e.g. `Dashed red = spec-required-not-deployed` or `standby = passive peer`) that no cell carries (reason `legend-overlay-not-drawn`, offenders = the terms), or a node carries a shaped overlay term (`standby`, `supporting`, `unconfirmed`, `no-known-caller`, `spec-required-not-deployed`, `observability-overlay`) with no `overlayring-<id>` cell (reason `overlay-not-rendered`, offenders `<node>:<term>`). A term only mentioned in prose is not a definition. | ERROR | diagram-standards Overlay Vocabulary |
 | `indistinguishable-role-glyphs` | Two or more **different** roles on one canvas draw the same glyph, or near-identical ones (the mapping's `glyph_family`), and at least two of those roles carry no role badge (`rolebadge-<id>`), so only their captions separate them (1.14.0, RE-FB-002). Judged from the `role=<name>` token `build_diagram` emits for a role whose family has another role on the canvas; one unbadged role per family reads by elimination and is allowed. Reason `look-alike-glyphs`; offenders `<family>:<role>(<nodes>)`, one per family. | WARNING | asset-packs Role badges / diagram-standards Icon Fidelity |
@@ -422,8 +427,26 @@ every applicable rule against every artifact.
   summary itself (follow-up); generate the summary next to it to clear the
   warning.
 - **`unknown-diagram-class` (WARNING)** — A companion `diagram_class` other
-  than `flow` or `landscape` (for example a typo `landscap`) is read as `flow`;
+  than `flow`, `landscape` or `slide` (for example a typo `landscap`) is read as `flow`;
   the rule reports the value instead of switching class silently.
+
+- **`slide-config` / `slide-width` / `slide-aspect` / `slide-min-pt` /
+  `slide-caption-wrap` (WARNING, 1.20.0, opt-in)** — Scoped to
+  `diagram_class: slide`; on every other class they are inert, so no existing
+  diagram changes. The class behaves as `flow` everywhere else (12-node cap,
+  WARNING-level padding, flow raster budget). The optional `slide:` block of the
+  companion carries `figure_width_in` (printed width, inches), `min_pt`,
+  `furniture_min_pt`, `aspect: [lo, hi]`, `max_model_width` and
+  `title: metadata | visible`; unknown keys are reported by `slide-config`.
+  The point size is measured from the file: `pt = fontSize * figure_width_in *
+  72 / model_width` (`rule_engine.slide.pt_for`), with the model width taken
+  from `content_bbox`. A `title: metadata` title cell is written with
+  `visible="0"`: it is skipped by the geometry, `min-font-size` and the
+  contrast / legend rules, while `title-versioned` still validates its text. On
+  a `slide` the `legend-placement` reason `left-of-diagram-body` is not judged
+  (Flow and Legend are pinned where the slide layout wants them); an overlap
+  (`overlaps-node-*`, `overlaps-<container>`) still is. All five rules are
+  WARNING for the first release of the class.
 
 - **`exit-thirds` / `entry-thirds` identical contacts (1.13.0).** Two exits on
   one side (or two arrivals on one face) whose `(exitX, exitY)` /
@@ -971,6 +994,7 @@ keeps its exact behavior.
 | `legend-placement` | WARNING; **ERROR** for `overlaps-node-*` | WARNING; **ERROR** for `overlaps-node-*` |
 | `container-caption-overflow` | WARNING; **ERROR** for `caption-overprints-node` | WARNING; **ERROR** for `caption-overprints-node` |
 | numbered flow markers | expected | optional (a landscape has no single path) |
+| `slide-*` rules | inert | inert (they apply only to `diagram_class: slide`, which is `flow` for every other rule) |
 | `overlay-legend-coverage` | **ERROR** when an overlay marker is undocumented (1.14.0) | **ERROR** when an overlay marker is undocumented (1.14.0) |
 | `overlay-rendered` | **ERROR** (1.14.0) | **ERROR** (1.14.0) |
 | raster budget (export guidance) | ≤ 1600px / < 500KB | ≤ 3600px / < 2MB (a wide as-built stays legible) |
