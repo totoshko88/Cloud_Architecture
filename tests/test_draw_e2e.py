@@ -209,6 +209,10 @@ def test_generated_landscape_raster_gate_logic_over_produced_triple(tmp_path):
     png = _synthetic_white_png(LANDSCAPE_MAX_WIDTH_PX - 100, LANDSCAPE_MAX_HEIGHT_PX - 100)
     png = insert_provenance(png, source_sha256(drawio))
     png_path.write_bytes(png)
+    # The paired flow summary (1.20.0) needs its own conforming raster.
+    summary = Path(result["summary"]["drawio"])
+    summary_png = insert_provenance(_synthetic_white_png(1000, 600), source_sha256(summary))
+    summary.with_name(summary.name + ".png").write_bytes(summary_png)
 
     refs = check_rasters(tmp_path, repo_root=tmp_path)
     assert refs, "raster gate discovered no exported PNG"

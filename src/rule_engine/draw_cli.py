@@ -865,8 +865,14 @@ def generate(
     assume: str = "auto",
     style: str = "icon",
     topology: Mapping[str, Any] | None = None,
+    summary: bool = True,
 ) -> dict[str, Any]:
     """Write the ``.drawio`` + companion (+ best-effort raster) for a Snapshot.
+
+    A ``landscape`` also gets its paired flow ``summary`` (1.20.0): the existing
+    ``summary`` type drawn from the same Snapshot, written next to it under the
+    basename the landscape's ``summary_of`` names, with ``detailed_view`` back at
+    the landscape. ``summary=False`` writes the landscape alone.
 
     ``out_basename`` is a path stem (a directory + basename): the diagram is
     written to ``<out_basename>.drawio`` and the companion to
@@ -901,6 +907,25 @@ def generate(
             companion_text.rstrip("\n") + "\n\n" + format_assumptions_markdown(_assumptions) + "\n"
         )
 
+    # Build the paired summary BEFORE writing anything, so a summary that
+    # cannot be drawn leaves no half-written pair.
+    summary_basename = _paired_summary_basename(basename)
+    summary_texts: tuple[str, str] | None = None
+    if summary and diagram_type == "landscape":
+        summary_texts = (
+            build_drawio(
+                snapshot_dir,
+                provider,
+                "summary",
+                summary_basename,
+                relationships,
+                assume=assume,
+                style=style,
+                topology=topology,
+            ),
+            build_companion(provider, "summary", summary_basename, basename),
+        )
+
     out_basename.parent.mkdir(parents=True, exist_ok=True)
     drawio_path = out_basename.with_name(f"{basename}.drawio")
     companion_path = out_basename.with_name(f"{basename}.diagram.md")
@@ -912,18 +937,33 @@ def generate(
         "companion": str(companion_path),
         "raster": None,
         "raster_error": None,
+        "summary": None,
     }
+    written = [drawio_path]
+    if summary_texts is not None:
+        summary_path = out_basename.with_name(f"{summary_basename}.drawio")
+        summary_companion = out_basename.with_name(f"{summary_basename}.diagram.md")
+        summary_path.write_text(summary_texts[0], encoding="utf-8")
+        summary_companion.write_text(summary_texts[1], encoding="utf-8")
+        result["summary"] = {"drawio": str(summary_path), "companion": str(summary_companion)}
+        written.append(summary_path)
 
     if export:
-        try:
-            from rule_engine.export_raster import export_one
+        for path in written:
+            try:
+                from rule_engine.export_raster import export_one
 
-            png = export_one(drawio_path, repo_root=None, drawio=drawio)
-            result["raster"] = str(png)
-        except Exception as exc:  # noqa: BLE001 - export is best-effort
-            # A missing/failed draw.io CLI (or a missing vendor asset) never
-            # blocks the .drawio + companion; the raster is task 9's gate run.
-            result["raster_error"] = f"{type(exc).__name__}: {exc}"
+                png = export_one(path, repo_root=None, drawio=drawio)
+            except Exception as exc:  # noqa: BLE001 - export is best-effort
+                # A missing/failed draw.io CLI (or a missing vendor asset) never
+                # blocks the .drawio + companion; the raster is task 9's gate run.
+                if path == drawio_path:
+                    result["raster_error"] = f"{type(exc).__name__}: {exc}"
+                break
+            if path == drawio_path:
+                result["raster"] = str(png)
+            else:
+                result["summary"]["raster"] = str(png)
 
     return result
 
@@ -1001,6 +1041,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="skip the best-effort raster export (write only the .drawio and companion)",
     )
     ap.add_argument(
+        "--no-summary",
+        action="store_true",
+        help="for --type landscape, do not also write the paired summary diagram "
+        "(<out> with 'landscape' replaced by 'summary', else '<out>-summary')",
+    )
+    ap.add_argument(
         "--drawio",
         default="drawio",
         help="path to the draw.io CLI for raster export (default: 'drawio' on PATH)",
@@ -1051,6 +1097,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             assume=args.assume,
             style=args.style,
             topology=topology,
+            summary=not args.no_summary,
         )
     except SnapshotSplitRequired as exc:
         print(f"rule-engine-draw: {exc}", file=sys.stderr)
@@ -1071,6 +1118,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(f"rule-engine-draw: wrote {result['drawio']}")
     print(f"rule-engine-draw: wrote {result['companion']}")
+    if result["summary"]:
+        print(f"rule-engine-draw: wrote {result['summary']['drawio']}")
+        print(f"rule-engine-draw: wrote {result['summary']['companion']}")
     if result["raster"]:
         print(f"rule-engine-draw: wrote {result['raster']}")
     elif result["raster_error"]:
