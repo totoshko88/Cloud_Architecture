@@ -382,6 +382,7 @@ def _canvas_height(source: Path) -> float:
     """
     from rule_engine.drawio_model import DrawioParseError, absolute_origin, parse_drawio
     from rule_engine.geometry import LABEL_BAND, caption_lines
+    from rule_engine.text_metrics import font_px_of, scaled
 
     try:
         pages = parse_drawio(source.read_bytes(), path=str(source))
@@ -406,7 +407,7 @@ def _canvas_height(source: Path) -> float:
                 # A two-line member name (SEP 12) overran the fixed estimate, so
                 # the height was underestimated and the PNG came out taller than
                 # the budget. One band per line matches the horizontal estimate.
-                bottom = y + h + LABEL_BAND * max(1, len(lines))
+                bottom = y + h + scaled(LABEL_BAND, font_px_of(cell.style)) * max(1, len(lines))
             if not seen:
                 min_top = top
                 seen = True
@@ -653,6 +654,8 @@ def export_one(
                 if corrected >= MIN_EXPORT_SCALE and corrected < scale:
                     scale = corrected
                     _run_export(scale)
+            # 1.20.0 (FB-FDE-2): the height analogue of the G35 correction above.
+            scale = _correct_height_overshoot(out_png, scale, dclass_w, _run_export)
             # 1.13.0 phase 3 (item 13b): the size budget feeds the scale. The
             # byte size is only known AFTER rendering, so a PNG that overran its
             # class BYTE budget (SEP 12 at 527KB over the 500KB flow budget) is
@@ -715,6 +718,50 @@ def _fit_size_budget(
         scale = corrected
         run_export(scale)
     return scale
+
+
+def _height_budget(dclass: str) -> int:
+    """The raster gate's class-aware height ceiling (``raster_gate.height_budget``
+    for this class): 3600 landscape, 1000 slide, 1600 otherwise."""
+    from rule_engine.raster_gate import SLIDE_MAX_HEIGHT_PX
+
+    if dclass == "slide":
+        return SLIDE_MAX_HEIGHT_PX
+    return LANDSCAPE_MAX_HEIGHT if dclass == "landscape" else FLOW_MAX_HEIGHT
+
+
+def _correct_height_overshoot(out_png: Path, scale: float, dclass: str, run_export) -> float:
+    """Re-export ONCE when the rendered PNG is taller than its class height budget.
+
+    ``_canvas_height`` is a model-space estimate and draw.io crops a few model px
+    beyond it (edge strokes, a label on the canvas edge), so a canvas the
+    estimate puts at the budget can render a few px over and the raster gate then
+    blocks a PNG the exporter reported OK (FB-FDE-2). The width has had this
+    post-render correction since G35; this mirrors it: measure the real height
+    and re-render at ``scale * (budget - 1) / actual``. The 16 px border does not
+    scale, so the result lands at or under ``budget - 1``. Fires only for an
+    over-budget PNG (every within-budget golden exports once, unchanged) and
+    never below the legibility floor. Returns the scale in force afterwards."""
+    budget_px = _height_budget(dclass)
+    actual_px = _png_height(out_png)
+    if actual_px <= budget_px:
+        return scale
+    corrected = scale * (budget_px - 1) / actual_px
+    if MIN_EXPORT_SCALE <= corrected < scale:
+        run_export(corrected)
+        return corrected
+    return scale
+
+
+def _png_height(png: Path) -> int:
+    """The pixel height of a PNG from its IHDR chunk (0 when unreadable)."""
+    try:
+        head = png.read_bytes()[:24]
+    except OSError:
+        return 0
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return 0
+    return int.from_bytes(head[20:24], "big")
 
 
 def _png_width(png: Path) -> int:

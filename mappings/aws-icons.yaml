@@ -215,48 +215,56 @@ resources:
   s3_bucket:                 # S3 Bucket (resource)
     icon_id: aws.res.bucket
     icon_provenance: resource
+    covers: [object_store]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#7AA116"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Storage/Res_Amazon-Simple-Storage-Service_Bucket_48.svg"
 
   s3_bucket_with_objects:    # S3 Bucket with Objects (resource)
     icon_id: aws.res.bucket_with_objects
     icon_provenance: resource
+    covers: [object_store]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#7AA116"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Storage/Res_Amazon-Simple-Storage-Service_Bucket-With-Objects_48.svg"
 
   lambda_function:           # Lambda Function (resource)
     icon_id: aws.res.lambda_function
     icon_provenance: resource
+    covers: [serverless_fn]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#ED7100"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Compute/Res_AWS-Lambda_Lambda-Function_48.svg"
 
   ec2_instance:              # EC2 Instance (resource)
     icon_id: aws.res.ec2_instance
     icon_provenance: resource
+    covers: [compute_instance]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#ED7100"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Compute/Res_Amazon-EC2_Instance_48.svg"
 
   rds_instance:              # Aurora/RDS Instance (resource)
     icon_id: aws.res.aurora_instance
     icon_provenance: resource
+    covers: [managed_sql]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#527FFF"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Databases/Res_Amazon-Aurora_Amazon-RDS-Instance_48.svg"
 
   sqs_queue:                 # SQS Queue (resource)
     icon_id: aws.res.sqs_queue
     icon_provenance: resource
+    covers: [message_queue]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#E7157B"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Application-Integration/Res_Amazon-Simple-Queue-Service_Queue_48.svg"
 
   alb:                       # Application Load Balancer (resource)
     icon_id: aws.res.alb
     icon_provenance: resource
+    covers: [lb]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#8C4FFF"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Networking-Content-Delivery/Res_Elastic-Load-Balancing_Application-Load-Balancer_48.svg"
 
   nlb:                       # Network Load Balancer (resource)
     icon_id: aws.res.nlb
     icon_provenance: resource
+    covers: [lb]   # reconcile: drawing this resource icon covers the neutral role
     brand_hex: "#8C4FFF"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Networking-Content-Delivery/Res_Elastic-Load-Balancing_Network-Load-Balancer_48.svg"
 

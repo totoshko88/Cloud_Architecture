@@ -89,6 +89,17 @@ def presented_spec(skin: ExampleSkin) -> DiagramSpec:
     )
 
 
+def band_groups_of(spec: DiagramSpec) -> list[tuple[str, tuple[str, ...]]]:
+    """The spec's captioned band groups as ``build_diagram(band_groups=)`` takes
+    them: ``(caption, members)``. ``spec.band_group_captions`` (keyed by the
+    caption or by ``bandgroup-<index>``) may override a caption."""
+    captions = dict(spec.band_group_captions)
+    return [
+        (captions.get(f"bandgroup-{i}") or captions.get(cap) or cap, members)
+        for i, (cap, members) in enumerate(spec.band_groups)
+    ]
+
+
 def build(skin: ExampleSkin) -> str:
     """Lay out ``skin.spec`` and serialize the full ``.drawio`` XML."""
     placed = layout(presented_spec(skin), strict=True)
@@ -114,6 +125,14 @@ def build(skin: ExampleSkin) -> str:
             x=int(placed.nodes[n.id].x),
             y=int(placed.nodes[n.id].y),
             render=skin.renderers[n.id],
+            # FB-FDE-7 / FB-FDE-11: forward what the spec declares so the lint
+            # tokens (scope=, external=1) and look-alike role badges are written.
+            # Defaults (None / False) emit nothing; a role is kept by
+            # build_diagram only when another role of its glyph family shares
+            # the canvas.
+            scope=n.scope,
+            external=bool(n.external),
+            role=n.role or None,
         )
         for n in skin.spec.nodes
     ]
@@ -134,6 +153,8 @@ def build(skin: ExampleSkin) -> str:
         page_h=bottom + _PAGE_MARGIN,
         skin=skin.skin,
         pinned_ids=(),  # layout()-routed edges, none hand-pinned
+        band_groups=band_groups_of(skin.spec),
+        band_group_styles=dict(skin.spec.band_group_styles) or None,
     )
 
 

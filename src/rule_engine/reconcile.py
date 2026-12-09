@@ -542,6 +542,11 @@ def _reverse_role_index(provider: str) -> Mapping[str, frozenset[str]]:
     # so a drawn node matches whichever source produced it.
     for role, signature in _mapping_style_signatures(provider).items():
         _add(signature, role)
+        # FB-FDE-4: a resource-level icon (``Res_*``) depicts a neutral role
+        # (``lambda_function`` is a ``serverless_fn``); its mapping entry says so
+        # with ``covers:``, so drawing it covers that role too.
+        for covered in _mapping_covers(provider).get(role, ()):
+            _add(signature, covered)
 
     # Azure presentation roles are drawn as azure2 image shapes whose basenames
     # differ from the icon-index fetched-pack basenames; declare them explicitly.
@@ -567,6 +572,27 @@ def _reverse_role_index(provider: str) -> Mapping[str, frozenset[str]]:
 
 
 _IMAGE_TOKEN_RE = None  # lazily compiled in _mapping_style_signatures
+
+
+def _mapping_covers(provider: str) -> dict[str, tuple[str, ...]]:
+    """``{role -> neutral roles it covers}`` from the ``covers:`` key of a
+    provider's ``resources`` entries (merged mapping tree). Entries without the
+    key, or a non-list value, contribute nothing; the list keeps file order."""
+    from rule_engine import mapping_tree
+
+    try:
+        data = mapping_tree.load_provider_mapping(provider)
+    except mapping_tree.MappingTreeError:
+        return {}
+    resources = data.get("resources") if isinstance(data, Mapping) else None
+    out: dict[str, tuple[str, ...]] = {}
+    if not isinstance(resources, Mapping):
+        return out
+    for role, spec in resources.items():
+        covers = spec.get("covers") if isinstance(spec, Mapping) else None
+        if isinstance(covers, list):
+            out[role] = tuple(str(c) for c in covers)
+    return out
 
 
 def _mapping_style_signatures(provider: str) -> dict[str, str]:

@@ -1244,8 +1244,37 @@ def _normalise_origin(
     )
 
 
-@fresh_scoped
 def layout(
+    spec: DiagramSpec,
+    legacy: bool = False,
+    *,
+    strict: bool = False,
+    _placement: bool = True,
+) -> PlacedDiagram:
+    """Turn a coordinate-free ``spec`` into a placed, repaired diagram (Req 9).
+
+    ``strict=True`` raises :class:`LayoutError` when the repair loop cannot clear
+    a blocking finding, with one exception (1.20.0, FB-FDE-1): a strict layout
+    that raised is retried once without ``strict``, and the retry is returned
+    only when it carries no ``layout_warnings``. Strict mode also finishes the
+    legacy candidate that exists only as the Property 4 cost guard, so a spec
+    whose scored result is clean could fail on the guard alone. A spec that laid
+    out strictly before takes exactly the same path as before; only a call that
+    used to raise can now return, and a retry with residual findings re-raises
+    the original error. See :func:`_layout_once` for the pipeline itself."""
+    try:
+        return _layout_once(spec, legacy, strict=strict, _placement=_placement)
+    except LayoutError:
+        if not strict or legacy or not _placement:
+            raise
+        relaxed = _layout_once(spec, legacy, strict=False, _placement=_placement)
+        if relaxed.layout_warnings:
+            raise
+        return replace(relaxed, degraded=False)
+
+
+@fresh_scoped
+def _layout_once(
     spec: DiagramSpec,
     legacy: bool = False,
     *,
@@ -1633,8 +1662,9 @@ def _layout_scored_with_guard(spec: DiagramSpec, *, strict: bool = False) -> Pla
     raising; when both are oracle-clean the comparison above is unchanged, byte
     for byte. When either carries ``layout_warnings`` the clean one wins (scored
     first), else the one with fewer warnings, then the cheaper ``route_cost``,
-    scored on a tie — and the result is marked ``degraded``, the case in which a
-    strict layout would have raised."""
+    scored on a tie. The result is marked ``degraded`` only when the winner itself
+    carries ``layout_warnings`` (1.20.0): a clean winner whose legacy twin had
+    warnings is not degraded."""
     scored = _finish(spec, _place_and_route_scored(spec), strict=strict)
     legacy_finished = _finish(spec, _place_and_route(spec), strict=strict)
     if not scored.layout_warnings and not legacy_finished.layout_warnings:
@@ -1649,7 +1679,7 @@ def _layout_scored_with_guard(spec: DiagramSpec, *, strict: bool = False) -> Pla
             (scored, legacy_finished),
             key=lambda c: (len(c.layout_warnings), _finished_cost(c).as_tuple()),
         )
-    return replace(winner, degraded=True)
+    return replace(winner, degraded=bool(winner.layout_warnings))
 
 
 def _clear_container_border_rides(candidate: PlacedDiagram) -> PlacedDiagram:
