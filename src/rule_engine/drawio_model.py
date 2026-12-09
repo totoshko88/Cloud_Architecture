@@ -120,6 +120,7 @@ class Cell:
     geom: Geom | None
     wrapper: str | None  # "UserObject" | "object" | None
     wrapper_attrs: Mapping[str, str] = field(default_factory=dict)
+    visible: bool = True  # mxCell visible="0" (a metadata-only cell, 1.20.0)
 
     @property
     def lines(self) -> tuple[str, ...]:
@@ -453,6 +454,7 @@ def _build_cell(
         geom=_parse_geom(cell_node, path=path, page=page),
         wrapper=wrapper,
         wrapper_attrs=dict(wrapper_attrs),
+        visible=attrs.get("visible") != "0",
     )
 
 

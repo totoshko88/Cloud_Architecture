@@ -3,7 +3,7 @@
 The diagram standards (``.kiro/steering/diagram-standards.md`` → *Raster Export
 Dimensions*) define a budget for every exported ``NN-topic.drawio.png``:
 
-* width  ≤ **1600px** for a ``flow`` diagram / ≤ **3600px** for a ``landscape``,
+* width  ≤ **1600px** for a ``flow`` or ``slide`` diagram / ≤ **3600px** for a ``landscape``,
 * file size < **500KB** (flow) / < **2MB** (landscape); fast page loads.
 
 The linter deliberately evaluates the ``.drawio`` source and the companion
@@ -84,6 +84,15 @@ MAX_SIZE_BYTES = 500 * 1024  # 500KB
 
 LANDSCAPE_MAX_WIDTH_PX = 3600
 LANDSCAPE_MAX_SIZE_BYTES = 2 * 1024 * 1024  # 2MB
+
+# ``slide`` (1.20.0, opt-in): a figure placed on a presentation slide. The
+# design doc proposes the flow budget as its default (``max_model_width`` 1600),
+# so a slide raster may not be wider than a flow one or heavier than 500KB; the
+# height ceiling follows the widest slide shape the ``slide-aspect`` rule
+# allows by default (1.6:1), 1000px.
+SLIDE_MAX_WIDTH_PX = 1600
+SLIDE_MAX_SIZE_BYTES = 500 * 1024
+SLIDE_MAX_HEIGHT_PX = 1000
 
 # Height ceiling per class (R8.3). The class height ceiling mirrors the width
 # ceiling — flow 1600px, landscape 3600px — so an export that is within its
@@ -185,14 +194,20 @@ class RasterRef:
 
     @property
     def max_width(self) -> int:
+        if self.diagram_class == "slide":
+            return SLIDE_MAX_WIDTH_PX
         return LANDSCAPE_MAX_WIDTH_PX if self.diagram_class == "landscape" else MAX_WIDTH_PX
 
     @property
     def max_size(self) -> int:
+        if self.diagram_class == "slide":
+            return SLIDE_MAX_SIZE_BYTES
         return LANDSCAPE_MAX_SIZE_BYTES if self.diagram_class == "landscape" else MAX_SIZE_BYTES
 
     @property
     def max_height(self) -> int:
+        if self.diagram_class == "slide":
+            return SLIDE_MAX_HEIGHT_PX
         return LANDSCAPE_MAX_HEIGHT_PX if self.diagram_class == "landscape" else MAX_HEIGHT_PX
 
     @property

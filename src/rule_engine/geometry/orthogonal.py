@@ -555,12 +555,15 @@ def orthogonalise_route(
     entry_faces: frozenset[str],
     grid: int = GRID,
     stretch: bool = True,
+    step: int = STAIR_STEP,
 ) -> list[Point]:
     """Return ``points`` rewritten so every leg of the route is axis-aligned.
 
     ``stretch=False`` (1.13.0 phase 3, a legal hand pin) skips
     :func:`stretch_contact_approach`, so a deliberate approach lane shorter
     than :data:`STAIR_STEP` is kept; sub-pixel misalignment is still fixed.
+    ``step`` (1.20.0) is the minimum contact approach, :data:`STAIR_STEP` by
+    default.
 
     Three passes: insert the corners the source left implicit
     (:func:`insert_orthogonal_corners`), collapse redundant midpoints and
@@ -592,10 +595,10 @@ def orthogonalise_route(
     # the moved turn stays aligned.
     if stretch:
         pts = stretch_contact_approach(
-            pts, required_leg_axis(entry_faces), at_end=True, faces=entry_faces, grid=grid
+            pts, required_leg_axis(entry_faces), at_end=True, faces=entry_faces, step=step, grid=grid
         )
         pts = stretch_contact_approach(
-            pts, required_leg_axis(exit_faces), at_end=False, faces=exit_faces, grid=grid
+            pts, required_leg_axis(exit_faces), at_end=False, faces=exit_faces, step=step, grid=grid
         )
     pts = insert_orthogonal_corners(pts, required_leg_axis(exit_faces))
     pts = collapse_collinear(pts)

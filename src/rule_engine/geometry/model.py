@@ -263,7 +263,9 @@ def build_geometry(page: Page) -> DiagramGeometry:
             geo.container_styles[cid] = cell.style
 
     for cid, cell in cells.items():
-        if not cell.vertex or cid in boundary_ids:
+        if not cell.vertex or cid in boundary_ids or not cell.visible:
+            # A hidden (``visible="0"``) cell, e.g. a metadata-only slide title,
+            # is not drawn and takes no canvas space (1.20.0).
             continue
         if (cid or "").startswith(_OVERLAY_RING_PREFIX):
             # 1.13.0: the overlay ring drawn around a standby / supporting /

@@ -52,6 +52,7 @@ from rule_engine import kb_validator as _kb_validator
 from rule_engine import naming as _naming
 from rule_engine import secret_safety as _secret_safety
 from rule_engine.edge_metrics import _FLOW_STEP_RE, flow_step_numbers
+from rule_engine.slide import DIAGRAM_CLASS_SLIDE, SlideSpec, pt_for
 
 # ---------------------------------------------------------------------------
 # Severities and rule names
@@ -189,6 +190,13 @@ RULE_ARROW_STYLE = "arrow-style"
 RULE_ORPHAN_LANDSCAPE = "orphan-landscape"
 RULE_UNKNOWN_DIAGRAM_CLASS = "unknown-diagram-class"
 RULE_SUMMARY_OF_UNRESOLVED = "summary-of-unresolved"
+# slide class (1.20.0, opt-in): every ``slide-*`` rule is inert unless the
+# companion declares ``diagram_class: slide``.
+RULE_SLIDE_CONFIG = "slide-config"
+RULE_SLIDE_WIDTH = "slide-width"
+RULE_SLIDE_ASPECT = "slide-aspect"
+RULE_SLIDE_MIN_PT = "slide-min-pt"
+RULE_SLIDE_CAPTION_WRAP = "slide-caption-wrap"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
 RULE_OVERLAY_RENDERED = "overlay-rendered"
@@ -639,6 +647,10 @@ class Artifact:
     # A ``diagram_class`` value that is neither flow nor landscape (it is read
     # as flow); reported by ``unknown-diagram-class``.
     unknown_diagram_class: str | None = None
+    # ``diagram_class: slide`` (1.20.0): the validated ``slide:`` block and its
+    # validation errors. ``None`` for every other class.
+    slide: SlideSpec | None = None
+    slide_errors: Sequence[str] = ()
     detailed_view: str | None = None
     # Overlay vocabulary (findings/state). When the diagram carries double-encoded
     # overlay markers, ``overlay_markers`` lists them and ``legend_overlay_terms``
@@ -2929,6 +2941,10 @@ def _check_legend_placement(a: Artifact):
         return False
     node = [f for f in findings if f[1].startswith("overlaps-node-")]
     other = [f for f in findings if not f[1].startswith("overlaps-node-")]
+    if a.diagram_class == DIAGRAM_CLASS_SLIDE:
+        # 1.20.0 (FB-19): a slide pins Flow / Legend wherever the slide layout
+        # wants them, so only an overlap is judged, not the right-margin place.
+        other = [f for f in other if f[1] != "left-of-diagram-body"]
     hits: list[RuleHit] = []
     if node:
         offenders: list[str] = []
@@ -2985,6 +3001,110 @@ def _check_unknown_diagram_class(a: Artifact):
     if not _is_diagram(a) or not a.unknown_diagram_class:
         return False
     return RuleHit(offenders=(), reason=f"unknown-diagram-class:{a.unknown_diagram_class}")
+
+
+def _slide_geo(a: Artifact):
+    """``(geometry, spec)`` for a slide diagram, else ``None``."""
+    if not _is_diagram(a) or a.diagram_class != DIAGRAM_CLASS_SLIDE or a.slide is None:
+        return None
+    geo = _geometry_of(a)
+    return None if geo is None else (geo, a.slide)
+
+
+def _check_slide_config(a: Artifact):
+    """slide-config: the companion ``slide:`` block is malformed (WARNING, slide)."""
+    if not _is_diagram(a) or a.diagram_class != DIAGRAM_CLASS_SLIDE or not a.slide_errors:
+        return False
+    return RuleHit(offenders=(), reason="slide-config:" + ",".join(a.slide_errors))
+
+
+def _check_slide_width(a: Artifact):
+    """slide-width: the model is wider than the slide budget (WARNING, slide)."""
+    pair = _slide_geo(a)
+    if pair is None:
+        return False
+    from rule_engine.geometry.routes import content_bbox
+
+    geo, spec = pair
+    bb = content_bbox(geo)
+    if bb is None or bb.w <= spec.max_model_width:
+        return False
+    return RuleHit(
+        offenders=("canvas",), reason=f"slide-width:{int(bb.w)}>{int(spec.max_model_width)}"
+    )
+
+
+def _check_slide_aspect(a: Artifact):
+    """slide-aspect: model width / height is outside the slide range (WARNING)."""
+    pair = _slide_geo(a)
+    if pair is None:
+        return False
+    from rule_engine.geometry.routes import content_bbox
+
+    geo, spec = pair
+    bb = content_bbox(geo)
+    if bb is None or bb.h <= 0:
+        return False
+    ratio = bb.w / bb.h
+    lo, hi = spec.aspect
+    if lo <= ratio <= hi:
+        return False
+    return RuleHit(
+        offenders=("canvas",),
+        reason=f"slide-aspect:{int(bb.w)}x{int(bb.h)}={ratio:.2f}:range-{lo:g}-{hi:g}",
+    )
+
+
+def _check_slide_min_pt(a: Artifact):
+    """slide-min-pt: a text prints below the slide's minimum point size (WARNING).
+
+    ``pt = font_px * figure_width_in * 72 / model_width``. Node captions, container
+    captions and edge labels are judged against ``min_pt``; the Flow / Legend /
+    title text cells against ``furniture_min_pt``. Skipped when the block names
+    no ``figure_width_in`` (the scale is unknown)."""
+    pair = _slide_geo(a)
+    if pair is None or pair[1].figure_width_in is None or not a.style_cells:
+        return False
+    from rule_engine.geometry.routes import content_bbox
+    from rule_engine.text_metrics import font_px_of
+
+    geo, spec = pair
+    bb = content_bbox(geo)
+    if bb is None or bb.w <= 0 or spec.figure_width_in is None:
+        return False
+    bad: list[tuple[str, float]] = []
+    for cell in a.style_cells:
+        if not cell.get("label"):
+            continue
+        cid = str(cell["id"])
+        furniture = cid in geo.text_boxes
+        floor = spec.furniture_min_pt if furniture else spec.min_pt
+        style = ";".join(f"{k}={v}" for k, v in cell["style"].items())
+        pt = pt_for(font_px_of(style), bb.w, spec.figure_width_in)
+        if pt < floor:
+            bad.append((cid, pt))
+    if not bad:
+        return False
+    worst = min(pt for _, pt in bad)
+    return RuleHit(
+        offenders=tuple(sorted(cid for cid, _ in bad)), reason=f"slide-min-pt:{worst:.1f}"
+    )
+
+
+def _check_slide_caption_wrap(a: Artifact):
+    """slide-caption-wrap: a container caption does not fit its box at its
+    font, so it would wrap or run past the border (WARNING, slide; FB-16)."""
+    pair = _slide_geo(a)
+    if pair is None:
+        return False
+    from rule_engine import geometry as _geo
+
+    findings = _geo.check_container_caption_overflow(pair[0])
+    if not findings:
+        return False
+    return [
+        RuleHit(offenders=(cid,), reason=f"slide-caption-wrap:+{over}") for cid, over, _ in findings
+    ]
 
 
 def _check_orphan_landscape(a: Artifact) -> bool:
@@ -3664,6 +3784,11 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_ORPHAN_LANDSCAPE, Severity.ERROR), _check_orphan_landscape),
     (RuleSpec(RULE_SUMMARY_OF_UNRESOLVED, Severity.WARNING), _check_summary_of_unresolved),
     (RuleSpec(RULE_UNKNOWN_DIAGRAM_CLASS, Severity.WARNING), _check_unknown_diagram_class),
+    (RuleSpec(RULE_SLIDE_CONFIG, Severity.WARNING), _check_slide_config),
+    (RuleSpec(RULE_SLIDE_WIDTH, Severity.WARNING), _check_slide_width),
+    (RuleSpec(RULE_SLIDE_ASPECT, Severity.WARNING), _check_slide_aspect),
+    (RuleSpec(RULE_SLIDE_MIN_PT, Severity.WARNING), _check_slide_min_pt),
+    (RuleSpec(RULE_SLIDE_CAPTION_WRAP, Severity.WARNING), _check_slide_caption_wrap),
     (
         # 1.14.0 (RE-FB-001): an undocumented overlay is an ERROR — the reader
         # sees a marker the Legend does not explain.
