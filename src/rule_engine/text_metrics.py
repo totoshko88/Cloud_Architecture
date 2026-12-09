@@ -31,6 +31,10 @@ CAPTION_CHAR_W = 7.0
 #: Per-character advance used to size the Flow / Legend text boxes (measured
 #: against the reference renders). Appearance only — never an obstacle estimate.
 FURNITURE_CHAR_W = 5.6
+#: The font size every constant in this module was tuned for. Each estimate is
+#: ``constant * (font_px / BASE_FONT_PX)``; at 12 the factor is exactly ``1.0``,
+#: so a 12px diagram measures byte-identically to the pre-font-aware engine.
+BASE_FONT_PX = 12.0
 #: draw.io's default ``spacing`` around a label (added to ``spacingLeft`` /
 #: ``spacingRight``).
 DRAWIO_LABEL_SPACING = 2.0
@@ -54,6 +58,33 @@ UNKNOWN_STYLE_CAPTION_INSET = 40.0
 
 _HTML_BR_RE = re.compile(r"<br\s*/?>", re.I)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def font_scale(font_px: float = BASE_FONT_PX) -> float:
+    """``font_px / 12``: the factor every 12px-tuned estimate is multiplied by."""
+    return font_px / BASE_FONT_PX
+
+
+def font_px_of(style: str | None) -> float:
+    """The ``fontSize`` of a draw.io ``style`` string (default 12, also for an
+    unparsable or non-positive value)."""
+    size = _style_float(style, "fontSize", BASE_FONT_PX)
+    return size if size > 0 else BASE_FONT_PX
+
+
+def char_w(font_px: float = BASE_FONT_PX) -> float:
+    """Conservative per-character advance of caption text at ``font_px``."""
+    return CAPTION_CHAR_W * font_scale(font_px)
+
+
+def furniture_char_w(font_px: float = BASE_FONT_PX) -> float:
+    """Per-character advance used to size Flow / Legend boxes at ``font_px``."""
+    return FURNITURE_CHAR_W * font_scale(font_px)
+
+
+def scaled(value: float, font_px: float = BASE_FONT_PX) -> float:
+    """A 12px-tuned vertical metric (label band, caption line height) at ``font_px``."""
+    return value if font_px == BASE_FONT_PX else value * font_scale(font_px)
 
 
 def text_lines(label: str) -> list[str]:
@@ -80,13 +111,14 @@ def _style_float(style: str | None, key: str, default: float) -> float:
         return default
 
 
-def caption_text_width(label: str, style: str = "") -> float:
-    """Width of a label's longest rendered line at :data:`CAPTION_CHAR_W`.
+def caption_text_width(label: str, style: str = "", font_px: float | None = None) -> float:
+    """Width of a label's longest rendered line at :func:`char_w`.
 
-    ``style`` is accepted for a future font-aware estimate and is ignored today:
-    every caption the engine draws is 12px."""
+    The font is ``font_px`` when given, else the ``fontSize`` of ``style``
+    (default 12, which reproduces the pre-font-aware :data:`CAPTION_CHAR_W`)."""
+    px = font_px_of(style) if font_px is None else font_px
     lines = text_lines(label)
-    return max((len(ln) for ln in lines), default=0) * CAPTION_CHAR_W
+    return max((len(ln) for ln in lines), default=0) * char_w(px)
 
 
 def container_caption_extent(label: str, style: str | None) -> float:
@@ -101,7 +133,7 @@ def container_caption_extent(label: str, style: str | None) -> float:
     border, and a caller that judges what the caption covers must see that part
     (``edge-crosses-container-label``). A caller that needs the in-box part clips
     it itself."""
-    text_w = caption_text_width(label)
+    text_w = caption_text_width(label, style or "")
     if style is None:
         return UNKNOWN_STYLE_CAPTION_INSET + text_w
     spacing = _style_float(style, "spacing", DRAWIO_LABEL_SPACING)
@@ -128,7 +160,13 @@ __all__ = [
     "DRAWIO_LABEL_SPACING",
     "FURNITURE_CHAR_W",
     "UNKNOWN_STYLE_CAPTION_INSET",
+    "BASE_FONT_PX",
     "caption_text_width",
+    "char_w",
+    "font_px_of",
+    "font_scale",
+    "furniture_char_w",
+    "scaled",
     "container_caption_extent",
     "style_token",
     "text_lines",

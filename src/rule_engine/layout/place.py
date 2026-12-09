@@ -27,7 +27,14 @@ from __future__ import annotations
 from dataclasses import replace
 
 try:  # package-relative import when used as ``rule_engine.layout.place``
-    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE, ROW_STEP  # noqa: F401
+    from ..diagram_layout import (  # noqa: F401
+        COL_STEP,
+        CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        MIN_FONT_SIZE,
+        ROW_STEP,
+    )
     from ..geometry import (
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
@@ -35,8 +42,8 @@ try:  # package-relative import when used as ``rule_engine.layout.place``
         caption_lines,
         container_caption_need,
     )
-    from ..text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W
     from ..text_metrics import UNKNOWN_STYLE_CAPTION_INSET as _CONTAINER_LABEL_INSET
+    from ..text_metrics import char_w as _char_w
     from .base import (
         _ORIGIN,
         TOP_LANE,
@@ -61,7 +68,12 @@ try:  # package-relative import when used as ``rule_engine.layout.place``
     )
     from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE  # type: ignore[no-redef]
+    from diagram_layout import (  # type: ignore[no-redef]
+        CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        MIN_FONT_SIZE,
+    )
     from geometry import (  # type: ignore[no-redef]
         CONTAINER_LABEL_BAND,
         LABEL_BAND,
@@ -92,8 +104,8 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         col_step,
     )
     from layout.model import DiagramSpec  # type: ignore[no-redef]
-    from text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W  # type: ignore[no-redef]
     from text_metrics import UNKNOWN_STYLE_CAPTION_INSET as _CONTAINER_LABEL_INSET  # type: ignore[no-redef]
+    from text_metrics import char_w as _char_w  # type: ignore[no-redef]
 
 
 #: Theme 21/18 (1.10.10): the kinds that form the EXTERNAL band — a peer AWS
@@ -142,11 +154,13 @@ def external_band_pitch(spec: DiagramSpec) -> int:
         return 0
     labels = dict(getattr(spec, "node_labels", ()) or ())
     widest = float(ICON_SIZE)
+    # Node captions are emitted at ``MIN_FONT_SIZE`` (``_LABEL_STYLE``).
+    char_w = _char_w(float(MIN_FONT_SIZE))
     for ids in groups.values():
         for nid in ids:
             lines = caption_lines(labels.get(nid, ""))
             if lines:
-                widest = max(widest, max(len(ln) for ln in lines) * _CAPTION_TEXT_CHAR_W)
+                widest = max(widest, max(len(ln) for ln in lines) * char_w)
     return max(_grid_ceil(col_step()), _grid_ceil(widest + 2 * GRID))
 
 

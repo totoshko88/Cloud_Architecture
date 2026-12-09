@@ -11,6 +11,7 @@ from rule_engine.constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from rule_engine.constants import is_boundary_container_style as _is_boundary_style
 from rule_engine.constants import is_text_cell_style as _is_text_style
 from rule_engine.drawio_model import Page, absolute_origin
+from rule_engine.text_metrics import font_px_of
 
 # The model grid step (draw.io ``gridSize`` default). Spacings and node origins
 # are expected to be whole multiples of it (diagram-standards Layout Geometry).
@@ -65,6 +66,9 @@ class Box:
     y: float
     w: float
     h: float
+    #: The cell's ``fontSize`` (default 12). Text estimates scale with it
+    #: (:mod:`rule_engine.text_metrics`); 12 reproduces the legacy constants.
+    font_px: float = 12.0
 
     @property
     def right(self) -> float:
@@ -84,7 +88,7 @@ class Box:
         beneath it. The overlap and container-padding checks use the footprint,
         not the bare icon box, so a label that crowds the next row or a boundary
         border is caught (a purely icon-based test is label-blind)."""
-        return Box(self.id, self.x, self.y, self.w, self.h + label_band)
+        return Box(self.id, self.x, self.y, self.w, self.h + label_band, self.font_px)
 
 
 @dataclass
@@ -120,6 +124,8 @@ class EdgeGeom:
     # geometric midpoint (fraction 0) — the common case. Carried so the marker
     # de-collision pass can read and rewrite it deterministically (1.10.5).
     label_pos: float | None = None
+    #: The edge label's ``fontSize`` (default 12).
+    font_px: float = 12.0
 
     def exit_point(self, box: Box) -> tuple[float, float] | None:
         """Absolute exit contact on ``box``, or ``None`` when either fraction is unpinned."""
@@ -252,7 +258,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
         g = cell.geom
         if g and g.w:
             ax, ay = absolute_origin(page, cid)
-            geo.containers[cid] = Box(cid, ax, ay, float(g.w), float(g.h))
+            geo.containers[cid] = Box(cid, ax, ay, float(g.w), float(g.h), font_px_of(cell.style))
             geo.container_labels[cid] = cell.label
             geo.container_styles[cid] = cell.style
 
@@ -306,7 +312,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
         if not g or not g.w:
             continue
         ax, ay = absolute_origin(page, cid)
-        geo.nodes[cid] = Box(cid, ax, ay, float(g.w), float(g.h))
+        geo.nodes[cid] = Box(cid, ax, ay, float(g.w), float(g.h), font_px_of(cell.style))
         geo.node_labels[cid] = cell.label or ""
         geo.node_parent_ids[cid] = cell.parent
         geo.node_styles[cid] = cell.style or ""
@@ -349,6 +355,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 start_arrow=_style_token(st, "startArrow"),
                 label=cell.label or "",
                 label_pos=label_pos,
+                font_px=font_px_of(st),
             )
         )
 

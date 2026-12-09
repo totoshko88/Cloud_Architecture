@@ -327,7 +327,7 @@ def _canvas_width(source: Path) -> float:
     """
     from rule_engine.drawio_model import DrawioParseError, absolute_origin, parse_drawio
     from rule_engine.geometry import caption_lines
-    from rule_engine.text_metrics import CAPTION_CHAR_W as _CAPTION_TEXT_CHAR_W
+    from rule_engine.text_metrics import char_w, font_px_of
 
     try:
         pages = parse_drawio(source.read_bytes(), path=str(source))
@@ -348,14 +348,10 @@ def _canvas_width(source: Path) -> float:
             style = cell.style_map
             longest = max((len(ln) for ln in caption_lines(cell.label)), default=0)
             if longest and style.get("verticalLabelPosition") == "bottom":
-                half = max(w, longest * _CAPTION_TEXT_CHAR_W) / 2.0
+                half = max(w, longest * char_w(font_px_of(cell.style))) / 2.0
                 left, right = x + w / 2.0 - half, x + w / 2.0 + half
             elif longest and "text" in style and style.get("whiteSpace") != "wrap":
-                try:
-                    font = float(style.get("fontSize") or 12)
-                except ValueError:
-                    font = 12.0
-                right = max(right, x + longest * _CAPTION_TEXT_CHAR_W * font / 12.0)
+                right = max(right, x + longest * char_w(font_px_of(cell.style)))
             elif "text" in style and style.get("whiteSpace") == "wrap":
                 # A WRAPPED text box (the Flow / Legend furniture) is rendered by
                 # the draw.io CLI ~15px PAST its box border, so its true right

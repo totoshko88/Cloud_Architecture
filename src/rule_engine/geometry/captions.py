@@ -39,25 +39,28 @@ def node_caption_box(box: Box, label: str, label_band: float = LABEL_BAND) -> Bo
     cutting through that overhang (1.10.7)."""
     lines = caption_lines(label)
     longest = max((len(ln) for ln in lines), default=0)
-    w = max(box.w, longest * _CAPTION_TEXT_CHAR_W)
-    h = caption_band(label, label_band)
-    return Box(box.id, box.x + box.w / 2.0 - w / 2.0, box.bottom, w, h)
+    w = max(box.w, longest * _tm.char_w(box.font_px))
+    h = caption_band(label, label_band, box.font_px)
+    return Box(box.id, box.x + box.w / 2.0 - w / 2.0, box.bottom, w, h, box.font_px)
 
 
-def caption_band(label: str, label_band: float = LABEL_BAND) -> float:
+def caption_band(label: str, label_band: float = LABEL_BAND, font_px: float = 12.0) -> float:
     """Height of a node's caption band: ``label_band`` for a one-line caption,
     plus :data:`CAPTION_LINE_H` for every further line (1.10.12 WS2: a caption
     wrapped onto two lines is measured at its real footprint everywhere).
     ``label_band <= 0`` (the legacy icon-only tests) stays as given."""
     if label_band <= 0:
         return label_band
-    return label_band + CAPTION_LINE_H * max(0, len(caption_lines(label)) - 1)
+    return _tm.scaled(label_band, font_px) + _tm.scaled(CAPTION_LINE_H, font_px) * max(
+        0, len(caption_lines(label)) - 1
+    )
 
 
 def node_footprint(geo: DiagramGeometry, nid: str, label_band: float = LABEL_BAND) -> Box:
     """``nid``'s icon box grown downward by its real caption band
     (:func:`caption_band` of its parsed label)."""
-    return geo.nodes[nid].footprint(caption_band(geo.node_labels.get(nid, ""), label_band))
+    box = geo.nodes[nid]
+    return box.footprint(caption_band(geo.node_labels.get(nid, ""), label_band, box.font_px))
 
 
 def wrap_caption(label: str) -> str | None:
@@ -169,7 +172,7 @@ def caption_text_extent(label: str, style: str, box: Box) -> tuple[float, float]
     """
     lines = caption_lines(label) or [""]
     longest = max(len(ln) for ln in lines)
-    text_w = min(box.w, longest * _CAPTION_TEXT_CHAR_W)
+    text_w = min(box.w, longest * _tm.char_w(_tm.font_px_of(style)))
     spacing = float(_style_value(style, "spacing") or _DRAWIO_LABEL_SPACING)
     sl = float(_style_value(style, "spacingLeft") or 0.0) + spacing
     sr = float(_style_value(style, "spacingRight") or 0.0) + spacing
@@ -258,7 +261,8 @@ def container_caption_geom(
     # A wrapped caption (``<br>``, 1.13.0 L5) occupies one further line-height
     # per extra line, so a horizontal run along line 2 is still judged.
     n_lines = max(1, len(caption_lines(label)))
-    band_h = band + CAPTION_LINE_H * (n_lines - 1)
+    font = _tm.font_px_of(style)
+    band_h = _tm.scaled(band, font) + _tm.scaled(CAPTION_LINE_H, font) * (n_lines - 1)
     placement = caption_placement(style)
     if placement == "rotated":
         # The text runs up the left edge: a strip ``band`` wide, as long as the
