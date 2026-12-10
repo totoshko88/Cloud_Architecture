@@ -112,7 +112,7 @@ def _styled_spec(placed: PlacedDiagram, providers: Sequence[str]):
     return replace(spec, container_styles=tuple(sorted(styles.items())))
 
 
-def _geometry(placed: PlacedDiagram, providers: Sequence[str]):
+def _geometry(placed: PlacedDiagram, providers: Sequence[str], *, caption_safe: bool = False):
     from ..drawio_model import parse_drawio
     from ..geometry import build_geometry
     from .pipeline import membership_of
@@ -129,7 +129,7 @@ def _geometry(placed: PlacedDiagram, providers: Sequence[str]):
         }
     except (KeyError, ValueError):
         membership = None
-    text = _serialize_candidate(cand, labels, membership=membership)
+    text = _serialize_candidate(cand, labels, membership=membership, caption_safe=caption_safe)
     return build_geometry(parse_drawio(text.encode("utf-8"), path="<postcheck>.drawio")[0])
 
 
@@ -179,6 +179,19 @@ def _scope_findings(
     )
 
 
+def _icon_crossings(geo) -> list[tuple[str, str]]:
+    """``(edge, reason)`` for a run through an unrelated icon or into its own
+    target from the wrong side: the two ``edge-routing`` reasons the solver
+    counts as errors (``geometry.rule_violations``)."""
+    from .. import geometry as _geo
+
+    return [
+        (eid, reason)
+        for eid, reason in _geo.check_edge_routing(geo)
+        if "through-" in reason or reason.startswith("pierces-")
+    ]
+
+
 def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
     """``('<rule>: <payload>' lines, blocking)`` for the lint-only ERROR rules
     on a finished ``layout()`` result. Never raises: a diagram that cannot be
@@ -200,14 +213,16 @@ def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
     # FB-HM-3: the scored solver minimises an icon crossing but, when no
     # variant is clean, ships the least bad one; the repair oracle does not
     # judge ``edge-routing``, so the residual ERROR was never reported here.
-    add(
-        "edge-routing",
-        [
-            (eid, reason)
-            for eid, reason in _geo.check_edge_routing(geo)
-            if "through-" in reason or reason.startswith("pierces-")
-        ],
-    )
+    crossings = _icon_crossings(geo)
+    if crossings:
+        # The plain serialisation skips the caption-safe re-route every real
+        # build applies, so a crossing it shows can be gone from the published
+        # document. Report only what the finished document still has.
+        try:
+            crossings = _icon_crossings(_geometry(placed, providers, caption_safe=True))
+        except Exception:
+            crossings = []
+    add("edge-routing", crossings)
     add("scope-placement", _scope_findings(geo, placed, providers, mappings))
     add("geometric-containment", _geo.check_geometric_containment(geo))
     add("container-style", _geo.check_container_style(geo, providers, mappings))

@@ -2500,7 +2500,7 @@ def test_layout_degrades_instead_of_raising(monkeypatch):
 
     spec = _four_below_left_spec()
     stuck = OracleFindings(blocking=[("node-overlap", ("hub", "t0"))], fixable=[])
-    monkeypatch.setattr(pipeline, "_run_oracle", lambda cand: stuck)
+    monkeypatch.setattr(pipeline, "_run_oracle", lambda cand, **_kw: stuck)
     with pytest.raises(LayoutError):
         le.layout(spec, strict=True)
     with pytest.raises(LayoutError):
