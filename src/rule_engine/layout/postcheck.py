@@ -10,7 +10,8 @@ provider's container styles, the spec's roles): ``scope-placement``,
 ``geometric-containment``, ``container-style``, ``container-caption-overflow``
 ``caption-overprints-node``, ``legend-placement`` ``overlaps-node`` and
 ``container-padding`` ``caption-outside-container`` (a landscape ERROR since
-1.13.0, item 17). A ``layout()`` result could therefore
+1.13.0, item 17), and (1.20.0, FB-HM-3) an ``edge-routing`` run through an icon.
+A ``layout()`` result could therefore
 look clean (``layout_warnings == ()``) and still be blocked by the linter.
 
 :func:`postcheck` runs those rules ONCE on the finished diagram, so the
@@ -51,6 +52,7 @@ from .model import PlacedDiagram
 #: view). ``scope-placement`` and ``geometric-containment`` are ERRORs on a
 #: network diagram or a landscape, the kinds a spec with containers draws.
 BLOCKING_RULES = (
+    "edge-routing",
     "scope-placement",
     "geometric-containment",
     "container-style",
@@ -195,6 +197,17 @@ def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
         for finding in findings:
             lines.append(f"{rule}: {finding!r}")
 
+    # FB-HM-3: the scored solver minimises an icon crossing but, when no
+    # variant is clean, ships the least bad one; the repair oracle does not
+    # judge ``edge-routing``, so the residual ERROR was never reported here.
+    add(
+        "edge-routing",
+        [
+            (eid, reason)
+            for eid, reason in _geo.check_edge_routing(geo)
+            if "through-" in reason or reason.startswith("pierces-")
+        ],
+    )
     add("scope-placement", _scope_findings(geo, placed, providers, mappings))
     add("geometric-containment", _geo.check_geometric_containment(geo))
     add("container-style", _geo.check_container_style(geo, providers, mappings))

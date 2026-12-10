@@ -68,7 +68,7 @@ def test_strict_still_raises_when_the_retry_has_warnings(monkeypatch):
     from rule_engine.layout.repair import OracleFindings
 
     stuck = OracleFindings(blocking=[("node-overlap", ("a", "b"))], fixable=[])
-    monkeypatch.setattr(pipeline, "_run_oracle", lambda cand: stuck)
+    monkeypatch.setattr(pipeline, "_run_oracle", lambda cand, **_kw: stuck)
     with pytest.raises(LayoutError):
         pipeline.layout(_spec(), strict=True)
     with pytest.raises(LayoutError):

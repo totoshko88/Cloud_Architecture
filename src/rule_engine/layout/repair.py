@@ -219,6 +219,7 @@ def _serialize_candidate(
     cand: PlacedDiagram,
     labels: dict[str, str] | None = None,
     membership: dict[str, str] | None = None,
+    caption_safe: bool = False,
 ) -> str:
     """Serialize a candidate to ``.drawio`` text via ``build_diagram`` (stub icons).
 
@@ -302,7 +303,8 @@ def _serialize_candidate(
         legend_w=cand.legend_w,
         # The oracle judges the geometry the engine routed; the Variant A
         # re-route is the shared builder's finishing pass on the real document.
-        caption_safe=False,
+        # ``caption_safe=True`` (FB-HM-15) judges that real document instead.
+        caption_safe=caption_safe,
         # engine-routed candidate, not hand pins (1.13.0 phase 3 default)
         pinned_ids=(),
         membership=membership,
@@ -355,15 +357,22 @@ _BLOCKING_RULES = frozenset(
 _FIXABLE_RULES = frozenset({"container-padding", "corridor-sharing"})
 
 
-def _run_oracle(candidate: PlacedDiagram) -> OracleFindings:
+def _run_oracle(candidate: PlacedDiagram, *, caption_safe: bool = False) -> OracleFindings:
     """Serialize ``candidate``, re-parse it, and run the geometry oracle (Req 9.1).
 
     Cheapest correct adapter (design.md): serialize the candidate with
     ``build_diagram`` (stub icons), ``build_geometry`` it back, and run the
     ``check_*`` set — so the oracle sees exactly what the linter would. Findings
     are split into ``blocking`` (the landscape ERROR/CRITICAL rules) and the
-    ``fixable`` subset the repair loop knows how to resolve."""
-    text = _serialize_candidate(candidate)
+    ``fixable`` subset the repair loop knows how to resolve.
+
+    ``caption_safe=True`` (FB-HM-15) serialises the document the way a real
+    ``build_diagram`` call finishes it (the Variant A caption-safe re-route and
+    the later passes, with the spec's node captions), which is several times
+    slower than the plain oracle document the repair loop uses. Only
+    :func:`rule_engine.layout.pipeline.layout`'s strict retry asks for it."""
+    labels = dict(getattr(candidate.spec, "node_labels", ()) or ()) if caption_safe else None
+    text = _serialize_candidate(candidate, labels, caption_safe=caption_safe)
     from rule_engine.drawio_model import parse_drawio as _parse_drawio_model
 
     geo = _geo.build_geometry(_parse_drawio_model(text, path="<oracle>.drawio")[0])
