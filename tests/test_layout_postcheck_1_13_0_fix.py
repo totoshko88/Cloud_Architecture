@@ -54,11 +54,13 @@ def test_postcheck_is_quiet_on_a_clean_layout():
 
 def test_caption_outside_container_is_reported():
     """Integration (1.13.0): item 17's landscape ERROR reaches layout_warnings.
-    A 60-character caption on a lone node in the region overhangs the box."""
-    spec = _spec(None)
+    A 60-character caption on a lone node in the region overhangs the box.
+    Since 1.20.0 (FB-HM-10) ``layout()`` sizes the box to the caption, so the
+    overhang is made by labelling the node AFTER the box was sized."""
+    placed = layout(_spec(None))
     long_label = "x" * 60
-    spec = dataclasses.replace(spec, node_labels=(("fn", long_label),))
-    placed = layout(spec)
+    spec = dataclasses.replace(placed.spec, node_labels=(("fn", long_label),))
+    placed = pc.with_postcheck(dataclasses.replace(placed, spec=spec))
     hits = [w for w in placed.layout_warnings
             if w.startswith("container-padding:") and "caption-outside-container" in w]
     assert hits and "'fn'" in hits[0], placed.layout_warnings
