@@ -120,6 +120,10 @@ Do not restate rule values from memory. The binding sources are always-on:
    sit OUTSIDE the cloud boundaries** — never inside the Account/VPC/subnet
    containers. Only regional cloud resources belong in the VPC; a regional
    service like S3 sits in the Account boundary but outside the VPC.
+   Keep the numbered steps on the canvas (`flow_steps="box"`, the default, or
+   `"panel"`) for a flow of 12 steps or fewer: `flow_steps="document"` leaves
+   only a pointer to the companion on the picture and `flow-steps-off-canvas`
+   warns about it. Use `document` for a long list, or a landscape.
 4. Produce the mandatory triple: `NN-topic.drawio`, `NN-topic.drawio.png`,
    `NN-topic.diagram.md`.
 5. Export the raster with `rule-engine-export-raster <file>.drawio` (the

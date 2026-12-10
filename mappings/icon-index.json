@@ -1422,6 +1422,32 @@
         "source": "stencil"
       }
     },
+    "mediaconvert": {
+      "aws": {
+        "display_name": "AWS Elemental MediaConvert",
+        "note": "resolved 'Elemental MediaConvert'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Media-Services/32/Arch_AWS-Elemental-MediaConvert_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "message_queue": {
       "aws": {
         "display_name": "Amazon Simple Queue Service",
@@ -1706,6 +1732,32 @@
         "note": "resolved 'iam-identity-and-access-management'",
         "ref": "assets/vendor/oci-stencils/stencils.json#iam-identity-and-access-management",
         "source": "stencil"
+      }
+    },
+    "polly": {
+      "aws": {
+        "display_name": "Amazon Polly",
+        "note": "resolved 'Polly'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/32/Arch_Amazon-Polly_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       }
     },
     "principal": {

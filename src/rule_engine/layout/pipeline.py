@@ -83,6 +83,7 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
         size_containers,  # noqa: F401
     )
     from .repair import (
+        _BLOCKING_RULES,
         MAX_REPAIR_ITERS,
         LayoutError,
         _repair,
@@ -134,6 +135,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         place_and_size,
     )
     from layout.repair import (  # type: ignore[no-redef]
+        _BLOCKING_RULES,
         MAX_REPAIR_ITERS,
         LayoutError,
         _repair,
@@ -1275,9 +1277,26 @@ def layout(
         if not strict or legacy or not _placement:
             raise
         relaxed = _layout_once(spec, legacy, strict=False, _placement=_placement)
-        if relaxed.layout_warnings:
+        if relaxed.layout_warnings and not _clean_on_built_document(relaxed):
             raise
-        return replace(relaxed, degraded=False)
+        return replace(relaxed, layout_warnings=(), degraded=False)
+
+
+def _clean_on_built_document(placed: PlacedDiagram) -> bool:
+    """True when ``placed``'s only warnings are repair-oracle findings that the
+    document ``build_diagram`` really emits does not have (FB-HM-15).
+
+    The repair oracle judges a plain serialisation of the candidate, while every
+    real build then re-routes it (the Variant A caption-safe pass, crossing
+    repair, collinear shift). On a small fan-out the plain document can carry a
+    ``corridor-sharing`` pair the finished document does not, so the oracle
+    refused a layout whose published figure lints clean. Any warning that is not
+    one of the oracle's blocking rules (a post-layout finding) is kept as a
+    reason to refuse, and the oracle is re-run once on the finished-document
+    serialisation (:func:`_run_oracle` with ``caption_safe=True``)."""
+    if any(w.partition(":")[0] not in _BLOCKING_RULES for w in placed.layout_warnings):
+        return False
+    return _run_oracle(placed, caption_safe=True).clean
 
 
 @fresh_scoped

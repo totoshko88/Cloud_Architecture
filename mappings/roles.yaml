@@ -435,6 +435,14 @@ roles:
     azure: "Cognitive Search"
     gcp_category: "Data Analytics"
     oci: "opensearch"
+  # AWS Elemental MediaConvert — file-based video transcoding, Media Services
+  # family (orange #ED7100). Feedback: Hypermark. AWS only: no other profile
+  # draws a transcoder role yet, like `glue` (a gap, not a look-alike).
+  mediaconvert:
+    aws: "Elemental MediaConvert"
+  # Amazon Polly — text to speech, AI/ML family (teal #01A88D). AWS only.
+  polly:
+    aws: "Polly"
   # AWS Glue — Analytics (purple)
   glue:
     aws: "Glue"

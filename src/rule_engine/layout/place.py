@@ -650,6 +650,9 @@ def size_containers(
     pitch = external_band_pitch(spec)
     min_w = min_w or {}
     labels = dict(getattr(spec, "node_labels", ()) or ())
+    # A spec that opts any container into fit_content sizes its widths itself, so
+    # the caption sliver widening (FB-HM-10) stays off for the whole diagram.
+    widen = not any(getattr(c, "fit_content", False) for c in spec.containers)
 
     boxes: dict[str, Box] = {}
 
@@ -662,7 +665,7 @@ def size_containers(
         child_boxes.extend(placed[nid] for nid in leaf_nodes.get(cid, []))
         if not child_boxes:
             raise SpecError(f"container {cid!r} has no children to size around (empty region band)")
-        x0, y0, x1, y1 = _bbox(child_boxes, labels)
+        x0, y0, x1, y1 = _bbox(child_boxes, labels, pad, widen)
         top = pad + CONTAINER_LABEL_BAND  # reserve the caption strip (see below)
         if cid in lane_containers:
             top += TOP_LANE
@@ -731,7 +734,7 @@ def size_containers(
         if not children:
             continue
         cur = boxes[c.id]
-        _x0, _y0, x1, y1 = _bbox(children, labels)
+        _x0, _y0, x1, y1 = _bbox(children, labels, pad, widen)
         right = max(cur.x + cur.w, x1 + pad)
         bottom = max(cur.y + cur.h, y1 + pad)
         new_w = max(right - cur.x, min_w.get(c.id, 0))

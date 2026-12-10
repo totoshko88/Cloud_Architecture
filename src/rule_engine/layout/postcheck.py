@@ -10,7 +10,8 @@ provider's container styles, the spec's roles): ``scope-placement``,
 ``geometric-containment``, ``container-style``, ``container-caption-overflow``
 ``caption-overprints-node``, ``legend-placement`` ``overlaps-node`` and
 ``container-padding`` ``caption-outside-container`` (a landscape ERROR since
-1.13.0, item 17). A ``layout()`` result could therefore
+1.13.0, item 17), and (1.20.0, FB-HM-3) an ``edge-routing`` run through an icon.
+A ``layout()`` result could therefore
 look clean (``layout_warnings == ()``) and still be blocked by the linter.
 
 :func:`postcheck` runs those rules ONCE on the finished diagram, so the
@@ -51,6 +52,7 @@ from .model import PlacedDiagram
 #: view). ``scope-placement`` and ``geometric-containment`` are ERRORs on a
 #: network diagram or a landscape, the kinds a spec with containers draws.
 BLOCKING_RULES = (
+    "edge-routing",
     "scope-placement",
     "geometric-containment",
     "container-style",
@@ -110,7 +112,7 @@ def _styled_spec(placed: PlacedDiagram, providers: Sequence[str]):
     return replace(spec, container_styles=tuple(sorted(styles.items())))
 
 
-def _geometry(placed: PlacedDiagram, providers: Sequence[str]):
+def _geometry(placed: PlacedDiagram, providers: Sequence[str], *, caption_safe: bool = False):
     from ..drawio_model import parse_drawio
     from ..geometry import build_geometry
     from .pipeline import membership_of
@@ -127,7 +129,7 @@ def _geometry(placed: PlacedDiagram, providers: Sequence[str]):
         }
     except (KeyError, ValueError):
         membership = None
-    text = _serialize_candidate(cand, labels, membership=membership)
+    text = _serialize_candidate(cand, labels, membership=membership, caption_safe=caption_safe)
     return build_geometry(parse_drawio(text.encode("utf-8"), path="<postcheck>.drawio")[0])
 
 
@@ -177,6 +179,19 @@ def _scope_findings(
     )
 
 
+def _icon_crossings(geo) -> list[tuple[str, str]]:
+    """``(edge, reason)`` for a run through an unrelated icon or into its own
+    target from the wrong side: the two ``edge-routing`` reasons the solver
+    counts as errors (``geometry.rule_violations``)."""
+    from .. import geometry as _geo
+
+    return [
+        (eid, reason)
+        for eid, reason in _geo.check_edge_routing(geo)
+        if "through-" in reason or reason.startswith("pierces-")
+    ]
+
+
 def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
     """``('<rule>: <payload>' lines, blocking)`` for the lint-only ERROR rules
     on a finished ``layout()`` result. Never raises: a diagram that cannot be
@@ -195,6 +210,19 @@ def postcheck(placed: PlacedDiagram) -> tuple[list[str], bool]:
         for finding in findings:
             lines.append(f"{rule}: {finding!r}")
 
+    # FB-HM-3: the scored solver minimises an icon crossing but, when no
+    # variant is clean, ships the least bad one; the repair oracle does not
+    # judge ``edge-routing``, so the residual ERROR was never reported here.
+    crossings = _icon_crossings(geo)
+    if crossings:
+        # The plain serialisation skips the caption-safe re-route every real
+        # build applies, so a crossing it shows can be gone from the published
+        # document. Report only what the finished document still has.
+        try:
+            crossings = _icon_crossings(_geometry(placed, providers, caption_safe=True))
+        except Exception:
+            crossings = []
+    add("edge-routing", crossings)
     add("scope-placement", _scope_findings(geo, placed, providers, mappings))
     add("geometric-containment", _geo.check_geometric_containment(geo))
     add("container-style", _geo.check_container_style(geo, providers, mappings))
