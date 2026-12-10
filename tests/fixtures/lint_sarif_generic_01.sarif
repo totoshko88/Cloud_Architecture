@@ -403,7 +403,7 @@
               "id": "emphasis-legend-coverage",
               "name": "emphasis-legend-coverage",
               "shortDescription": {
-                "text": "A cell carries an emphasis=<term> token (muted or highlight, 1.20.0, opt-in) whose term is not a whole Legend token and whose emphasislabel (4+ characters, if..."
+                "text": "A cell carries an emphasis=<term> token (muted or highlight, opt-in) whose term is not a whole Legend token and whose emphasislabel (4+ characters, if any) is..."
               }
             },
             {
