@@ -1212,6 +1212,13 @@ def _normalise_origin(
     # less than the shift needed to keep the leftmost/topmost waypoint non-negative.
     dx = _snap(max(left_margin - box_min_x, -all_min_x))
     dy = _snap(max(top_margin - box_min_y, -all_min_y))
+    # Title keep-out (FB-FDE-3): a route lane above every box (the return bus over an
+    # external row) is lifted out of the title band, so it never runs through the title
+    # text drawn above the top container. Fires only for such a lane when the title
+    # band was reserved (``top_margin`` above the plain pad), so a diagram whose routes
+    # already clear the band, or a caller that passes no title margin, is unchanged.
+    if top_margin > CONTAINER_PAD and all_min_y < box_min_y:
+        dy = max(dy, _snap(top_margin + GRID - all_min_y))
     if dx == 0 and dy == 0:
         return placed  # already at the origin margin — nothing to translate
 
