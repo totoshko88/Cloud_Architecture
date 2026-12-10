@@ -2441,8 +2441,15 @@ def container_chain(spec: DiagramSpec, cid: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+#: Largest caption overhang past the container padding that :func:`_bbox` absorbs.
+CAPTION_SLIVER = GRID
+
+
 def _bbox(
-    boxes: list, labels: dict[str, str] | None = None, pad: float = CONTAINER_PAD
+    boxes: list,
+    labels: dict[str, str] | None = None,
+    pad: float = CONTAINER_PAD,
+    widen: bool = True,
 ) -> tuple[float, float, float, float]:
     """Return ``(x, y, right, bottom)`` bounding box of node **footprints**
     (icon + caption band), matching the label-aware geometry validators.
@@ -2455,8 +2462,15 @@ def _bbox(
     FB-HM-10: a caption wider than its icon overhangs it on both sides. The
     overhang is free inside the container ``pad`` (the container is the bbox
     grown by ``pad``), so the x-extent grows only by the part of the caption that
-    would run past that padding, rounded out to the grid. A caption whose
-    overhang fits the pad (every shipped diagram) leaves the box unchanged."""
+    would run past that padding, rounded out to the grid.
+
+    The widening is limited to a sliver: a caption that overhangs the padding by
+    more than ``CAPTION_SLIVER`` (one grid step) is left to the caption wrap and
+    ``fit_content`` levers, because a wide caption would reshape the container
+    and every layout measured against its size (the SEP builders pin such
+    bounds). ``widen=False`` (a spec that uses ``fit_content``) skips it entirely. A
+    caption whose overhang fits the pad (every shipped diagram) leaves the box
+    unchanged."""
     labels = labels or {}
     fps = [
         b.footprint(
@@ -2466,13 +2480,13 @@ def _bbox(
     ]
     x0 = min(f.x for f in fps)
     x1 = max(f.right for f in fps)
-    for b in boxes:
+    for b in boxes if widen else ():
         if b.id not in labels:
             continue
         cap = node_caption_box(b, labels[b.id], LABEL_BAND)
-        if cap.x + pad < x0:
+        if 0 < x0 - (cap.x + pad) <= CAPTION_SLIVER:
             x0 = (cap.x + pad) // GRID * GRID
-        if cap.right - pad > x1:
+        if 0 < (cap.right - pad) - x1 <= CAPTION_SLIVER:
             x1 = -(-(cap.right - pad) // GRID) * GRID
     return (x0, min(f.y for f in fps), x1, max(f.bottom for f in fps))
 

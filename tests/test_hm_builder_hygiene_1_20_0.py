@@ -94,14 +94,21 @@ def test_bbox_ignores_an_overhang_that_fits_the_padding() -> None:
     assert _bbox([box], {"n": "short"}) == plain
 
 
-def test_bbox_widens_by_the_overhang_beyond_the_padding() -> None:
+def test_bbox_widens_by_a_sliver_beyond_the_padding() -> None:
     box = Box("n", 100, 200, 78, 78)
-    x0, _y0, x1, _y1 = _bbox([box], {"n": _WIDE})
-    cap = node_caption_box(box, _WIDE, LABEL_BAND)
+    label = "personalized-scripts"  # 20 chars: 31 px each side, one past the pad
+    x0, _y0, x1, _y1 = _bbox([box], {"n": label})
+    cap = node_caption_box(box, label, LABEL_BAND)
     assert x0 - 30 <= cap.x
     assert x1 + 30 >= cap.right
     assert x0 % 10 == 0 and x1 % 10 == 0
-    assert (100 - x0) < (cap.w - 78) / 2  # only the part beyond the pad is added
+    assert _bbox([box], {"n": label}, widen=False) == _bbox([box])
+
+
+def test_bbox_leaves_a_wide_overhang_to_the_wrap_and_fit_levers() -> None:
+    """More than one grid step past the pad is not absorbed (SEP bounds are pinned)."""
+    box = Box("n", 100, 200, 78, 78)
+    assert _bbox([box], {"n": _WIDE}) == _bbox([box])
 
 
 @pytest.mark.parametrize("node_id", ["stitching-workflow", "fargate-service"])
