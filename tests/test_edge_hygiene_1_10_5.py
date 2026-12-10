@@ -195,9 +195,10 @@ def test_distribute_entry_face():
     geo = _geo(xml)
     assert ("t", "left") in g.check_port_bunching(geo)
     dist = g.distribute_ports(geo)
-    # Ordered by SOURCE id: s1(e1)->0.333, s2(e2)->0.667.
-    assert dist["e1"]["entry"][1] == pytest.approx(0.333333, abs=1e-4)
-    assert dist["e2"]["entry"][1] == pytest.approx(0.666667, abs=1e-4)
+    # Ordered by SOURCE id: s1(e1)->1/3, s2(e2)->2/3 of the 280 px face, each
+    # resolved onto the 10 px grid along the face (FB-HM-5): y = 90 and 190.
+    assert dist["e1"]["entry"][1] == pytest.approx(90 / 280, abs=1e-4)
+    assert dist["e2"]["entry"][1] == pytest.approx(190 / 280, abs=1e-4)
 
 
 # --------------------------------------------------------------------------- #
