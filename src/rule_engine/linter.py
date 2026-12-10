@@ -208,6 +208,8 @@ RULE_SLIDE_ASPECT = "slide-aspect"
 RULE_SLIDE_MIN_PT = "slide-min-pt"
 RULE_SLIDE_CAPTION_WRAP = "slide-caption-wrap"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
+# flow-steps-off-canvas (1.20.0, FB-HM-1): a short flow keeps its steps in the companion.
+RULE_FLOW_STEPS_OFF_CANVAS = "flow-steps-off-canvas"
 # emphasis vocabulary (1.20.0, opt-in): inert unless a cell carries ``emphasis=``.
 RULE_EMPHASIS_LEGEND_COVERAGE = "emphasis-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
@@ -3234,6 +3236,36 @@ def _check_emphasis_legend_coverage(a: Artifact):
     return RuleHit(offenders=offenders, reason="undocumented-emphasis:" + ",".join(offenders))
 
 
+#: A flow diagram holds at most 12 nodes, so at most about 12 steps: the figure a
+#: reader follows along one path. Above this the steps are better in the companion.
+FLOW_STEPS_ON_CANVAS_MAX = 12
+
+
+def _check_flow_steps_off_canvas(a: Artifact):
+    """flow-steps-off-canvas: a SHORT ``flow`` diagram keeps its Flow steps only
+    in the companion (WARNING; 1.20.0, FB-HM-1).
+
+    ``build_diagram(flow_steps="document")`` draws a one-line pointer on the
+    canvas and writes the steps to the companion's ``## Flow`` section. That is
+    the sanctioned answer for a long list (the capstone landscapes), and
+    ``flow-legend`` accepts it for any class, so a flow of six steps could drop
+    its steps off the picture with no finding. A reader of the exported figure
+    then sees "Steps 1-6: see companion" and no steps. The rule fires when the
+    diagram class is ``flow``, the steps were read from the companion
+    (``flow_source == "companion"``, a pointer cell or no Flow cell) and there
+    are at most :data:`FLOW_STEPS_ON_CANVAS_MAX` of them. A landscape and the
+    other classes, a diagram whose steps are drawn, and a long list are
+    unaffected; offenders = none, reason ``flow-steps-off-canvas:<n>``."""
+    if not _is_diagram(a) or a.flow_source != "companion":
+        return False
+    if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() != DIAGRAM_CLASS_FLOW:
+        return False
+    steps = len({n for line in a.flow_legend_lines or () for n in flow_step_numbers(str(line))})
+    if not 1 <= steps <= FLOW_STEPS_ON_CANVAS_MAX:
+        return False
+    return RuleHit(offenders=(), reason=f"flow-steps-off-canvas:{steps}")
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -3866,6 +3898,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     ),
     (RuleSpec(RULE_OVERLAY_RENDERED, Severity.ERROR), _check_overlay_rendered),
     (RuleSpec(RULE_EMPHASIS_LEGEND_COVERAGE, Severity.WARNING), _check_emphasis_legend_coverage),
+    (RuleSpec(RULE_FLOW_STEPS_OFF_CANVAS, Severity.WARNING), _check_flow_steps_off_canvas),
     (
         RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
         _check_indistinguishable_role_glyphs,
@@ -4191,6 +4224,7 @@ __all__ = [
     "RULE_SUMMARY_OF_UNRESOLVED",
     "RULE_UNKNOWN_DIAGRAM_CLASS",
     "RULE_EMPHASIS_LEGEND_COVERAGE",
+    "RULE_FLOW_STEPS_OFF_CANVAS",
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",
     "RULE_INDISTINGUISHABLE_ROLE_GLYPHS",

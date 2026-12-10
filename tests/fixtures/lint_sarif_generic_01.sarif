@@ -448,6 +448,16 @@
             },
             {
               "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "flow-steps-off-canvas",
+              "name": "flow-steps-off-canvas",
+              "shortDescription": {
+                "text": "A flow-class diagram of 12 steps or fewer keeps its Flow steps only in the companion (flow_steps='document'):"
+              }
+            },
+            {
+              "defaultConfiguration": {
                 "level": "error"
               },
               "id": "frontmatter",

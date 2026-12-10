@@ -618,6 +618,18 @@ resources:
     brand_hex: "#527FFF"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Databases/48/Arch_Amazon-Neptune_48.svg"
 
+  mediaconvert:              # AWS Elemental MediaConvert (service, Media Services)
+    icon_id: aws.mediaconvert
+    icon_provenance: service
+    brand_hex: "#ED7100"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Media-Services/48/Arch_AWS-Elemental-MediaConvert_48.svg"
+
+  polly:                     # Amazon Polly (service, Artificial Intelligence)
+    icon_id: aws.polly
+    icon_provenance: service
+    brand_hex: "#01A88D"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/48/Arch_Amazon-Polly_48.svg"
+
   glue:                      # AWS Glue (service, Analytics)
     icon_id: aws.glue
     icon_provenance: service

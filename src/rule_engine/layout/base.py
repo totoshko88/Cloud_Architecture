@@ -163,6 +163,9 @@ ROLE_SCOPE: dict[str, str] = {
     "elasticsearch_service": "regional",
     "acm": "regional",
     "certificate_manager": "regional",
+    # 1.20.0 feedback (FB-HM-8): two managed AI / media services.
+    "mediaconvert": "regional",
+    "polly": "regional",
     # global / edge
     "cdn": "global",
     "dns": "global",
