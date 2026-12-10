@@ -2167,6 +2167,24 @@ def _flow_body(flow_lines: Sequence[str]) -> list[str]:
     return lines
 
 
+def _starts_with_flow_header(flow_lines: Sequence[str]) -> bool:
+    """True when the first non-empty line of ``flow_lines`` is the ``Flow`` header."""
+    first = next((str(line) for line in flow_lines if str(line).strip()), "")
+    return first.strip().casefold() == "flow"
+
+
+def _with_flow_header(flow_lines: Sequence[str], flow_steps: str) -> Sequence[str]:
+    """``flow_lines`` with the ``Flow`` header box / panel mode needs (FB-HM-2).
+
+    Box and panel mode wrote ``flow_lines`` verbatim, so a caller that omitted the
+    ``Flow`` header got a cell the linter could not identify (its steps were then
+    read from the companion, or reported ``flow-steps-missing``). Document mode
+    adds the header itself (:func:`document_flow_index`)."""
+    if flow_steps == "document" or not flow_lines or _starts_with_flow_header(flow_lines):
+        return flow_lines
+    return ("Flow", *flow_lines)
+
+
 def document_flow_index(flow_lines: Sequence[str], diagram_name: str) -> tuple[str, ...]:
     """The on-canvas Flow INDEX a ``flow_steps='document'`` diagram draws (1.13.0).
 
@@ -3400,6 +3418,7 @@ def _assemble_document(
         if legend_lines is None
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
+    flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot
         # holds an index pointing at the companion ``## Flow`` section

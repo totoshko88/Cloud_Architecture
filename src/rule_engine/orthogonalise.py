@@ -98,8 +98,11 @@ def _edge_origins(page) -> dict:
     }
 
 
-def orthogonalise_text(text: str) -> tuple[str, list[str]]:
-    """Return ``(rewritten_xml, changed_edge_ids)``."""
+def orthogonalise_text(text: str, only: set[str] | None = None) -> tuple[str, list[str]]:
+    """Return ``(rewritten_xml, changed_edge_ids)``.
+
+    ``only`` (FB-HM-5) restricts the rewrite to those edge ids; every other edge
+    cell is left byte-identical."""
     page = parse_drawio(text, path="<orthogonalise>.drawio")[0]
     geo = build_geometry(page)
     origins = _edge_origins(page)
@@ -111,7 +114,7 @@ def orthogonalise_text(text: str) -> tuple[str, list[str]]:
         m = _ID_RE.search(head)
         eid = m.group(1) if m else ""
         e = edges.get(eid)
-        if e is None:
+        if e is None or (only is not None and eid not in only):
             return match.group(0)
         src, tgt = geo.nodes.get(e.source), geo.nodes.get(e.target)
         if src is None or tgt is None:
@@ -288,7 +291,13 @@ def edge_hygiene_text(text: str, skip_ids: set[str] | None = None) -> tuple[str,
 
         return head + body
 
-    out, slid = marker_hygiene_text(_EDGE_CELL_RE.sub(rewrite, text), skip_ids=skip_ids)
+    rewritten = _EDGE_CELL_RE.sub(rewrite, text)
+    if new_ports:
+        # FB-HM-5: a moved contact leaves the first waypoint at the old height,
+        # which draws a diagonal first leg (``edge-approach``). Re-align the
+        # routes of the edges whose contacts moved, as ``build_diagram`` does.
+        rewritten, _aligned = orthogonalise_text(rewritten, only=set(new_ports))
+    out, slid = marker_hygiene_text(rewritten, skip_ids=skip_ids)
     return out, sorted(changed | set(slid))
 
 

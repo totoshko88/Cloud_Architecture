@@ -30,6 +30,7 @@ from rule_engine.geometry.orthogonal import (
     _departure_pierces_source,
     _orthogonal_knee,
     contact_faces,
+    grid_resolve_contact,
     leg_axis,
     required_leg_axis,
     segment_crosses_box,
@@ -1028,6 +1029,27 @@ def _even_fractions(n: int) -> list[float]:
     return [round((k + 1) / (n + 1), 6) for k in range(n)]
 
 
+def _grid_fractions(box: Box, face: str, fracs: list[float]) -> list[float]:
+    """``fracs`` with each along-face position resolved onto the grid (FB-HM-5).
+
+    An even fraction such as ``0.2`` on a 78 px face is ``15.6`` px, off the grid
+    every waypoint snaps to, so the first leg of the edge turned diagonal
+    (``edge-approach``). Only the along-face coordinate is snapped, by
+    :func:`grid_resolve_contact`. When two snapped positions coincide, the
+    unsnapped fractions are kept (distinct contacts matter more than the grid)."""
+    horizontal = face in ("top", "bottom")
+    snapped: list[float] = []
+    for nf in fracs:
+        frac = (
+            (nf, 0.0 if face == "top" else 1.0)
+            if horizontal
+            else (0.0 if face == "left" else 1.0, nf)
+        )
+        _pt, (gx, gy) = grid_resolve_contact(box, frac)
+        snapped.append(round(gx if horizontal else gy, 6))
+    return snapped if len(set(snapped)) == len(snapped) else fracs
+
+
 def check_port_bunching(geo: DiagramGeometry, min_sep: float = 0.15) -> list[tuple[str, str]]:
     """Return ``(node_id, face)`` where >=2 edges share a face with bunched contacts.
 
@@ -1101,7 +1123,7 @@ def distribute_ports(
             return (e.target if side == "exit" else e.source) or ""
 
         ordered = sorted(entries, key=lambda en: (_other(en), en[0]))
-        new_fracs = _even_fractions(len(ordered))
+        new_fracs = _grid_fractions(geo.nodes[nid], face, _even_fractions(len(ordered)))
         for (eid, side, along), nf in zip(ordered, new_fracs, strict=False):
             if abs(nf - along) <= 1e-9:
                 continue

@@ -44,6 +44,7 @@ try:  # package-relative import when used as ``rule_engine.layout.base``
         LABEL_BAND,
         Box,
         caption_band,
+        node_caption_box,
     )
     from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
@@ -60,6 +61,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         LABEL_BAND,
         Box,
         caption_band,
+        node_caption_box,
     )
     from layout.model import DiagramSpec  # type: ignore[no-redef]
 
@@ -2436,14 +2438,22 @@ def container_chain(spec: DiagramSpec, cid: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _bbox(boxes: list, labels: dict[str, str] | None = None) -> tuple[float, float, float, float]:
+def _bbox(
+    boxes: list, labels: dict[str, str] | None = None, pad: float = CONTAINER_PAD
+) -> tuple[float, float, float, float]:
     """Return ``(x, y, right, bottom)`` bounding box of node **footprints**
     (icon + caption band), matching the label-aware geometry validators.
 
     A box whose id is in ``labels`` is measured with its real caption band
     (:func:`caption_band`: one extra line per ``<br>``), so a two-line caption in
     a container's last row does not run past the container. Any other box, and a
-    one-line caption, keeps the fixed ``LABEL_BAND`` (byte-identical)."""
+    one-line caption, keeps the fixed ``LABEL_BAND`` (byte-identical).
+
+    FB-HM-10: a caption wider than its icon overhangs it on both sides. The
+    overhang is free inside the container ``pad`` (the container is the bbox
+    grown by ``pad``), so the x-extent grows only by the part of the caption that
+    would run past that padding, rounded out to the grid. A caption whose
+    overhang fits the pad (every shipped diagram) leaves the box unchanged."""
     labels = labels or {}
     fps = [
         b.footprint(
@@ -2451,12 +2461,17 @@ def _bbox(boxes: list, labels: dict[str, str] | None = None) -> tuple[float, flo
         )
         for b in boxes
     ]
-    return (
-        min(f.x for f in fps),
-        min(f.y for f in fps),
-        max(f.right for f in fps),
-        max(f.bottom for f in fps),
-    )
+    x0 = min(f.x for f in fps)
+    x1 = max(f.right for f in fps)
+    for b in boxes:
+        if b.id not in labels:
+            continue
+        cap = node_caption_box(b, labels[b.id], LABEL_BAND)
+        if cap.x + pad < x0:
+            x0 = (cap.x + pad) // GRID * GRID
+        if cap.right - pad > x1:
+            x1 = -(-(cap.right - pad) // GRID) * GRID
+    return (x0, min(f.y for f in fps), x1, max(f.bottom for f in fps))
 
 
 def _extent(box: Box, axis: str) -> tuple[float, float]:
