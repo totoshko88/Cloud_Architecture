@@ -25,6 +25,7 @@ on top of a filled box but parented to the root layer still sees the page.
 
 from __future__ import annotations
 
+import colorsys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -94,6 +95,26 @@ def contrast_ratio(a: RGB, b: RGB) -> float:
     la, lb = relative_luminance(a), relative_luminance(b)
     hi, lo = (la, lb) if la >= lb else (lb, la)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def darken_to_contrast(
+    color: str, backdrop: RGB = (255, 255, 255), minimum: float = 4.5
+) -> str:
+    """Darken ``color`` until it reaches ``minimum``:1 on ``backdrop`` (1.21.0).
+
+    Deterministic HSL-lightness walk: hue and saturation are kept, lightness
+    drops in 1 % steps until the WCAG ratio reaches ``minimum``. A colour that
+    already passes, or that cannot be parsed, is returned unchanged (as given).
+    Only meant for dark text on a light backdrop; the walk ends at black."""
+    rgb = parse_color(color)
+    if rgb is None or contrast_ratio(rgb, backdrop) >= minimum:
+        return color
+    h, lightness, sat = colorsys.rgb_to_hls(*(c / 255.0 for c in rgb))
+    for step in range(int(lightness * 100), -1, -1):
+        r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(h, step / 100.0, sat))
+        if contrast_ratio((r, g, b), backdrop) >= minimum:
+            return f"#{r:02X}{g:02X}{b:02X}"
+    return "#000000"
 
 
 def _is_none(value: str | None) -> bool:

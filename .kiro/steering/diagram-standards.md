@@ -1182,6 +1182,8 @@ The style includes the correct `fillColor` for the service family.
 | AI/ML / Bedrock | `#01A88D` | Bedrock, SageMaker |
 | Management | `#BC1356` | Systems Manager, CloudWatch |
 
+**Family colours are glyph fills, not text colours (1.21.0).** On white, `#ED7100` is 3.02:1 and `#7AA116` 3.03:1 (`#01A88D` 3.01, `#527FFF` 3.60), below the 4.5:1 text floor. Use them for the icon fill and for box strokes only. Caption text on a group box takes a darker shade of the same hue (for example `#BD5A00` 4.54:1 and `#5F7E11` 4.69:1); `build_diagram` does this itself for `band_group_styles` (`diagram_layout.band_group_cells` darkens `fontColor` to 4.5:1 and keeps the stroke), and `text-contrast` reports any caption that still falls short.
+
 **Anti-pattern**: inventing a gray `fillColor=#F5F5F5` or white `fillColor=#FFFFFF` for
 a service icon. Gray/white is **only** for the `spec-required-not-deployed` overlay
 state (an explicit finding, documented in the Legend), never for a deployed service.
