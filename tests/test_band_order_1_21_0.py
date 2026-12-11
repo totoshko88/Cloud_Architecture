@@ -133,3 +133,30 @@ def test_a2_target_architecture_lays_out_clean_with_auto_band_order(tmp_path) ->
     assert blocking == []
     assert xml.count('edge="1"') == len(PAIRS) == 25
     assert len(spec.nodes) == 27
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(
+    strict=False,
+    reason=(
+        "FB-HM7-1: 31 nodes / 30 edges. Measured on 1.21.0 (band_order_cap 5040 and 40320 "
+        "gave the same result): 30 of 30 edges drawn but 3 ERRORs (edge-crossing-excess "
+        "crossings-over-hard-cap:23/30, edge-routing knee-through-dlq, collinear-edges "
+        "cross-source-overlap:2), about 13 minutes. Group order alone cannot cure it; "
+        "needs edge capacity (1.22.0) or a looser hard cap per class."
+    ),
+)
+def test_a2_v09_variant_with_messaging_band(tmp_path) -> None:
+    """Documented gap: the v0.9 figure (SQS, DLQ, AppConfig, CloudFront added)."""
+    from tests.hypermark_fixtures import build_xml, lint_findings
+    from tests.hypermark_target import target_spec
+
+    spec = target_spec(v09=True, band_order="auto")
+    assert (len(spec.nodes), len(spec.edges)) == (31, 30)
+    xml = build_xml(spec)
+    (tmp_path / "01-hm.diagram.md").write_text(
+        "---\ndiagram_class: landscape\nsummary_of: 00-hm-summary\n---\n", encoding="utf-8"
+    )
+    findings = lint_findings(tmp_path, xml)
+    assert xml.count('edge="1"') == 30
+    assert [f for f in findings if f["severity"] in ("ERROR", "CRITICAL")] == []

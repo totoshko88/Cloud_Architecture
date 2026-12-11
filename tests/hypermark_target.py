@@ -112,8 +112,38 @@ PAIRS = (
 )
 
 
-def target_spec(**kwargs: object) -> DiagramSpec:
-    """The figure; ``kwargs`` are extra :class:`DiagramSpec` fields (``band_order=``)."""
+#: v0.9 variant (31 nodes, 30 edges): a messaging and configuration band right
+#: below the delivery band, and a CloudFront node as the fifth member of the
+#: render band. ``appconfig`` is not a draw role yet, so it uses ``ssm``; the
+#: edge "cycle control -> SQS" starts at ``generator`` (the figure has no node
+#: named cycle control; the source only changes which group the edge leaves).
+V09_GROUP = (
+    "Messaging and configuration",
+    ((1, (("sqs", "message_queue"), ("dlq", "message_queue"), ("appconfig", "ssm"))),),
+)
+V09_PAIRS = (
+    ("sqs", "runtime"),
+    ("sqs", "dlq"),
+    ("appconfig", "runtime"),
+    ("cloudfront", "s3media"),
+    ("generator", "sqs"),
+)
+
+
+def _v09_groups() -> tuple:
+    """Declaration order: delivery, messaging, then the others one row lower."""
+    shifted = [(cap, tuple((r + 1, ms) for r, ms in rows)) for cap, rows in GROUPS[1:]]
+    render = shifted[4]
+    shifted[4] = (render[0], ((render[1][0][0], (*render[1][0][1], ("cloudfront", "cdn"))),))
+    return (GROUPS[0], V09_GROUP, *shifted)
+
+
+def target_spec(*, v09: bool = False, **kwargs: object) -> DiagramSpec:
+    """The figure; ``kwargs`` are extra :class:`DiagramSpec` fields (``band_order=``).
+
+    ``v09=True`` is the 31-node, 30-edge variant."""
+    groups = _v09_groups() if v09 else GROUPS
+    pairs = (*PAIRS, *V09_PAIRS) if v09 else PAIRS
     nodes = [
         NodeSpec(
             id="vpce",
@@ -126,7 +156,7 @@ def target_spec(**kwargs: object) -> DiagramSpec:
         )
     ]
     slot = 0
-    for _caption, rows in GROUPS:
+    for _caption, rows in groups:
         for band_row, members in rows:
             for nid, role in members:
                 nodes.append(
@@ -143,7 +173,7 @@ def target_spec(**kwargs: object) -> DiagramSpec:
                     )
                 )
                 slot += 1
-    edges = tuple(EdgeSpec(f"e{i}", a, b, str(i)) for i, (a, b) in enumerate(PAIRS, 1))
+    edges = tuple(EdgeSpec(f"e{i}", a, b, str(i)) for i, (a, b) in enumerate(pairs, 1))
     return DiagramSpec(
         diagram_id="hm-target",
         diagram_name="hm-target",
@@ -151,10 +181,10 @@ def target_spec(**kwargs: object) -> DiagramSpec:
         nodes=tuple(nodes),
         edges=edges,
         containers=CONTAINERS,
-        flow_lines=("Flow", *(f"{i}. {a} to {b} (HTTPS)" for i, (a, b) in enumerate(PAIRS, 1))),
+        flow_lines=("Flow", *(f"{i}. {a} to {b} (HTTPS)" for i, (a, b) in enumerate(pairs, 1))),
         title="aws hm-target — 111111111111 / us-east-1 | 2026-12-11 | v1",
         band_groups=tuple(
-            (cap, tuple(n for _r, ms in rows for n, _role in ms)) for cap, rows in GROUPS
+            (cap, tuple(n for _r, ms in rows for n, _role in ms)) for cap, rows in groups
         ),
         node_labels=tuple(sorted((n.id, n.id) for n in nodes)),
         **kwargs,  # type: ignore[arg-type]
