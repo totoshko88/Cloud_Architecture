@@ -17,8 +17,14 @@ from tests.test_regional_band_1_13_0 import _band_spec
 def _with_on_prem(spec):
     extra = tuple(
         NodeSpec(
-            id=i, role="user", lane="on-premises", region="", slot=k,
-            container=None, scope="global", external=True,
+            id=i,
+            role="user",
+            lane="on-premises",
+            region="",
+            slot=k,
+            container=None,
+            scope="global",
+            external=True,
         )
         for k, i in enumerate(("u0", "u1"))
     )
@@ -42,9 +48,7 @@ def test_on_prem_row_unchanged_without_south_band():
 
 
 def _grouped(columns=(), **kw):
-    spec = _band_spec(
-        ["b0", "b1", "b2", "b3"], groups=(("g", ("b0", "b1", "b2", "b3")),)
-    )
+    spec = _band_spec(["b0", "b1", "b2", "b3"], groups=(("g", ("b0", "b1", "b2", "b3")),))
     return layout(replace(spec, band_columns=columns, **kw), strict=False)
 
 
@@ -71,9 +75,7 @@ def test_band_columns_survives_band_order_auto():
         ["b0", "b1", "b2", "b3"],
         groups=(("g", ("b0", "b1")), ("h", ("b2", "b3"))),
     )
-    nodes = tuple(
-        replace(n, band_row=1) if n.id in ("b2", "b3") else n for n in spec.nodes
-    )
+    nodes = tuple(replace(n, band_row=1) if n.id in ("b2", "b3") else n for n in spec.nodes)
     spec = replace(spec, nodes=nodes, band_columns=(("h", ("b3", "b2")),))
     for mode in ("declared", "auto"):
         placed = layout(replace(spec, band_order=mode), strict=False)
@@ -216,7 +218,8 @@ def test_callout_end_to_end_cell_legend_and_lint(tmp_path):
     f.write_text(xml)
     out = subprocess.run(
         [sys.executable, "-m", "rule_engine.cli", "--file", str(f), "--format", "json"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     assert out.stdout.strip(), out.stderr
     assert "overlay-legend-coverage" not in out.stdout

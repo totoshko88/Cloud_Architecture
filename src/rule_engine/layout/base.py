@@ -334,7 +334,9 @@ def _validate_spec(spec: DiagramSpec) -> None:
     if getattr(spec, "callouts", ()):
         from .callouts import validate_callouts
 
-        faults = validate_callouts(spec, {n.id for n in spec.nodes} | {c.id for c in spec.containers})
+        faults = validate_callouts(
+            spec, {n.id for n in spec.nodes} | {c.id for c in spec.containers}
+        )
         if faults:
             raise SpecError(f"diagram {spec.diagram_id!r}: {faults[0]}")
 

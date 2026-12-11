@@ -1710,7 +1710,7 @@ def _wrap_node_captions(
             and b.y <= n.y
             and n.y + ICON_SIZE <= b.y + b.h
         ]
-        widths = [b.w for b in holders]
+        widths: list[float] = [b.w for b in holders]
         if n.id in group_w:
             widths.append(group_w[n.id])
         return min(widths) if widths else None
@@ -1910,9 +1910,7 @@ def band_group_cells(
         # 1.21.0 (item 10): the box also encloses each member's caption at its
         # real width (centred under the icon), so a caption wider than its icon
         # no longer pokes out (lint ``caption-outside-container``).
-        span_l = [
-            min(n.x, n.x + ICON_SIZE / 2 - _caption_half(n.label, node_font)) for n in boxes
-        ]
+        span_l = [min(n.x, n.x + ICON_SIZE / 2 - _caption_half(n.label, node_font)) for n in boxes]
         span_r = [
             max(n.x + ICON_SIZE, n.x + ICON_SIZE / 2 + _caption_half(n.label, node_font))
             for n in boxes
@@ -3248,6 +3246,14 @@ def _edge_slots(
     return slots, masked
 
 
+def _with_callout_line(legend_body: Sequence[str], has_callouts: bool) -> tuple[str, ...]:
+    """1.21.0: a drawn callout is an ``overlay=callout`` cell, so the Legend must
+    name the term (``overlay-legend-coverage``); add the standard line if absent."""
+    if has_callouts and not any(line.split("=")[0].strip() == "callout" for line in legend_body):
+        return (*legend_body, CALLOUT_LEGEND_LINE)
+    return tuple(legend_body)
+
+
 def _assemble_document(
     *,
     diagram_id: str,
@@ -3456,10 +3462,7 @@ def _assemble_document(
         if legend_lines is None
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
-    if has_callouts and not any(line.split("=")[0].strip() == "callout" for line in legend_body):
-        # 1.21.0: a drawn callout is an ``overlay=callout`` cell, so the Legend
-        # must name the term (``overlay-legend-coverage``).
-        legend_body = (*legend_body, CALLOUT_LEGEND_LINE)
+    legend_body = _with_callout_line(legend_body, has_callouts)
     flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot

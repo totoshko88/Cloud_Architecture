@@ -974,7 +974,9 @@ def lift_on_prem_row_below_account(
         return placed
     acct = containers[acct_id]
     ids = [
-        n.id for n in spec.nodes if n.lane == "on-premises" and n.container is None and n.id in placed
+        n.id
+        for n in spec.nodes
+        if n.lane == "on-premises" and n.container is None and n.id in placed
     ]
     if not ids:
         return placed
