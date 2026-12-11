@@ -148,6 +148,8 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "mediaconvert",
     "polly",
     "ops_agent",
+    # FB-HM7: AWS AppConfig (feature flags / runtime configuration), a regional service.
+    "appconfig",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and

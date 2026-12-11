@@ -674,6 +674,12 @@ resources:
     brand_hex: "#E7157B"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-Trusted-Advisor_48.svg"
 
+  appconfig:                # AWS AppConfig (service, Management & Governance)
+    icon_id: aws.appconfig
+    icon_provenance: service
+    brand_hex: "#E7157B"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-AppConfig_48.svg"
+
   # 1.21.0: AWS entries for cross-provider role names whose roles.yaml `aws` query names the
   # same service (same glyph as the canonical AWS role, like `certificate_manager`).
   app_gateway:              # L7 gateway -> Elastic Load Balancing

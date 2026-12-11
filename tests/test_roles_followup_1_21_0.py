@@ -50,7 +50,9 @@ def _resource(kind: str, name: str | None = None) -> dict[str, object]:
 # --- new roles and the ops_agent alias ---------------------------------------------
 
 
-@pytest.mark.parametrize("role", ["mediaconvert", "polly", "ops_agent", "devops_agent"])
+@pytest.mark.parametrize(
+    "role", ["mediaconvert", "polly", "ops_agent", "devops_agent", "appconfig"]
+)
 def test_role_is_a_draw_role_with_schema_lane_and_icon(role: str) -> None:
     assert role in EXTENDED_RESOURCE_TYPES
     assert resource_errors(_resource(role)) == []
@@ -222,6 +224,7 @@ AGENTIC = [
     "mediaconvert",
     "polly",
     "ops_agent",
+    "appconfig",
     "external_user",
     "external_idp",
     "solution_agent",

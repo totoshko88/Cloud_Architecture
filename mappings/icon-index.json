@@ -148,6 +148,32 @@
         "source": "stencil"
       }
     },
+    "appconfig": {
+      "aws": {
+        "display_name": "AWS AppConfig",
+        "note": "resolved 'AppConfig'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/32/Arch_AWS-AppConfig_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "athena": {
       "aws": {
         "display_name": "Amazon Athena",

@@ -465,6 +465,9 @@ roles:
     aws: "DevOps Agent"
   trusted_advisor:
     aws: "Trusted Advisor"
+  # AWS AppConfig — feature flags and runtime configuration (Management & Governance).
+  appconfig:
+    aws: "AppConfig"
   # AWS Glue — Analytics (purple)
   glue:
     aws: "Glue"

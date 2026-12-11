@@ -58,7 +58,8 @@
             "trusted_advisor",
             "mediaconvert",
             "polly",
-            "ops_agent"
+            "ops_agent",
+            "appconfig"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }
