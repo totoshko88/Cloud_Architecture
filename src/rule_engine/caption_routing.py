@@ -57,6 +57,7 @@ on that order, and nothing depends on dict iteration of unordered sets.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -810,6 +811,12 @@ class _Ctx:
     text_runs: frozenset = frozenset()
     #: ``(x, y, right, bottom, box, inset)`` of every obstacle and caption.
     bounds: list[tuple] = field(default_factory=list)
+    #: ``runs`` per axis, sorted by coordinate, with the coordinate list for
+    #: bisecting: ``{axis: (rows, coords)}`` (all :func:`_runs_clash` reads).
+    runs_by_axis: dict[str, tuple[list[tuple], list[float]]] = field(default_factory=dict)
+    #: Id of the content signature of everything :func:`_admissible` reads
+    #: besides the candidate (see :func:`_ctx_sig_id`); ``-1`` disables caching.
+    sig_id: int = -1
 
     def bounds_without(self, nid: str, own: Box) -> list[tuple]:
         """``bounds`` with ``nid``'s caption replaced by ``own`` (its text)."""
@@ -880,7 +887,7 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
     )
     bounds = [(b.x, b.y, b.right, b.bottom, b, 2.0) for b in obstacles]
     bounds += [(c.x, c.y, c.right, c.bottom, c, 2.0) for _, c in sorted(captions.items())]
-    return _Ctx(
+    ctx = _Ctx(
         obstacles,
         captions,
         runs,
@@ -894,6 +901,48 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
         text_runs,
         bounds,
     )
+    for a in ("H", "V"):
+        rows = sorted((r for r in runs if r[0] == a), key=lambda r: r[1])
+        ctx.runs_by_axis[a] = (rows, [r[1] for r in rows])
+    ctx.sig_id = _ctx_sig_id(geo, e, ctx)
+    return ctx
+
+
+#: Test switch: False turns the :func:`_admissible` result cache off (the
+#: determinism test compares both). Never set in production.
+_ADMISSIBLE_CACHE = True
+
+
+def _box_key(b: Box) -> tuple:
+    return (b.id, b.x, b.y, b.w, b.h, b.font_px)
+
+
+def _ctx_sig_id(geo: DiagramGeometry, e: EdgeGeom, ctx: _Ctx) -> int:
+    """Small int naming the content of everything :func:`_admissible` reads
+    apart from the candidate: the edge's endpoints, the obstacle and caption
+    bounds, node and container boxes, container captions,
+    the route-dependent sets of ``ctx`` and the growth cap. Two contexts with
+    one signature give every candidate the same verdict. Ids are handed out per
+    planning run in first-seen order, so they are deterministic."""
+    sig = (
+        e.source,
+        e.target,
+        ctx.corner,
+        current().max_growth,
+        tuple((t[0], t[1], t[2], t[3], t[5]) for t in ctx.bounds),
+        tuple(_box_key(n) for _, n in sorted(geo.nodes.items())),
+        tuple(_box_key(c) for _, c in sorted(geo.containers.items())),
+        tuple(sorted(geo.container_labels.items())),
+        tuple(sorted(geo.container_styles.items())),
+        geo.node_labels.get(e.source, "") if ctx.corner else "",
+        tuple(c.id for c in ctx.chain),
+        tuple(c.id for c in ctx.foreign),
+        tuple(sorted(ctx.cut_captions)),
+        tuple(sorted(ctx.rail_nodes)),
+        tuple(sorted(ctx.text_runs)),
+    )
+    sigs = current().admissible_sigs
+    return sigs.setdefault(sig, len(sigs))
 
 
 def _runs_through_caption_text(poly: Sequence[Point], c: Box, caption) -> bool:
@@ -969,7 +1018,75 @@ def _growth(chain: Sequence[Box], pts: Sequence[Point]) -> dict[str, Box] | None
     return out
 
 
+def _runs_clash(e: EdgeGeom, poly: Sequence[Point], ctx: _Ctx) -> bool:
+    """A long leg of ``poly`` shares a corridor with another edge's long leg."""
+    for p, q in zip(poly, poly[1:], strict=False):
+        ax = leg_axis(p, q)
+        if ax == "H":
+            coord, lo, hi = p[1], min(p[0], q[0]), max(p[0], q[0])
+        else:
+            coord, lo, hi = p[0], min(p[1], q[1]), max(p[1], q[1])
+        if hi - lo <= _RUN_MIN:
+            continue
+        rows, keys = ctx.runs_by_axis[ax]
+        # Only runs within ``COLLINEAR_OFFSET`` of ``coord`` can clash: slice the
+        # coordinate-sorted list (the exact ``abs`` test below is unchanged).
+        for _ax, rc, rlo, rhi, rs, rt in rows[
+            bisect_left(keys, coord - COLLINEAR_OFFSET) : bisect_right(
+                keys, coord + COLLINEAR_OFFSET
+            )
+        ]:
+            if abs(rc - coord) >= COLLINEAR_OFFSET:
+                continue
+            # On the same line (< one grid step): a shared corridor. Closer than
+            # two grid steps with overlapping extents: two lines that read as one
+            # (``collinear_edge_pairs``; the score still judges the gap cases).
+            if min(hi, rhi) - max(lo, rlo) > 0 and (
+                abs(rc - coord) < GRID or not ({rs, rt} & {e.source, e.target})
+            ):
+                return True
+    return False
+
+
 def _admissible(
+    geo: DiagramGeometry,
+    e: EdgeGeom,
+    poly: Sequence[Point],
+    pf,
+    qf,
+    ctx: _Ctx,
+) -> tuple[int, dict[str, Box]] | None:
+    """:func:`_admissible_uncached` plus the corridor test, memoised per run.
+
+    Every test only rejects, so the verdict is the conjunction of the cached
+    part (everything but the other edges' runs, which vary with every trial
+    route) and :func:`_runs_clash`; the order never changes it.
+
+    The budget unit is spent before the lookup, so a hit costs what a miss costs
+    and the budget (hence every result) is the same with the cache off."""
+    pc = current()
+    left = pc.admissible_left
+    if left is not None:
+        if left <= 0:
+            return None
+        pc.admissible_left = left - 1
+    if not _ADMISSIBLE_CACHE or ctx.sig_id < 0:
+        res = _admissible_uncached(geo, e, poly, pf, qf, ctx)
+        return None if res is None or _runs_clash(e, poly, ctx) else res
+    key = (ctx.sig_id, tuple((p[0], p[1]) for p in poly), tuple(pf), tuple(qf))
+    cache = pc.admissible_cache
+    if key in cache:
+        hit = cache[key]
+    else:
+        res = _admissible_uncached(geo, e, poly, pf, qf, ctx)
+        hit = None if res is None else (res[0], dict(res[1]))
+        cache[key] = hit  # type: ignore[assignment]
+    if hit is None or _runs_clash(e, poly, ctx):
+        return None
+    return hit[0], dict(hit[1])
+
+
+def _admissible_uncached(
     geo: DiagramGeometry,
     e: EdgeGeom,
     poly: Sequence[Point],
@@ -987,12 +1104,8 @@ def _admissible(
     a container holding neither endpoint, and a point leaving the containers
     that hold both endpoints by more than they may grow.
     Inside a budgeted planning run (FEAT-004, :data:`_ADMISSIBLE_BUDGET`) each
-    call spends one unit; once the budget is spent every candidate is rejected."""
-    left = current().admissible_left
-    if left is not None:
-        if left <= 0:
-            return None
-        current().admissible_left = left - 1
+    call spends one unit; once the budget is spent every candidate is rejected
+    (both are spent by :func:`_admissible`, not here)."""
     legs = list(zip(poly, poly[1:], strict=False))
     if not legs or any(leg_axis(p, q) not in ("H", "V") for p, q in legs):
         return None
@@ -1049,16 +1162,6 @@ def _admissible(
             coord, lo, hi = p[0], min(p[1], q[1]), max(p[1], q[1])
         if hi - lo <= _RUN_MIN:
             continue
-        for rax, rc, rlo, rhi, rs, rt in ctx.runs:
-            if rax != ax or abs(rc - coord) >= COLLINEAR_OFFSET:
-                continue
-            # On the same line (< one grid step): a shared corridor. Closer than
-            # two grid steps with overlapping extents: two lines that read as one
-            # (``collinear_edge_pairs``; the score still judges the gap cases).
-            if min(hi, rhi) - max(lo, rlo) > 0 and (
-                abs(rc - coord) < GRID or not ({rs, rt} & {e.source, e.target})
-            ):
-                return None
         for bax, bc, blo, bhi in borders:
             if (
                 bax == ax
