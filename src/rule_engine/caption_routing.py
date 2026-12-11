@@ -901,9 +901,9 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
         text_runs,
         bounds,
     )
-    for a in ("H", "V"):
-        rows = sorted((r for r in runs if r[0] == a), key=lambda r: r[1])
-        ctx.runs_by_axis[a] = (rows, [r[1] for r in rows])
+    for axis in ("H", "V"):
+        rows = sorted((r for r in runs if r[0] == axis), key=lambda r: r[1])
+        ctx.runs_by_axis[axis] = (rows, [r[1] for r in rows])
     ctx.sig_id = _ctx_sig_id(geo, e, ctx)
     return ctx
 
@@ -1080,7 +1080,7 @@ def _admissible(
     else:
         res = _admissible_uncached(geo, e, poly, pf, qf, ctx)
         hit = None if res is None else (res[0], dict(res[1]))
-        cache[key] = hit  # type: ignore[assignment]
+        cache[key] = hit
     if hit is None or _runs_clash(e, poly, ctx):
         return None
     return hit[0], dict(hit[1])
