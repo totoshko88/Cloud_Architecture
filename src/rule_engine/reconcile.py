@@ -70,7 +70,13 @@ from typing import (
     Any,
 )
 
-from rule_engine.constants import DRAW_ROLES, PROVIDERS, resolve_bundled_dir, seed_icons
+from rule_engine.constants import (
+    DRAW_ROLES,
+    PROVIDERS,
+    is_external_type,
+    resolve_bundled_dir,
+    seed_icons,
+)
 from rule_engine.identity import flat
 from rule_engine.normalizer import resolve_resource_type
 from rule_engine.snapshot_gate import is_failures_file
@@ -265,6 +271,13 @@ def _flat_lookup(resource: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(key, str):
             lookup.setdefault(flat(key), value)
     return lookup
+
+
+def _is_external_resource(resource: Any) -> bool:
+    """True when the resource's ``resource_type`` is an ``external_<name>`` actor (1.21.0)."""
+    if not isinstance(resource, Mapping):
+        return False
+    return is_external_type(_flat_lookup(resource).get("resourcetype"))
 
 
 def role_of(resource: Any, provider: str) -> str | None:
@@ -697,6 +710,10 @@ class ReconcileReport:
     #: invisible to the coverage check (never an omission), so the report names
     #: them instead of passing silently; eligibility is unaffected.
     roleless: list[str] = field(default_factory=list)
+    #: Identifiers of enumerated ``external_<name>`` resources (users, IdP, Git, CI/CD,
+    #: data sources; 1.21.0). They are untyped actors, not infrastructure: counted
+    #: here, never listed as role-less, never an omission.
+    external: list[str] = field(default_factory=list)
     #: Basenames of parsable snapshot ``*.json`` files that are not service-
     #: domain files (1.13.0, G45): skipped, never an error, listed as a WARNING.
     skipped_files: list[str] = field(default_factory=list)
@@ -723,6 +740,7 @@ class ReconcileReport:
             "omissions": self.omissions,
             "eligible": self.eligible,
             "enumerated_count": self.enumerated_count,
+            "external_count": len(self.external),
             "roleless_count": len(self.roleless),
             "roleless": list(self.roleless),
             "skipped_files": list(self.skipped_files),
@@ -966,6 +984,7 @@ def reconcile(
     expected_by_role: dict[str, list[str]] = {}
     enumerated = 0
     roleless: list[str] = []
+    external: list[str] = []
     skipped: list[str] = []
     try:
         for domain_file in sorted(snap.glob("*.json")):
@@ -982,7 +1001,10 @@ def reconcile(
                 enumerated += 1
                 role = role_of(resource, provider)
                 if role is None:
-                    roleless.append(_resource_identifier(resource))
+                    if _is_external_resource(resource):
+                        external.append(_resource_identifier(resource))
+                    else:
+                        roleless.append(_resource_identifier(resource))
                     continue
                 expected_by_role.setdefault(role, []).append(_resource_identifier(resource))
     except SnapshotReadError as exc:
@@ -1061,6 +1083,7 @@ def reconcile(
         omissions=omissions,
         enumerated_count=enumerated,
         roleless=roleless,
+        external=external,
         skipped_files=skipped,
         exempted=recorded_exempt,
     )
@@ -1101,6 +1124,11 @@ def _print_report(report: ReconcileReport) -> None:
             f"[WARNING] {len(report.roleless)} of {report.enumerated_count} "
             "enumerated resource(s) have no role and are invisible to this check: "
             f"{shown}{more} — add a role in mappings/roles.yaml"
+        )
+    if report.external:
+        print(
+            f"[INFO] {len(report.external)} of {report.enumerated_count} enumerated "
+            "resource(s) are external actors (external_*): untyped by design, not checked"
         )
     if report.skipped_files:
         print(

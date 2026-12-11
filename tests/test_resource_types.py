@@ -39,7 +39,9 @@ _VENDORS = ("aws", "azure", "gcp", "oci")
 
 def _schema_enum() -> set[str]:
     data = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
-    return set(data["properties"]["resource_type"]["enum"])
+    # 1.21.0: resource_type is anyOf [the closed role enum, the external_<name> pattern].
+    first = data["properties"]["resource_type"]["anyOf"][0]
+    return set(first["enum"])
 
 
 def _roles() -> set[str]:
@@ -62,8 +64,9 @@ def test_resource_type_vocabulary_is_one_set() -> None:
     assert len(C.RESOURCE_TYPES) == 16
     assert constants_set == set(C.NEUTRAL_RESOURCE_TYPES) | set(C.DIAGRAM_ROLE_TYPES)
 
-    # 1.19.0: the schema enum is the 16 core types plus the five extended draw roles.
-    assert len(C.EXTENDED_RESOURCE_TYPES) == 5
+    # The schema enum is the 16 core types plus the extended draw roles (5 in 1.19.0,
+    # 14 more in 1.21.0).
+    assert len(C.EXTENDED_RESOURCE_TYPES) == 19
     assert not set(C.EXTENDED_RESOURCE_TYPES) & constants_set
     assert C.DRAW_ROLES == C.RESOURCE_TYPES + C.EXTENDED_RESOURCE_TYPES
     draw_set = set(C.DRAW_ROLES)

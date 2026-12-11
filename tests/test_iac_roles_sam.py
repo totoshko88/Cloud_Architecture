@@ -55,7 +55,11 @@ def _failures(out: Path) -> dict[str, Any]:
     return data
 
 
-@pytest.mark.parametrize("role", EXTENDED_RESOURCE_TYPES)
+#: The five roles of 1.19.0; the 1.21.0 widening is pinned in test_roles_widening_1_21_0.py.
+_PHASE6_ROLES = EXTENDED_RESOURCE_TYPES[:5]
+
+
+@pytest.mark.parametrize("role", _PHASE6_ROLES)
 def test_extended_role_has_lane_scope_and_icons(role: str) -> None:
     assert role in DRAW_ROLES
     assert lane_of(role) in LANES
@@ -84,7 +88,7 @@ def test_every_iac_role_row_uses_a_draw_role() -> None:
         for row in load_type_map(provider).values()
         if row.kind == "role"
     }
-    assert set(EXTENDED_RESOURCE_TYPES) <= used  # no extended role is dead weight
+    assert set(_PHASE6_ROLES) <= used  # no phase-6 role is dead weight
 
 
 def test_roles_fixture_draws_the_new_services_and_wires_plumbing(tmp_path: Path) -> None:

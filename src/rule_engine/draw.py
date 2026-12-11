@@ -158,6 +158,21 @@ LANE_OF: dict[str, str] = {
     "ecs": "workers",
     "step_functions": "workers",
     "dynamodb": "data",
+    # 1.21.0 AWS widening (constants.EXTENDED_RESOURCE_TYPES).
+    "bedrock_agentcore": "platform",  # agent runtime / gateway / memory: the model platform tier
+    "kms": "data",  # key store, beside secrets_store
+    "ecr": "platform",  # image registry feeding the compute tiers
+    "cloudwatch": "platform",  # observability / governance services share the platform tier
+    "cloudtrail": "platform",
+    "vpc_endpoint": "router",  # private path from the VPC to a regional service
+    "iam": "platform",  # identity is cross-cutting; not a data-flow tier
+    "opensearch": "data",
+    "bedrock_guardrails": "platform",  # model guardrails sit with the model platform
+    "bedrock_kb": "data",  # a knowledge base is a retrieval store
+    "security_hub": "platform",
+    "resilience_hub": "platform",
+    "devops_agent": "platform",
+    "trusted_advisor": "platform",
 }
 
 
