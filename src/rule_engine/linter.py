@@ -1464,6 +1464,18 @@ def _check_container_padding(a: Artifact):
                 reason="caption-outside-container",
             )
         )
+    # FB-HM-4: two names printed over each other. A distinct reason on the same
+    # rule so the generic ``padding`` hit says what the reader sees. WARNING on
+    # both classes (no escalation).
+    over = _geo.check_node_caption_over_container_caption(geo)
+    if over:
+        hits.append(
+            RuleHit(
+                offenders=tuple(dict.fromkeys(x for nid, cid in over for x in (nid, cid))),
+                reason="node-caption-over-container-caption",
+                severity=Severity.WARNING,
+            )
+        )
     if not hits:
         return False
     return hits[0] if len(hits) == 1 else hits
@@ -3501,7 +3513,8 @@ def _check_collinear_edges(a: Artifact):
     from rule_engine import geometry as _geo
 
     findings = _geo.collinear_edge_findings(geo)
-    if not findings:
+    long_runs = _geo.fan_trunk_long_runs(geo)
+    if not findings and not long_runs:
         return False
     # 1.13.0: the reason names each kind with its pair count; an
     # ``end-to-end-merge`` (two unrelated edges reading as ONE continuous line)
@@ -3539,6 +3552,15 @@ def _check_collinear_edges(a: Artifact):
             RuleHit(
                 offenders=tuple(eid for a_, b_, _k in rest for eid in (a_, b_)),
                 reason=counts,
+            )
+        )
+    # FB-HM-12: a same-face fan trunk is exempt above only near the node; sources
+    # running side by side for a long stretch read as one line.
+    if long_runs:
+        hits.append(
+            RuleHit(
+                offenders=tuple(eid for a_, b_, _r in long_runs for eid in (a_, b_)),
+                reason=f"fan-trunk-long:{len(long_runs)}",
             )
         )
     return hits[0] if len(hits) == 1 else hits
@@ -3647,9 +3669,17 @@ def _check_detour_hook(a: Artifact):
     from rule_engine import geometry as _geo
 
     findings = _geo.check_detour_hook(geo)
-    if not findings:
+    # FB-HM-13: a contract-forced loop that wraps its endpoints is long because
+    # they are far apart, so the ratio test above passes it.
+    wraps = _geo.check_route_wraps(geo)
+    hits: list[RuleHit] = []
+    if findings:
+        hits.append(RuleHit(offenders=_offender_ids(findings), reason=_first_reason(findings)))
+    if wraps:
+        hits.append(RuleHit(offenders=tuple(eid for eid, _r in wraps), reason=_first_reason(wraps)))
+    if not hits:
         return False
-    return RuleHit(offenders=_offender_ids(findings), reason=_first_reason(findings))
+    return hits[0] if len(hits) == 1 else hits
 
 
 def _check_structural_integrity(a: Artifact):
