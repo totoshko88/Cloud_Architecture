@@ -202,10 +202,10 @@
     },
     "bastion": {
       "aws": {
-        "display_name": "Amazon EC2",
-        "note": "resolved 'EC2'",
-        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Compute/32/Arch_Amazon-EC2_32.svg",
-        "source": "product"
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       },
       "azure": {
         "display_name": "Bastions",
@@ -278,12 +278,64 @@
         "source": "stencil"
       }
     },
+    "bedrock_guardrails": {
+      "aws": {
+        "display_name": "Amazon Bedrock",
+        "note": "resolved 'Bedrock'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/32/Arch_Amazon-Bedrock_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
+    "bedrock_kb": {
+      "aws": {
+        "display_name": "Amazon Bedrock",
+        "note": "resolved 'Bedrock'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/32/Arch_Amazon-Bedrock_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "bigquery": {
       "aws": {
-        "display_name": "Amazon Athena",
-        "note": "resolved 'Athena'",
-        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Analytics/32/Arch_Amazon-Athena_32.svg",
-        "source": "product"
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       },
       "azure": {
         "display_name": "Azure Synapse Analytics",
@@ -488,10 +540,10 @@
     },
     "cognitive_services": {
       "aws": {
-        "display_name": "Amazon SageMaker AI",
-        "note": "resolved 'SageMaker AI'",
-        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Artificial-Intelligence/32/Arch_Amazon-SageMaker-AI_32.svg",
-        "source": "product"
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       },
       "azure": {
         "display_name": "Cognitive Services",
@@ -692,6 +744,32 @@
         "note": "resolved 'data-science'",
         "ref": "assets/vendor/oci-stencils/stencils.json#data-science",
         "source": "stencil"
+      }
+    },
+    "devops_agent": {
+      "aws": {
+        "display_name": "AWS DevOps Agent",
+        "note": "resolved 'DevOps Agent'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/32/Arch_AWS-DevOps-Agent_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       }
     },
     "direct_connect": {
@@ -1812,6 +1890,32 @@
         "source": "stencil"
       }
     },
+    "resilience_hub": {
+      "aws": {
+        "display_name": "AWS Resilience Hub",
+        "note": "resolved 'Resilience Hub'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/32/Arch_AWS-Resilience-Hub_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "resource": {
       "aws": {
         "display_name": "Generic Application 48 Light",
@@ -1994,6 +2098,32 @@
         "source": "stencil"
       }
     },
+    "security_hub": {
+      "aws": {
+        "display_name": "AWS Security Hub",
+        "note": "resolved 'Security Hub'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Security-Identity/32/Arch_AWS-Security-Hub_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "serverless_fn": {
       "aws": {
         "display_name": "AWS Lambda",
@@ -2048,10 +2178,10 @@
     },
     "spanner": {
       "aws": {
-        "display_name": "Amazon Aurora",
-        "note": "resolved 'Aurora'",
-        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Databases/32/Arch_Amazon-Aurora_32.svg",
-        "source": "product"
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       },
       "azure": {
         "display_name": "Azure Cosmos DB",
@@ -2148,6 +2278,32 @@
         "note": "resolved 'dynamic-routing-gateway-drg'",
         "ref": "assets/vendor/oci-stencils/stencils.json#dynamic-routing-gateway-drg",
         "source": "stencil"
+      }
+    },
+    "trusted_advisor": {
+      "aws": {
+        "display_name": "AWS Trusted Advisor",
+        "note": "resolved 'Trusted Advisor'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/32/Arch_AWS-Trusted-Advisor_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       }
     },
     "users": {

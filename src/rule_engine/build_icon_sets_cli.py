@@ -482,7 +482,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     #     aws-icons.yaml / roles.yaml copy silently does nothing. A warning,
     #     never a failure; emitted before any early return.
     if args.check:
-        for warning in mapping_tree.no_effect_edits(Path.cwd() / "mappings", _MAPPINGS_DIR):
+        for warning in mapping_tree.no_effect_edits(
+            mapping_tree.workspace_root() / "mappings", _MAPPINGS_DIR
+        ):
             print(f"rule-engine-build-icon-sets: WARNING: {warning}", file=sys.stderr)
 
     # 1) Fetch the official packs (unless indexing pre-fetched ones or --check).

@@ -51,7 +51,7 @@ _MAPPINGS_DIR = resolve_bundled_dir("mappings")
 # Workspace-local roles/icon overlay (Theme 6 / REVIEW.md G17; one merged tree
 # since 1.10.12, see :mod:`rule_engine.mapping_tree`). A workspace that needs a
 # role the bundled mapping lacks drops ``mappings/local/<provider>-icons.yaml``.
-# Every existing overlay — ``<bundled>/local`` then ``<cwd>/mappings/local`` —
+# Every existing overlay — ``<bundled>/local`` then ``<workspace>/mappings/local`` —
 # is merged OVER the bundled mapping, per key (``resources`` / ``containers``
 # entry by entry); every other key keeps the bundled value, so a later engine
 # upgrade still delivers its corrected styles. ``rule-engine-init`` never copies
@@ -120,11 +120,14 @@ def load_mapping(provider: str) -> dict[str, Any]:
     unreadable, or when the parsed mapping is malformed (not a mapping, or
     missing the top-level ``icon_source`` / ``asset_pack`` provenance keys).
     """
-    return copy.deepcopy(_load_mapping_cached(provider))
+    return copy.deepcopy(_load_mapping_cached(provider, str(mapping_tree.workspace_root())))
 
 
 @lru_cache(maxsize=len(PROVIDERS) or None)
-def _load_mapping_cached(provider: str) -> dict[str, Any]:
+def _load_mapping_cached(provider: str, workspace: str = "") -> dict[str, Any]:
+    # ``workspace`` is part of the cache key only: the overlay below is read from
+    # :func:`mapping_tree.workspace_root`, so a changed ``RULE_ENGINE_WORKSPACE`` (or
+    # working directory) must not be served the mapping merged for the previous one.
     if provider not in PROVIDERS:
         raise AssetSourceError(
             provider,
@@ -269,7 +272,7 @@ def role_glyph(role: str, provider: str) -> dict[str, str] | None:
     role of the same family shares the canvas. Never raises on a bad provider:
     a canvas whose provider is unknown simply gets no badges."""
     try:
-        data = _load_mapping_cached(provider)
+        data = _load_mapping_cached(provider, str(mapping_tree.workspace_root()))
     except AssetSourceError:
         return None
     entry = (data.get("resources") or {}).get(role)

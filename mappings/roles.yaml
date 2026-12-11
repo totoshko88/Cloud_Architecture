@@ -443,6 +443,24 @@ roles:
   # Amazon Polly — text to speech, AI/ML family (teal #01A88D). AWS only.
   polly:
     aws: "Polly"
+  # --- 1.21.0 AWS-only roles (FB-FDE-5 / FB-FDE-11) --------------------------
+  # No other profile draws these services yet (a gap, not a look-alike), like
+  # `glue` and `polly`. Guardrails and Knowledge Bases have no dedicated glyph in
+  # pack 07312026: they draw the base Bedrock icon with a GR / KB role badge
+  # (aws-icons.yaml `glyph_family: bedrock`). Sub-services of AgentCore stay ONE
+  # role (`bedrock_agentcore`); the node label carries the sub-service name.
+  bedrock_guardrails:
+    aws: "Bedrock"
+  bedrock_kb:
+    aws: "Bedrock"
+  security_hub:
+    aws: "Security Hub"
+  resilience_hub:
+    aws: "Resilience Hub"
+  devops_agent:
+    aws: "DevOps Agent"
+  trusted_advisor:
+    aws: "Trusted Advisor"
   # AWS Glue — Analytics (purple)
   glue:
     aws: "Glue"
@@ -467,8 +485,8 @@ roles:
     gcp_category: "Serverless Computing"
     oci: "functions"
   # Bastion / secure admin jump host — Security & Identity
+  # No `aws` query (1.21.0): AWS has no bastion service; EC2 was a look-alike.
   bastion:
-    aws: "EC2"
     azure: "Bastions"
     gcp_category: "Security Identity"
     oci: "bastion"
@@ -491,8 +509,8 @@ roles:
     gcp_category: "Serverless Computing"
     oci: "container"
   # Cognitive / AI services (vision, speech, language) — AI/ML
+  # No `aws` query (1.21.0): SageMaker AI is not a cognitive-services family.
   cognitive_services:
-    aws: "SageMaker AI"
     azure: "Cognitive Services"
     gcp_category: "AI _ Machine Learning"
     oci: "artificial-intelligence"
@@ -546,14 +564,14 @@ roles:
     gcp_category: "Containers"
     oci: "container-registry"
   # Cloud Spanner — distributed SQL (GCP product glyph) — Databases
+  # No `aws` query (1.21.0): Aurora is not Cloud Spanner; use managed_sql on AWS.
   spanner:
-    aws: "Aurora"
     azure: "Cosmos DB"
     gcp: "Cloud Spanner"
     oci: "autonomous-db"
   # BigQuery — analytics warehouse (GCP product glyph) — Data Analytics
+  # No `aws` query (1.21.0): Athena is not BigQuery; use `athena` on AWS.
   bigquery:
-    aws: "Athena"
     azure: "Synapse Analytics"
     gcp: "BigQuery"
     oci: "data-flow"

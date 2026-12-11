@@ -37,6 +37,8 @@ __all__ = [
     "RESOURCE_TYPES",
     "EXTENDED_RESOURCE_TYPES",
     "DRAW_ROLES",
+    "EXTERNAL_TYPE_PREFIX",
+    "is_external_type",
     "CONTAINER_KINDS",
     "NEUTRAL_CONTAINER_KINDS",
     "REQUIRED_CONTAINER_KINDS",
@@ -100,7 +102,7 @@ DIAGRAM_ROLE_TYPES: tuple[str, ...] = (
 #: ``mappings/roles.yaml`` role set (a test asserts all three are the same set).
 RESOURCE_TYPES: tuple[str, ...] = NEUTRAL_RESOURCE_TYPES + DIAGRAM_ROLE_TYPES
 
-#: The five extended draw roles (1.19.0 IaC phase 6). They sit beside the 16-value
+#: The extended draw roles: the five of 1.19.0 IaC phase 6 plus the 1.21.0 AWS widening below. They sit beside the 16-value
 #: core, never inside it (the core stays the contract for collectors and the
 #: terminology table). Each name is the AWS key that already exists in
 #: ``mappings/roles.yaml`` and every ``mappings/<provider>-icons.yaml``, so the
@@ -116,10 +118,46 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "api_gateway",
     "ecs",
     "step_functions",
+    # 1.21.0 (FB-FDE-5 / FB-FDE-11): AWS roles that already had an icon in
+    # ``mappings/roles.yaml`` / ``aws-icons.yaml`` but were rejected by the schema
+    # and ignored by ``rule-engine-reconcile`` (``bedrock_agentcore`` ... ``opensearch``),
+    # plus six new AWS-only roles (``bedrock_guardrails`` ... ``trusted_advisor``).
+    # One ``bedrock_agentcore`` role covers every AgentCore sub-service: the node
+    # label names the sub-service.
+    "bedrock_agentcore",
+    "kms",
+    "ecr",
+    "cloudwatch",
+    "cloudtrail",
+    "vpc_endpoint",
+    "iam",
+    "opensearch",
+    "bedrock_guardrails",
+    "bedrock_kb",
+    "security_hub",
+    "resilience_hub",
+    "devops_agent",
+    "trusted_advisor",
 )
 
 #: Every role ``rule-engine-draw`` and ``rule-engine-ingest`` can place on a canvas.
 DRAW_ROLES: tuple[str, ...] = RESOURCE_TYPES + EXTENDED_RESOURCE_TYPES
+
+#: 1.21.0 (FB-FDE-5): an external actor (user, IdP, Git host, CI/CD, data source) is
+#: not infrastructure and has no role. Its ``resource_type`` is any ``external_<name>``;
+#: the schema accepts the pattern, and ``rule-engine-reconcile`` counts such a
+#: resource as an external actor, not as a role-less (invisible) resource.
+EXTERNAL_TYPE_PREFIX = "external_"
+
+
+def is_external_type(resource_type: object) -> bool:
+    """True for an ``external_<name>`` resource type (an untyped, role-less actor)."""
+    return (
+        isinstance(resource_type, str)
+        and resource_type.startswith(EXTERNAL_TYPE_PREFIX)
+        and len(resource_type) > len(EXTERNAL_TYPE_PREFIX)
+    )
+
 
 #: The two structural container kinds.
 #: Container kinds a mapping's ``containers`` table may declare. The first two

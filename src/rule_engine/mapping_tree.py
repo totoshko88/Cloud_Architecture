@@ -14,8 +14,10 @@ This module is the single definition of the effective tree every reader uses:
 1. the **bundled** mappings dir (``constants.resolve_bundled_dir("mappings")``:
    repo checkout, else the package payload, else the CWD), then
 2. each existing **overlay** dir, in order: ``<bundled>/local`` and
-   ``<cwd>/mappings/local`` (deduplicated, so a repo checkout run from its own
-   root applies its overlay once).
+   ``<workspace>/mappings/local`` (deduplicated, so a repo checkout run from its
+   own root applies its overlay once). ``<workspace>`` is the directory named by
+   the ``RULE_ENGINE_WORKSPACE`` environment variable when it is set and
+   non-empty (1.21.0, FB-HM-8), else the current directory (:func:`workspace_root`).
 
 Overlay files are merged **per key**: in ``<provider>-icons.yaml`` the
 ``resources`` / ``containers`` tables merge entry by entry (a local role
@@ -33,6 +35,7 @@ that would silently do nothing is named (``rule-engine-build-icon-sets
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -40,6 +43,11 @@ from typing import Any
 import yaml
 
 from rule_engine.constants import resolve_bundled_dir
+
+#: Environment variable naming the workspace root whose ``mappings/local`` overlay
+#: applies (1.21.0, FB-HM-8). Unset or empty: the current directory, as before.
+#: ``RULE_ENGINE_ASSET_ROOT`` relocates the icon files only and does not imply it.
+WORKSPACE_ENV = "RULE_ENGINE_WORKSPACE"
 
 #: Sub-directory of a mappings dir that holds the workspace-local overlay.
 LOCAL_SUBDIR = "local"
@@ -60,6 +68,17 @@ class MappingTreeError(ValueError):
         super().__init__(f"{path}: {reason}")
 
 
+def workspace_root() -> Path:
+    """The workspace whose ``mappings/local`` overlay applies, read on every call.
+
+    ``RULE_ENGINE_WORKSPACE`` when set and non-empty, else the current directory.
+    Nothing is cached, so a caller can set the variable (or change directory) at
+    any time and a builder no longer needs ``os.chdir`` to reach a workspace-local
+    role."""
+    env = os.environ.get(WORKSPACE_ENV, "")
+    return Path(env) if env else Path.cwd()
+
+
 def bundled_dir() -> Path:
     """The bundled mappings dir (repo checkout → package payload → CWD)."""
     return resolve_bundled_dir("mappings")
@@ -75,11 +94,12 @@ def _same(a: Path, b: Path) -> bool:
 def overlay_dirs(bundled: Path | None = None, extra: Sequence[Path] = ()) -> list[Path]:
     """Existing overlay dirs in merge order, deduplicated by resolved path.
 
-    ``<bundled>/local`` first, then ``<cwd>/mappings/local``, then ``extra``.
+    ``<bundled>/local`` first, then ``<workspace>/mappings/local`` (see
+    :func:`workspace_root`), then ``extra``.
     A later dir wins over an earlier one for the keys it defines.
     """
     base = Path(bundled) if bundled is not None else bundled_dir()
-    candidates = [base / LOCAL_SUBDIR, Path.cwd() / "mappings" / LOCAL_SUBDIR]
+    candidates = [base / LOCAL_SUBDIR, workspace_root() / "mappings" / LOCAL_SUBDIR]
     candidates.extend(Path(p) for p in extra)
     out: list[Path] = []
     for cand in candidates:

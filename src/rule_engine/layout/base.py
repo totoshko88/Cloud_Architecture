@@ -166,6 +166,18 @@ ROLE_SCOPE: dict[str, str] = {
     # 1.20.0 feedback (FB-HM-8): two managed AI / media services.
     "mediaconvert": "regional",
     "polly": "regional",
+    # 1.21.0 AWS widening: regional managed services that are never placed in a VPC.
+    # Deliberately NOT listed (a spec may legally place them in a VPC or the account
+    # frame): bedrock_agentcore (VPC mode), cloudwatch, iam. vpc_endpoint is
+    # network-scoped above.
+    "kms": "regional",
+    "cloudtrail": "regional",
+    "bedrock_guardrails": "regional",
+    "bedrock_kb": "regional",
+    "security_hub": "regional",
+    "resilience_hub": "regional",
+    "trusted_advisor": "regional",
+    "devops_agent": "regional",
     # global / edge
     "cdn": "global",
     "dns": "global",
