@@ -68,6 +68,13 @@ class PlanContext:
     max_growth: int | None = None
     #: ``crossing_repair._ranked`` memo, or ``None`` outside a memoised run.
     rank_memo: dict[tuple, tuple[Any, list]] | None = None
+    #: ``caption_routing._admissible`` results of this run, keyed by the content
+    #: of everything the test reads (never by object identity). The dict dies
+    #: with the context, so nothing leaks between specs.
+    admissible_cache: dict[tuple, tuple[int, dict] | None] = field(default_factory=dict)
+    #: Obstacle-context signature -> small int (insertion order), so a cache key
+    #: hashes one int instead of the whole signature.
+    admissible_sigs: dict[tuple, int] = field(default_factory=dict)
 
 
 _VAR: contextvars.ContextVar[PlanContext | None] = contextvars.ContextVar(
