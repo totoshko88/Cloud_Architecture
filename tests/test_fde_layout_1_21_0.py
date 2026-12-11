@@ -134,3 +134,89 @@ def test_two_line_caption_in_last_band_row_stays_inside_region():
     n = placed.nodes["b1"]
     group_bottom = n.y + ICON_SIZE + caption_band("AWS Trusted<br>Advisor") + _BAND_GROUP_PAD
     assert group_bottom <= region.y + region.h
+
+
+def _callout_spec(callouts):
+    from rule_engine.layout.model import CalloutSpec
+
+    spec = _band_spec(["b0", "b1"])
+    return replace(spec, callouts=tuple(CalloutSpec(*c) for c in callouts))
+
+
+def test_callouts_default_is_inert():
+    a = layout(_band_spec(["b0", "b1"]), strict=False)
+    from rule_engine.layout.callouts import placed_callouts
+
+    assert placed_callouts(a) == []
+
+
+def test_callouts_are_placed_in_the_margin_and_legend_clears_them():
+    from rule_engine.layout.callouts import callout_boxes, placed_callouts
+
+    placed = layout(
+        _callout_spec(
+            [("n1", "Primary store; writes only here.", "b0"), ("n2", "Compute in VPC", "compute")]
+        ),
+        strict=False,
+    )
+    boxes = callout_boxes(placed.spec, placed.nodes, placed.containers)
+    assert set(boxes) == {"n1", "n2"}
+    inner = [b for b in list(placed.nodes.values()) + list(placed.containers.values())]
+    for b in boxes.values():
+        assert b.x >= max(i.right for i in inner)
+        assert placed.legend_x >= b.right
+    a, b = boxes["n1"], boxes["n2"]
+    assert a.bottom <= b.y or b.bottom <= a.y  # stacked, never overlapping
+    cells = placed_callouts(placed)
+    assert [c.id for c in cells] == sorted(boxes, key=lambda i: (boxes[i].y, i))
+
+
+def test_callouts_reject_unknown_anchor_and_duplicate_id():
+    import pytest
+
+    from rule_engine.layout.base import SpecError
+
+    with pytest.raises(SpecError, match="unknown node or container"):
+        layout(_callout_spec([("n1", "x", "ghost")]), strict=False)
+    with pytest.raises(SpecError, match="duplicate callout id"):
+        layout(_callout_spec([("n1", "x", "b0"), ("n1", "y", "b1")]), strict=False)
+    with pytest.raises(SpecError, match="only 'right'"):
+        layout(_callout_spec([("n1", "x", "b0", "left")]), strict=False)
+
+
+def test_callouts_serialise_with_legend_term_and_lint_clean_overlay():
+    from rule_engine.diagram_layout import callout_cell
+    from rule_engine.layout.callouts import CALLOUT_LEGEND_LINE, placed_callouts
+
+    placed = layout(_callout_spec([("n1", "Note", "b0")]), strict=False)
+    xml = callout_cell(placed_callouts(placed)[0])
+    assert "overlay=callout" in xml
+    assert "callout" in CALLOUT_LEGEND_LINE.split("=")[0]
+
+
+def test_callout_end_to_end_cell_legend_and_lint(tmp_path):
+    import dataclasses
+    import subprocess
+    import sys
+
+    from tests.test_engine_example_common_1_20_0 import _skin
+    from engine_example_common import build
+    from rule_engine.layout.model import CalloutSpec
+
+    skin = _skin()
+    spec = dataclasses.replace(
+        skin.spec, callouts=(CalloutSpec("note-1", "Knowledge base is read-only", "kb"),)
+    )
+    xml = build(dataclasses.replace(skin, spec=spec))
+    assert 'id="note-1"' in xml and "overlay=callout" in xml
+    assert "callout = explanatory note" in xml
+    plain = build(skin)
+    assert "overlay=callout" not in plain and "callout =" not in plain
+    f = tmp_path / "c.drawio"
+    f.write_text(xml)
+    out = subprocess.run(
+        [sys.executable, "-m", "rule_engine.cli", "--file", str(f), "--format", "json"],
+        capture_output=True, text=True,
+    )
+    assert out.stdout.strip(), out.stderr
+    assert "overlay-legend-coverage" not in out.stdout

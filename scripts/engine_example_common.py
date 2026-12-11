@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rule_engine.diagram_layout import Boundary, Edge, Node, build_diagram  # noqa: E402
+from rule_engine.layout.callouts import placed_callouts  # noqa: E402
 from rule_engine.layout.model import DiagramSpec  # noqa: E402
 from rule_engine.layout_engine import layout  # noqa: E402
 from rule_engine.orthogonalise import edge_hygiene_text  # noqa: E402
@@ -155,6 +156,7 @@ def build(skin: ExampleSkin) -> str:
         pinned_ids=(),  # layout()-routed edges, none hand-pinned
         band_groups=band_groups_of(skin.spec),
         band_group_styles=dict(skin.spec.band_group_styles) or None,
+        callouts=placed_callouts(placed),
     )
 
 

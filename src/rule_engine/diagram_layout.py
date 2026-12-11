@@ -331,6 +331,11 @@ OVERLAY_LEGEND_LINES = {
 }
 
 
+#: Legend line for a drawn :class:`Callout` (1.21.0); ``build_diagram`` appends it
+#: when ``callouts`` is non-empty and the Legend does not name the term yet.
+CALLOUT_LEGEND_LINE = "callout = explanatory note (text box); not a node"
+
+
 #: The overlay RING (1.13.0): ``dashed=1`` on an ``image;`` cell has no stroke
 #: to dash, and an aws4 ``resourceIcon``'s ``strokeColor`` is the glyph colour
 #: (recolouring forbidden), so the overlay's shape channel is a separate
@@ -2677,6 +2682,7 @@ def build_diagram(
         "title_mode": title_mode,
         "flow_xy": flow_xy,
         "legend_xy": legend_xy,
+        "has_callouts": bool(callouts),
     }
     pinned = (
         frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
@@ -3270,6 +3276,7 @@ def _assemble_document(
     title_mode: str = "visible",
     flow_xy: tuple[int, int] | None = None,
     legend_xy: tuple[int, int] | None = None,
+    has_callouts: bool = False,
 ) -> str:
     """Emit the ``.drawio`` document for already-routed edges (no hygiene)."""
     nodes = _overlay_labelled(nodes)
@@ -3449,6 +3456,10 @@ def _assemble_document(
         if legend_lines is None
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
+    if has_callouts and not any(line.split("=")[0].strip() == "callout" for line in legend_body):
+        # 1.21.0: a drawn callout is an ``overlay=callout`` cell, so the Legend
+        # must name the term (``overlay-legend-coverage``).
+        legend_body = (*legend_body, CALLOUT_LEGEND_LINE)
     flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot

@@ -331,6 +331,13 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # as before.
     az_band = _node_az_band(spec)
 
+    if getattr(spec, "callouts", ()):
+        from .callouts import validate_callouts
+
+        faults = validate_callouts(spec, {n.id for n in spec.nodes} | {c.id for c in spec.containers})
+        if faults:
+            raise SpecError(f"diagram {spec.diagram_id!r}: {faults[0]}")
+
     # 1.10.12 (WS4): the ordering switches.
     if getattr(spec, "order", "auto") not in ("auto", "manual"):
         raise SpecError(
