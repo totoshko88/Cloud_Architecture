@@ -346,7 +346,21 @@ This is guidance: `layout()` does not yet nest and size functional group
 containers (REVIEW.md D2 / G14, target 1.14). Since 1.12.0 a builder can draw a
 captioned group box around a lane run with `DiagramSpec.band_groups`, and since
 1.13.0 those boxes are routing obstacles; otherwise express the grouping
-through lanes and contiguous slots. **Org-level services** (IAM Identity Center, AWS Organizations
+through lanes and contiguous slots. **Band row order (1.21.0).** A south band
+stacks its groups by `band_row`: a group sits at the lowest `band_row` of its
+members and the declaration index only breaks a tie, so reordering the rows
+reorders the figure. Which group sits on which row decides most of the routing
+quality of a dense band, so `DiagramSpec.band_order="auto"` (or
+`layout(band_order="auto")`; default `"declared"`) searches it: every
+permutation of the groups (all of them up to `band_order_cap`, 5040 by default,
+then a deterministic hill climb) is ranked by the straight-line proxy, the best
+`band_order_top_k` (default 2, plus up to two more while none is error-free)
+are laid out in full, and the one with the fewest errors, then crossings, wins.
+It costs one full layout per candidate (about 40 s each on 27 nodes), so it is
+opt-in; `PlacedDiagram.order_report` names the chosen order and the rows to
+copy into the spec, and `PlacedDiagram.spec` carries them, so a builder can
+freeze the result. Groups must own disjoint `band_row` sets and a group with a
+`pinned` member keeps its position. **Org-level services** (IAM Identity Center, AWS Organizations
 and their equivalents) are not account resources: draw them in a separate
 **"AWS Organization / management account"** boundary, or keep them in the
 account with a marker/`callout` that names their real scope — never silently
