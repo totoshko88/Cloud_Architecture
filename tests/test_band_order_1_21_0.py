@@ -159,7 +159,7 @@ def test_a2_target_architecture_lays_out_clean_with_auto_band_order(tmp_path) ->
         "FB-HM7-1: 31 nodes / 30 edges. Measured on 1.21.0 (band_order_cap 5040 and 40320 "
         "gave the same result): 30 of 30 edges drawn but 3 ERRORs (edge-crossing-excess "
         "crossings-over-hard-cap:23/30, edge-routing knee-through-dlq, collinear-edges "
-        "cross-source-overlap:2), about 13 minutes. Group order alone cannot cure it; "
+        "cross-source-overlap:2), about 10.5 minutes. Group order alone cannot cure it; "
         "needs edge capacity (1.22.0) or a looser hard cap per class."
     ),
 )
