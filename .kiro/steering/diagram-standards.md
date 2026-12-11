@@ -1040,6 +1040,8 @@ where:
 - `<date>` is an ISO 8601 calendar date in `YYYY-MM-DD` form.
 - `vN` is the letter `v` followed by a positive integer (for example `v1`, `v2`).
 
+**Design-time diagrams (1.21.0).** A diagram of a system that is not deployed yet has no account boundary or region. Its companion declares `design_time: true` (optional frontmatter, `kb-frontmatter.md`), and its title may then be `<provider> <workload> | <date> | vN`; the `— <boundary id> / <region>` part is optional and, when present, the region may contain spaces. Date and version stay required. Without the key the full format above is required, so a live diagram's title is never relaxed. Do not invent placeholder account ids to satisfy the format.
+
 A title cell missing the version identifier or the date is a lint WARNING (`title-versioned`). Express every Change Marker description using an ISO 8601 date (`YYYY-MM-DD`); exclude all relative time expressions (no "yesterday", "last week", etc.).
 
 ## Mandatory Legend Block

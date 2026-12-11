@@ -115,7 +115,9 @@ Do not restate rule values from memory. The binding sources are always-on:
    `rule-engine-build-icon-sets` — do not invent a look-alike. For GCP, respect
    the product → category → gcp2 source priority in `gcp-icons.yaml`.
 3. Keep ≤ 12 nodes (flow class), ordered by the fixed lane order; add the Legend,
-   a versioned title cell, numbered flow markers with a right-side `Flow` legend,
+   a versioned title cell (a design-time diagram with no account or region sets
+   `design_time: true` in its companion and may title it
+   `<provider> <workload> | <date> | vN`), numbered flow markers with a right-side `Flow` legend,
    and labeled orthogonal edges. **External actors (users) and on-premises nodes
    sit OUTSIDE the cloud boundaries** — never inside the Account/VPC/subnet
    containers. Only regional cloud resources belong in the VPC; a regional
