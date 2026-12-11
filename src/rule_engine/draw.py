@@ -172,6 +172,10 @@ LANE_OF: dict[str, str] = {
     "security_hub": "platform",
     "resilience_hub": "platform",
     "devops_agent": "platform",
+    "appconfig": "platform",  # configuration service, like ssm
+    "ops_agent": "platform",  # canonical name; devops_agent is the alias
+    "mediaconvert": "workers",  # transcoding is a worker stage
+    "polly": "workers",  # text to speech is a worker stage
     "trusted_advisor": "platform",
 }
 

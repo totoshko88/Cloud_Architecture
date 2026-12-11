@@ -178,6 +178,8 @@ ROLE_SCOPE: dict[str, str] = {
     "resilience_hub": "regional",
     "trusted_advisor": "regional",
     "devops_agent": "regional",
+    "ops_agent": "regional",
+    "appconfig": "regional",
     # global / edge
     "cdn": "global",
     "dns": "global",
