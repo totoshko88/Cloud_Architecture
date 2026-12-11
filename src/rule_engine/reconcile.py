@@ -74,6 +74,7 @@ from rule_engine.constants import (
     DRAW_ROLES,
     PROVIDERS,
     is_external_type,
+    is_solution_type,
     resolve_bundled_dir,
     seed_icons,
 )
@@ -278,6 +279,25 @@ def _is_external_resource(resource: Any) -> bool:
     if not isinstance(resource, Mapping):
         return False
     return is_external_type(_flat_lookup(resource).get("resourcetype"))
+
+
+def _is_solution_resource(resource: Any) -> bool:
+    """True when the resource's ``resource_type`` is a ``solution_<name>`` component (1.21.0)."""
+    if not isinstance(resource, Mapping):
+        return False
+    return is_solution_type(_flat_lookup(resource).get("resourcetype"))
+
+
+#: Roles that are never an omission unless the companion says otherwise (1.21.0 follow-up).
+#: Before 1.21.0 a ``kms`` resource had no role and was invisible; widening the roles made an
+#: undrawn key a landscape omission, which turned existing green diagrams red. A key is
+#: configuration of the services it protects, not a data-flow node (``iac-types.yaml`` already
+#: ignores ``aws_kms_key`` / ``aws_kms_alias``), so an undrawn ``kms`` is recorded as an exempt
+#: role, visible in the report, and a drawn ``kms`` node is still matched as before.
+#: shortcut: not switchable per diagram; add a companion opt-in when a diagram must require keys.
+DEFAULT_RECONCILE_EXEMPT: dict[str, str] = {
+    "kms": "keys are configuration of the services they protect, not a drawn node by default",
+}
 
 
 def role_of(resource: Any, provider: str) -> str | None:
@@ -714,6 +734,10 @@ class ReconcileReport:
     #: data sources; 1.21.0). They are untyped actors, not infrastructure: counted
     #: here, never listed as role-less, never an omission.
     external: list[str] = field(default_factory=list)
+    #: Identifiers of enumerated ``solution_<name>`` resources (logical design-time components
+    #: of the owner's solution; 1.21.0 follow-up). Untyped like ``external``: counted, never
+    #: role-less, never an omission.
+    solution: list[str] = field(default_factory=list)
     #: Basenames of parsable snapshot ``*.json`` files that are not service-
     #: domain files (1.13.0, G45): skipped, never an error, listed as a WARNING.
     skipped_files: list[str] = field(default_factory=list)
@@ -741,6 +765,7 @@ class ReconcileReport:
             "eligible": self.eligible,
             "enumerated_count": self.enumerated_count,
             "external_count": len(self.external),
+            "solution_count": len(self.solution),
             "roleless_count": len(self.roleless),
             "roleless": list(self.roleless),
             "skipped_files": list(self.skipped_files),
@@ -985,6 +1010,7 @@ def reconcile(
     enumerated = 0
     roleless: list[str] = []
     external: list[str] = []
+    solution: list[str] = []
     skipped: list[str] = []
     try:
         for domain_file in sorted(snap.glob("*.json")):
@@ -1003,6 +1029,8 @@ def reconcile(
                 if role is None:
                     if _is_external_resource(resource):
                         external.append(_resource_identifier(resource))
+                    elif _is_solution_resource(resource):
+                        solution.append(_resource_identifier(resource))
                     else:
                         roleless.append(_resource_identifier(resource))
                     continue
@@ -1027,6 +1055,13 @@ def reconcile(
                 "reconcile_exempt entry needs a non-empty 'role' and 'reason' "
                 f"(got {entry!r}); an exemption must record its justification"
             )
+    # The default waiver (``DEFAULT_RECONCILE_EXEMPT``) applies unless the companion states its
+    # own reason for the same role.
+    exempt_entries = exempt_entries + [
+        {"role": r, "reason": why}
+        for r, why in DEFAULT_RECONCILE_EXEMPT.items()
+        if r not in {e["role"] for e in exempt_entries}
+    ]
     exempt_roles = {e["role"] for e in exempt_entries}
     drawn: set[str] = set()
     for page in pages:
@@ -1084,6 +1119,7 @@ def reconcile(
         enumerated_count=enumerated,
         roleless=roleless,
         external=external,
+        solution=solution,
         skipped_files=skipped,
         exempted=recorded_exempt,
     )
@@ -1129,6 +1165,11 @@ def _print_report(report: ReconcileReport) -> None:
         print(
             f"[INFO] {len(report.external)} of {report.enumerated_count} enumerated "
             "resource(s) are external actors (external_*): untyped by design, not checked"
+        )
+    if report.solution:
+        print(
+            f"[INFO] {len(report.solution)} of {report.enumerated_count} enumerated "
+            "resource(s) are solution components (solution_*): untyped by design, not checked"
         )
     if report.skipped_files:
         print(

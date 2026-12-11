@@ -457,6 +457,10 @@ roles:
     aws: "Security Hub"
   resilience_hub:
     aws: "Resilience Hub"
+  # AWS Ops Agent (formerly DevOps Agent) is the canonical name; `devops_agent` is a
+  # backward-compatible alias to the same glyph (pack 07312026 has only the DevOps one).
+  ops_agent:
+    aws: "DevOps Agent"
   devops_agent:
     aws: "DevOps Agent"
   trusted_advisor:
