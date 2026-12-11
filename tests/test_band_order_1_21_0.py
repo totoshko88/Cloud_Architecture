@@ -115,21 +115,38 @@ def test_keyword_overrides_the_spec_field() -> None:
 # --- Acceptance A2: the 27-node, 25-edge, 7-group target architecture ------------------
 
 
-@pytest.mark.slow
-def test_a2_target_architecture_lays_out_clean_with_auto_band_order(tmp_path) -> None:
-    """Declared order is the owner's hand-swept one; ``auto`` must find a clean
-    order on its own: 27 nodes, 25 of 25 edges drawn, no ERROR in the linter.
-    About 3 to 4 minutes (three or four full layouts plus the finishing passes)."""
+def _a2_blocking(tmp_path, spec) -> tuple[list[dict], str]:
     from tests.hypermark_fixtures import build_xml, lint_findings
-    from tests.hypermark_target import PAIRS, target_spec
 
-    spec = target_spec(band_order="auto")
     xml = build_xml(spec)
     (tmp_path / "01-hm.diagram.md").write_text(
         "---\ndiagram_class: landscape\nsummary_of: 00-hm-summary\n---\n", encoding="utf-8"
     )
     findings = lint_findings(tmp_path, xml)
-    blocking = [f for f in findings if f["severity"] in ("ERROR", "CRITICAL")]
+    return [f for f in findings if f["severity"] in ("ERROR", "CRITICAL")], xml
+
+
+@pytest.mark.slow
+def test_a2_declared_swept_order_fails(tmp_path) -> None:
+    """The control: the figure declared in ``SWEPT_ORDER`` (a bad hand sweep, proxy
+    rank 300 of 5040, see ``tests/hypermark_target.py``) draws all 25 edges but
+    carries at least one ERROR with ``band_order`` off. About 1 to 2 minutes."""
+    from tests.hypermark_target import PAIRS, target_spec
+
+    blocking, xml = _a2_blocking(tmp_path, target_spec(band_order="declared"))
+    assert xml.count('edge="1"') == len(PAIRS) == 25
+    assert len(blocking) >= 1
+
+
+@pytest.mark.slow
+def test_a2_target_architecture_lays_out_clean_with_auto_band_order(tmp_path) -> None:
+    """Same declared order as the control; ``auto`` must find a clean order on its
+    own: 27 nodes, 25 of 25 edges drawn, no ERROR in the linter. About 2 to 4
+    minutes (a few full layouts plus the finishing passes)."""
+    from tests.hypermark_target import PAIRS, target_spec
+
+    spec = target_spec(band_order="auto")
+    blocking, xml = _a2_blocking(tmp_path, spec)
     assert blocking == []
     assert xml.count('edge="1"') == len(PAIRS) == 25
     assert len(spec.nodes) == 27

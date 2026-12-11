@@ -8,6 +8,8 @@ endpoint plus 26 regional nodes in seven captioned south-band groups, one
 
 from __future__ import annotations
 
+import dataclasses
+
 from rule_engine.layout.model import DiagramSpec, EdgeSpec, NodeSpec
 from tests.band_fixtures import CONTAINERS
 
@@ -138,10 +140,26 @@ def _v09_groups() -> tuple:
     return (GROUPS[0], V09_GROUP, *shifted)
 
 
-def target_spec(*, v09: bool = False, **kwargs: object) -> DiagramSpec:
+#: Group stacking (topmost first, indices into ``GROUPS``) the 27-node figure is
+#: *declared* in. The owner's own hand-swept order, ``0..6``, laid out with 16
+#: crossings against a hard cap of 12.5 on 1.20.0, but on this reconstruction it
+#: lays out clean (the fixture is written from a description, so the geometry
+#: differs), so it would not show that ``band_order="auto"`` fixes anything. This
+#: is instead the worst order the straight-line proxy ranks that fails in a full
+#: layout: proxy rank 300 of 5040, key ``(8, 4, 23, 40, 18330)``, which lays out
+#: with ERRORs (``edge-crossing-excess crossings-over-hard-cap:31/25``,
+#: ``edge-routing pierces-target-generator``, ``collinear-edges
+#: cross-source-overlap:2``). The proxy ranks 0..6 at 196 (best 0), so the chosen
+#: order is a plausible bad hand sweep, not the worst of all 5040.
+SWEPT_ORDER = (0, 2, 1, 6, 3, 5, 4)
+
+
+def target_spec(*, v09: bool = False, swept: bool = True, **kwargs: object) -> DiagramSpec:
     """The figure; ``kwargs`` are extra :class:`DiagramSpec` fields (``band_order=``).
 
-    ``v09=True`` is the 31-node, 30-edge variant."""
+    ``v09=True`` is the 31-node, 30-edge variant. ``swept=True`` (27-node figure
+    only) declares the groups in :data:`SWEPT_ORDER`; ``swept=False`` keeps the
+    listed order ``0..6``."""
     groups = _v09_groups() if v09 else GROUPS
     pairs = (*PAIRS, *V09_PAIRS) if v09 else PAIRS
     nodes = [
@@ -174,7 +192,7 @@ def target_spec(*, v09: bool = False, **kwargs: object) -> DiagramSpec:
                 )
                 slot += 1
     edges = tuple(EdgeSpec(f"e{i}", a, b, str(i)) for i, (a, b) in enumerate(pairs, 1))
-    return DiagramSpec(
+    spec = DiagramSpec(
         diagram_id="hm-target",
         diagram_name="hm-target",
         axis="north-south",
@@ -189,3 +207,11 @@ def target_spec(*, v09: bool = False, **kwargs: object) -> DiagramSpec:
         node_labels=tuple(sorted((n.id, n.id) for n in nodes)),
         **kwargs,  # type: ignore[arg-type]
     )
+    if swept and not v09:
+        from rule_engine.layout.band_order import apply_band_order
+
+        # Re-stack the groups' rows only; band_order stays whatever was asked for.
+        return dataclasses.replace(
+            apply_band_order(spec, SWEPT_ORDER), band_order=spec.band_order
+        )
+    return spec
