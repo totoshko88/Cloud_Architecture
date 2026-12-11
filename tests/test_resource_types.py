@@ -65,8 +65,8 @@ def test_resource_type_vocabulary_is_one_set() -> None:
     assert constants_set == set(C.NEUTRAL_RESOURCE_TYPES) | set(C.DIAGRAM_ROLE_TYPES)
 
     # The schema enum is the 16 core types plus the extended draw roles (5 in 1.19.0,
-    # 14 more in 1.21.0).
-    assert len(C.EXTENDED_RESOURCE_TYPES) == 19
+    # 18 more in 1.21.0).
+    assert len(C.EXTENDED_RESOURCE_TYPES) == 23
     assert not set(C.EXTENDED_RESOURCE_TYPES) & constants_set
     assert C.DRAW_ROLES == C.RESOURCE_TYPES + C.EXTENDED_RESOURCE_TYPES
     draw_set = set(C.DRAW_ROLES)

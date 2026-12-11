@@ -55,10 +55,14 @@
             "security_hub",
             "resilience_hub",
             "devops_agent",
-            "trusted_advisor"
+            "trusted_advisor",
+            "mediaconvert",
+            "polly",
+            "ops_agent",
+            "appconfig"
           ]
         },
-        { "type": "string", "pattern": "^external_[a-z0-9_]+$" }
+        { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }
       ]
     },
     "native_type": { "type": "string", "minLength": 1 },

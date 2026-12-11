@@ -650,7 +650,7 @@ def export_one(
             budget_px = LANDSCAPE_MAX_WIDTH if dclass_w == "landscape" else FLOW_MAX_WIDTH
             actual_px = _png_width(out_png)
             if actual_px > budget_px:
-                corrected = scale * (budget_px - 1) / actual_px
+                corrected = math.floor(scale * (budget_px - 1) / actual_px * 1000) / 1000
                 if corrected >= MIN_EXPORT_SCALE and corrected < scale:
                     scale = corrected
                     _run_export(scale)
@@ -731,25 +731,32 @@ def _height_budget(dclass: str) -> int:
 
 
 def _correct_height_overshoot(out_png: Path, scale: float, dclass: str, run_export) -> float:
-    """Re-export ONCE when the rendered PNG is taller than its class height budget.
+    """Re-export (at most three times) when the rendered PNG is taller than its class height budget.
 
     ``_canvas_height`` is a model-space estimate and draw.io crops a few model px
     beyond it (edge strokes, a label on the canvas edge), so a canvas the
     estimate puts at the budget can render a few px over and the raster gate then
     blocks a PNG the exporter reported OK (FB-FDE-2). The width has had this
     post-render correction since G35; this mirrors it: measure the real height
-    and re-render at ``scale * (budget - 1) / actual``. The 16 px border does not
-    scale, so the result lands at or under ``budget - 1``. Fires only for an
+    and re-render at ``scale * (budget - 1) / actual``, floored to the 3 dp the CLI
+    receives and re-measured (the border scales with the export, so one linear
+    step is not exact). Fires only for an
     over-budget PNG (every within-budget golden exports once, unchanged) and
     never below the legibility floor. Returns the scale in force afterwards."""
     budget_px = _height_budget(dclass)
-    actual_px = _png_height(out_png)
-    if actual_px <= budget_px:
-        return scale
-    corrected = scale * (budget_px - 1) / actual_px
-    if MIN_EXPORT_SCALE <= corrected < scale:
+    # The CLI takes the scale to 3 dp (``_format_scale`` rounds to nearest), so a corrected
+    # scale of 1.4946 is sent as 1.495 and renders TALLER than the target (3601 px against
+    # a 3600 px budget). Floor the value to 3 dp and re-measure; the border scales with the
+    # export, so a single linear correction is not exact either. Bounded at three rounds.
+    for _ in range(3):
+        actual_px = _png_height(out_png)
+        if actual_px <= budget_px:
+            return scale
+        corrected = math.floor(scale * (budget_px - 1) / actual_px * 1000) / 1000
+        if not MIN_EXPORT_SCALE <= corrected < scale:
+            return scale
         run_export(corrected)
-        return corrected
+        scale = corrected
     return scale
 
 

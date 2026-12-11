@@ -77,3 +77,40 @@ def test_height_budget_is_class_aware():
 
 def test_png_height_of_unreadable_file_is_zero(tmp_path):
     assert er._png_height(tmp_path / "missing.png") == 0
+
+
+# --- 1.21.0 (FB-HM7-2): a scale rounded UP to 3 dp left a 3601 px render ---------------
+
+
+def test_exporter_and_gate_share_the_landscape_height_budget():
+    from rule_engine import raster_gate as rg
+
+    assert rg.LANDSCAPE_MAX_HEIGHT_PX == er.LANDSCAPE_MAX_HEIGHT == 3600
+    assert er._height_budget("landscape") == rg.LANDSCAPE_MAX_HEIGHT_PX
+
+
+def test_correction_floors_to_three_decimals(tmp_path):
+    calls: list[float] = []
+    png = tmp_path / "o.png"
+    png.write_bytes(_png(600, 3612))
+
+    def run_export(s: float) -> None:
+        calls.append(s)
+        png.write_bytes(_png(600, 3590))
+
+    out = er._correct_height_overshoot(png, 1.5, "landscape", run_export)
+    assert calls == [1.494] and out == 1.494  # 1.5 * 3599 / 3612 = 1.49459 -> floor, not 1.495
+
+
+def test_correction_re_measures_until_the_png_is_within_budget(tmp_path):
+    calls: list[float] = []
+    png = tmp_path / "o.png"
+    png.write_bytes(_png(600, 3612))
+
+    def run_export(s: float) -> None:
+        calls.append(s)
+        png.write_bytes(_png(600, 3601 if len(calls) == 1 else 3598))
+
+    out = er._correct_height_overshoot(png, 1.5, "landscape", run_export)
+    assert len(calls) == 2 and calls[1] < calls[0] < 1.5
+    assert er._png_height(png) <= er.LANDSCAPE_MAX_HEIGHT and out == calls[1]
