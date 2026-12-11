@@ -39,3 +39,48 @@ def test_on_prem_row_unchanged_without_south_band():
     spec = _with_on_prem(_band_spec(["b0", "b1"], band=None))
     placed, containers = place_and_size(spec)
     assert lift_on_prem_row_below_account(placed, containers, spec) is placed
+
+
+def _grouped(columns=(), **kw):
+    spec = _band_spec(
+        ["b0", "b1", "b2", "b3"], groups=(("g", ("b0", "b1", "b2", "b3")),)
+    )
+    return layout(replace(spec, band_columns=columns, **kw), strict=False)
+
+
+def _xs(placed):
+    return [placed.nodes[f"b{i}"].x for i in range(4)]
+
+
+def test_band_columns_default_keeps_slot_order():
+    xs = _xs(_grouped())
+    assert xs == sorted(xs)
+
+
+def test_band_columns_reorders_inside_group_and_is_deterministic():
+    cols = (("g", ("b3", "b1")),)
+    a, b = _grouped(cols), _grouped(cols)
+    assert _xs(a) == _xs(b)
+    x = dict(zip(("b0", "b1", "b2", "b3"), _xs(a)))
+    assert x["b3"] < x["b1"] < x["b0"] < x["b2"]
+    assert len({a.nodes[n].y for n in x}) == 1
+
+
+def test_band_columns_survives_band_order_auto():
+    spec = _band_spec(
+        ["b0", "b1", "b2", "b3"],
+        groups=(("g", ("b0", "b1")), ("h", ("b2", "b3"))),
+    )
+    nodes = tuple(
+        replace(n, band_row=1) if n.id in ("b2", "b3") else n for n in spec.nodes
+    )
+    spec = replace(spec, nodes=nodes, band_columns=(("h", ("b3", "b2")),))
+    for mode in ("declared", "auto"):
+        placed = layout(replace(spec, band_order=mode), strict=False)
+        assert placed.nodes["b3"].x < placed.nodes["b2"].x, mode
+        assert placed.nodes["b0"].x < placed.nodes["b1"].x, mode
+
+
+def test_band_columns_ignores_unknown_group_and_foreign_ids():
+    base = _xs(_grouped())
+    assert _xs(_grouped((("nope", ("b3",)),))) == base

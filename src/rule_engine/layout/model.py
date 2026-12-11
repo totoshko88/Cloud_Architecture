@@ -431,6 +431,14 @@ class DiagramSpec:
     #: Permutations ranked by ``band_order="auto"`` before the deterministic
     #: hill climb takes over (``7! = 5040`` covers seven groups).
     band_order_cap: int = 5040
+    #: 1.21.0 (FB-FDE-9, opt-in): the left→right COLUMN order of members inside a
+    #: band group, as ``(group_id, (node_id, ...))`` pairs with the ids of
+    #: :attr:`band_groups`. Within one ``band_row`` of that group the listed
+    #: members come first in the listed order; members it omits follow in
+    #: ``slot`` order. It never moves a node to another row or group, and
+    #: ``band_order="auto"`` leaves it untouched (the search changes only
+    #: ``band_row``). ``()`` (default) keeps the ``slot`` order. Not a coordinate.
+    band_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 # ---------------------------------------------------------------------------
