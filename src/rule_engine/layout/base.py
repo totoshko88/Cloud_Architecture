@@ -1683,7 +1683,9 @@ def _place_south_bands(
         for gid in ids:
             gi0 = group_of.get(gid)
             if gi0 is not None:
-                group_first_row[gi0] = min(group_first_row.get(gi0, slot_of[gid][0]), slot_of[gid][0])
+                group_first_row[gi0] = min(
+                    group_first_row.get(gi0, slot_of[gid][0]), slot_of[gid][0]
+                )
 
         def _order_key(nid: str):
             gi = group_of.get(nid)
