@@ -298,6 +298,10 @@ _OVERLAY_SHAPE = {
     # still claimed a red dashed box: a missing guardrail looked deployed.
     "spec-required-not-deployed": "dashed=1;dashPattern=6 3",
     "observability-overlay": "dashed=0",
+    # 1.21.0 (FB-FDE-16): a node that MAY BE ABSENT in a given deployment.
+    # A short-dash outline, distinct from every pattern above and from
+    # ``unconfirmed`` (which means "not verified", not "optional").
+    "optional": "dashed=1;dashPattern=3 5",
 }
 
 #: Ring stroke per overlay term (1.14.0). A term not listed uses the neutral
@@ -328,6 +332,7 @@ OVERLAY_LEGEND_LINES = {
     "no-known-caller": "no known caller = upstream caller not in inventory (dotted-dashed outline); the cluster's inbound edge is unknown, not missing",
     "spec-required-not-deployed": "spec-required-not-deployed = required by the spec, not deployed (red dashed outline)",
     "observability-overlay": "observability-overlay = observability finding (blue solid outline)",
+    "optional": "optional = may be absent in a given deployment (short-dashed outline)",
 }
 
 

@@ -408,6 +408,7 @@ WARNING). The canonical vocabulary:
 | Ops / observability service, not a data-flow step | dotted node outline | — (never repaint a pack glyph) | `supporting` |
 | Tentative / inventory-unbacked (node OR edge) | long-gap dashed outline / dashed edge | — (never repaint a pack glyph) | `unconfirmed` |
 | No known caller (upstream not in inventory) | dotted-dashed node outline | — (never repaint a pack glyph) | `no-known-caller` |
+| May be absent in a given deployment | short-dashed node outline | — (never repaint a pack glyph) | `optional` |
 | Explanatory annotation | text callout box | — | `callout` |
 | New in version N | badge on node | — | 🆕 |
 | Changed in version N | badge on node | — | 🔄 |
@@ -449,6 +450,8 @@ sanctioned `node-connectivity` exemption for such a node and is left out of
 **A `supporting` node carries no data edge (1.13.0 phase 3).** An edge into or out of a `supporting` node with a numbered marker or any other non-empty label (other than `peering` / `callout`) is a data edge; `supporting-data-edges` reports it, an **ERROR on a landscape** and a WARNING on a flow. Draw the relationship as a callout, or drop the overlay when the node is a real step.
 
 **`unconfirmed` on an EDGE (1.13.0 phase 3 item 18).** `unconfirmed` is also an **edge** marker, not only a node one: an edge the author drew from reasoning rather than from an inventoried fact — an assumed SQS consumer, an inferred downstream call (the 11 SQS consumer, the 09 e21 assumption) — is marked `unconfirmed=True` (`diagram_layout.Edge`), which renders a **dashed line** carrying the `overlay=unconfirmed` style token and a long-gap dash pattern. The meaning is double-encoded as the dashed line + the overlay token + the standard `unconfirmed` Legend line (`overlay_legend_lines` scans edges too). The numeric **marker value is left unchanged** — the `[?]` is not written into the label — so the flow-marker hygiene and `flow-legend` checks that read `label.strip().isdigit()` still see a plain numeric marker; the uncertainty rides the dashed line and the Legend, not the number. Use it to tell an inventory-unbacked relationship apart from an inventoried one on an as-built.
+
+**`optional` (1.21.0).** A node that may be absent in a given deployment (a cache, a feature-flagged service) is marked `overlay=optional`: a short-dashed ring (`dashPattern=3 5`), distinct from `unconfirmed` (which means *not verified*, not *optional*), plus the standard Legend line `optional = may be absent in a given deployment (short-dashed outline)`. Like every overlay-marked node it is exempt from `node-connectivity` and `graph-islands`; an optional node that has edges is still drawn with them. It never recolours the glyph.
 
 **`no-known-caller` (1.13.0 phase 3 item 18).** A truthfully disconnected cluster whose upstream caller is simply not in the inventory (the 03 strapi-alb / ECS / RDS cluster) is marked `overlay=no-known-caller` on its entry node: a **dotted-dashed node outline** plus the standard Legend line. Like `standby` / `supporting`, any overlay-marked node is excluded from `graph-islands` and accepted by `node-connectivity` (`geo.overlay_nodes`), so this term is the sanctioned declaration of why a cluster has no inbound edge — the honest alternative to fabricating one, or to mislabelling a real flow `supporting`. It never recolours the glyph.
 
