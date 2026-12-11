@@ -84,3 +84,53 @@ def test_band_columns_survives_band_order_auto():
 def test_band_columns_ignores_unknown_group_and_foreign_ids():
     base = _xs(_grouped())
     assert _xs(_grouped((("nope", ("b3",)),))) == base
+
+
+def _group_box(xml):
+    import re
+
+    m = re.search(r'x="(-?\d+)" y="-?\d+" width="(\d+)"', xml)
+    assert m is not None
+    return int(m.group(1)), int(m.group(1)) + int(m.group(2))
+
+
+def test_band_group_box_encloses_wide_member_captions():
+    from rule_engine.diagram_layout import ICON_SIZE, Node, band_group_cells
+    from rule_engine.text_metrics import caption_text_width
+
+    label = "Amazon Elastic Container Registry"
+    nodes = [Node(id="n0", label=label, x=300, y=100, render="x")]
+    x0, x1 = _group_box(band_group_cells((("g", ("n0",)),), nodes))
+    cx = 300 + ICON_SIZE / 2
+    half = caption_text_width(label, font_px=12) / 2
+    assert x0 <= cx - half and x1 >= cx + half
+
+
+def test_band_group_box_unchanged_for_short_captions():
+    from rule_engine.diagram_layout import ICON_SIZE, Node, band_group_cells
+
+    nodes = [Node(id="n0", label="S3", x=300, y=100, render="x")]
+    x0, x1 = _group_box(band_group_cells((("g", ("n0",)),), nodes))
+    assert (x0, x1) == (300 - 20, 300 + ICON_SIZE + 20)
+
+
+def test_wrap_node_captions_uses_the_band_group_box_width():
+    from rule_engine.diagram_layout import Node, _wrap_node_captions
+
+    nodes = [Node(id="n0", label="AWS Trusted Advisor checks", x=300, y=100, render="x")]
+    assert _wrap_node_captions(nodes, [], 2)[0].label == nodes[0].label
+    wrapped = _wrap_node_captions(nodes, [], 2, (("g", ("n0",)),))[0].label
+    assert "<br>" in wrapped
+
+
+def test_two_line_caption_in_last_band_row_stays_inside_region():
+    from rule_engine.diagram_layout import ICON_SIZE, _BAND_GROUP_PAD
+    from rule_engine.geometry import caption_band
+
+    spec = _band_spec(["b0", "b1"], groups=(("g", ("b0", "b1")),))
+    spec = replace(spec, node_labels=(("b1", "AWS Trusted<br>Advisor"),))
+    placed = layout(spec, strict=False)
+    region = placed.containers["region"]
+    n = placed.nodes["b1"]
+    group_bottom = n.y + ICON_SIZE + caption_band("AWS Trusted<br>Advisor") + _BAND_GROUP_PAD
+    assert group_bottom <= region.y + region.h
