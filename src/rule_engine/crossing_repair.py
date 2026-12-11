@@ -613,6 +613,12 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
     last = n - 1
     idx: list[int] = []
 
+    # The same member pair meets again under every prefix that picks the same two
+    # candidates: both tests are pure functions of the two candidates' segments,
+    # so they are memoised per search on the (member, candidate) indices.
+    cross_memo: dict[tuple[int, int, int, int], int] = {}
+    collide_memo: dict[tuple[int, int, int, int], bool] = {}
+
     def pair_ok(level: int, i: int, x: int) -> int | None:
         for p in range(level):
             j = idx[p]
@@ -621,8 +627,17 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
                 for ia, ib in shared[(p, level)]
             ):
                 return None
-            x += _cr._cross_segs(segs[p][j], segs[level][i])
-            if x >= cur or _cr._runs_collide(segs[p][j], segs[level][i]):
+            k = (p, j, level, i)
+            c = cross_memo.get(k)
+            if c is None:
+                c = cross_memo[k] = _cr._cross_segs(segs[p][j], segs[level][i])
+            x += c
+            if x >= cur:
+                return None
+            hit = collide_memo.get(k)
+            if hit is None:
+                hit = collide_memo[k] = _cr._runs_collide(segs[p][j], segs[level][i])
+            if hit:
                 return None
         return x
 
