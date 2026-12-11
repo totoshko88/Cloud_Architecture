@@ -97,9 +97,7 @@ def contrast_ratio(a: RGB, b: RGB) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-def darken_to_contrast(
-    color: str, backdrop: RGB = (255, 255, 255), minimum: float = 4.5
-) -> str:
+def darken_to_contrast(color: str, backdrop: RGB = (255, 255, 255), minimum: float = 4.5) -> str:
     """Darken ``color`` until it reaches ``minimum``:1 on ``backdrop`` (1.21.0).
 
     Deterministic HSL-lightness walk: hue and saturation are kept, lightness
