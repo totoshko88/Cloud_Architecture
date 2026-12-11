@@ -211,7 +211,5 @@ def target_spec(*, v09: bool = False, swept: bool = True, **kwargs: object) -> D
         from rule_engine.layout.band_order import apply_band_order
 
         # Re-stack the groups' rows only; band_order stays whatever was asked for.
-        return dataclasses.replace(
-            apply_band_order(spec, SWEPT_ORDER), band_order=spec.band_order
-        )
+        return dataclasses.replace(apply_band_order(spec, SWEPT_ORDER), band_order=spec.band_order)
     return spec
