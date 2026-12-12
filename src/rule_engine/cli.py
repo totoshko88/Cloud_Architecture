@@ -59,6 +59,7 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -463,7 +464,9 @@ def _scan_legend_flow_title(
             # ``Flow`` header is dropped), so the aggregated legend covers every
             # marker across all columns. A single-column diagram reads exactly
             # one cell, so its ``flow_legend_lines`` is byte-identical to before.
-            col_lines = [line.strip() for line in cell.lines]
+            # Blank separator lines (FB-HM-9: a gap before each section
+            # header) are layout, not content; drop them from the parsed list.
+            col_lines = [line.strip() for line in cell.lines if line.strip()]
             if not flow_legend_lines:
                 flow_legend_lines = col_lines
             else:
@@ -1378,6 +1381,35 @@ def _lintignored(rel: str, is_dir: bool, patterns: Sequence[str]) -> bool:
     return False
 
 
+def _git_tracked_files(workspace_root: str) -> frozenset[str] | None:
+    """Absolute paths of the git-tracked files under ``workspace_root``.
+
+    ``None`` when the root is not inside a git work tree or git is not
+    installed; the caller then falls back to walking the directory.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", workspace_root, "ls-files", "-z", "--full-name", "--cached"],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        top = subprocess.run(
+            ["git", "-C", workspace_root, "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or top.returncode != 0:
+        return None
+    toplevel = os.path.realpath(top.stdout.decode("utf-8", "replace").strip())
+    names = [n for n in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if n]
+    # ``--full-name`` is relative to the top level, which may be above the root.
+    return frozenset(os.path.realpath(os.path.join(toplevel, n)) for n in names)
+
+
 def discover_artifacts(workspace_root: str) -> list[str]:
     """Return the sorted list of lintable ``.drawio``/Markdown/Snapshot files.
 
@@ -1388,9 +1420,21 @@ def discover_artifacts(workspace_root: str) -> list[str]:
     ``… (1).drawio``) are scratch, not golden artifacts, and are skipped, as
     are preserved ``-reference`` snapshots (frozen comparison baselines that
     are neither linted nor regenerated).
+
+    Inside a git work tree only **tracked** files are discovered, so an
+    untracked note or scratch file never blocks ``--all`` (1.22.0). Outside git
+    (or without git installed) every file is walked and a note is printed to
+    stderr. ``.lintignore`` applies in both modes.
     """
     found: list[str] = []
     ignore = _load_lintignore(workspace_root)
+    tracked = _git_tracked_files(workspace_root)
+    if tracked is None:
+        print(
+            "note: not a git work tree (or git unavailable); linting every file "
+            "found, not only tracked ones",
+            file=sys.stderr,
+        )
     for dirpath, dirnames, filenames in os.walk(workspace_root):
         rel_dir = os.path.relpath(dirpath, workspace_root)
         rel_dir = "" if rel_dir == "." else rel_dir
@@ -1405,6 +1449,10 @@ def discover_artifacts(workspace_root: str) -> list[str]:
         ]
         for name in filenames:
             if _is_scratch_copy(name) or _is_reference_artifact(name):
+                continue
+            if tracked is not None and (
+                os.path.realpath(os.path.join(dirpath, name)) not in tracked
+            ):
                 continue
             if ignore and _lintignored(_rel(name), False, ignore):
                 continue
