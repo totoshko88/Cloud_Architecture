@@ -6,8 +6,10 @@ Network-free: fake openers and a fake ``sleep`` record the backoff delays.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import socket
+import ssl
 import urllib.error
 from pathlib import Path
 
@@ -67,7 +69,7 @@ def test_success_after_transient_failures(tmp_path, capsys):
     out = _run(tmp_path, op, delays)
     assert out.read_bytes() == PAYLOAD
     assert op.calls == 4
-    assert delays == [2.0, 4.0, 8.0]
+    assert delays == [5.0, 15.0, 45.0]
     err = capsys.readouterr().err
     assert "[azure] transient error, retrying (attempt 1/4" in err
     assert "attempt 3/4" in err
@@ -75,13 +77,19 @@ def test_success_after_transient_failures(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "exc",
-    [ConnectionResetError("reset"), TimeoutError("t"), socket.gaierror("dns")],
+    [
+        ConnectionResetError("reset"),
+        TimeoutError("t"),
+        socket.gaierror("dns"),
+        ssl.SSLError("eof"),
+        http.client.RemoteDisconnected("closed"),
+    ],
 )
 def test_other_transient_types_retry(tmp_path, exc):
     op = _Opener([exc])
     delays: list[float] = []
     _run(tmp_path, op, delays)
-    assert op.calls == 2 and delays == [2.0]
+    assert op.calls == 2 and delays == [5.0]
 
 
 def test_gives_up_with_original_error(tmp_path):
@@ -92,8 +100,8 @@ def test_gives_up_with_original_error(tmp_path):
         _run(tmp_path, op, delays)
     assert ei.value is errs[-1]
     assert op.calls == 4
-    assert delays == [2.0, 4.0, 8.0]
-    assert sum(delays) < 30
+    assert delays == [5.0, 15.0, 45.0]
+    assert sum(delays) < 90
     assert list(tmp_path.iterdir()) == []  # no stray .part file
 
 
@@ -147,14 +155,14 @@ def test_mid_stream_failure_restarts_clean(tmp_path):
     delays: list[float] = []
     out = _run(tmp_path, op, delays)
     assert out.read_bytes() == PAYLOAD  # digest/size not polluted by the partial read
-    assert delays == [2.0]
+    assert delays == [5.0]
 
 
 def test_no_pin_download_retries(tmp_path):
     op = _Opener([_http(502)])
     delays: list[float] = []
     p = _download_no_pin(URL, tmp_path, opener=op, sleep=delays.append)
-    assert p.read_bytes() == PAYLOAD and delays == [2.0]
+    assert p.read_bytes() == PAYLOAD and delays == [5.0]
 
 
 def test_no_pin_download_no_retry_on_404(tmp_path):
@@ -167,4 +175,4 @@ def test_no_pin_download_no_retry_on_404(tmp_path):
 
 def test_defaults_unchanged():
     assert fetch_assets.RETRY_ATTEMPTS == 4
-    assert fetch_assets.RETRY_BASE_DELAY == 2.0
+    assert fetch_assets.RETRY_BASE_DELAY == 5.0

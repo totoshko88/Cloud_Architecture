@@ -176,6 +176,8 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
   device that keeps a large as-built legible, so a padding defect must block
   publication rather than merely warn.
 
+- **`container-padding` `node-caption-over-container-caption` (FB-HM-4).** A node's caption, at its real text width, overlaps the text of a top-aligned container caption: the node footprint straddles the container's top edge and two names print over each other. The generic `padding` hit says only that the node straddles; this reason says what the reader sees. A WARNING on both classes (the `landscape` ERROR escalation of `container-padding` does not apply to this reason), offenders = the node(s) and container(s). Placement is unchanged; a placement fix and an escalation to ERROR are separate changes.
+
 - **`container-dead-space` (WARNING)** — *Geometry-enforced from the parsed
   `.drawio` model.* The **mirror** of `container-padding`: where padding checks
   the *minimum* clearance a Boundary container leaves its children, this checks

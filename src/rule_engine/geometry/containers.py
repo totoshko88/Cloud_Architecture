@@ -851,6 +851,37 @@ def check_container_caption_overflow(
     return out
 
 
+def check_node_caption_over_container_caption(
+    geo: DiagramGeometry,
+) -> list[tuple[str, str]]:
+    """Return ``(node_id, container_id)`` where a node's caption (real text width,
+    :func:`node_caption_box`) overlaps the TEXT of a container caption (FB-HM-4,
+    ``container-padding`` reason ``node-caption-over-container-caption``).
+
+    The node footprint then straddles the container's top edge, which the generic
+    ``padding`` finding reports without saying that two names print over each
+    other. Only top-aligned captions are judged. Advisory (WARNING); no placement
+    effect. Sorted by node id, then container id."""
+    from rule_engine.geometry.captions import caption_placement
+
+    out: list[tuple[str, str]] = []
+    rects: list[tuple[str, Box]] = []
+    for cid in sorted(geo.containers):
+        style = geo.container_styles.get(cid, "")
+        if caption_placement(style) != "top":
+            continue
+        rect = container_caption_rect(geo.container_labels.get(cid, ""), style, geo.containers[cid])
+        if rect is not None:
+            rects.append((cid, rect))
+    for nid in sorted(geo.nodes):
+        label = geo.node_labels.get(nid, "")
+        if not caption_lines(label):
+            continue
+        cap = node_caption_box(geo.nodes[nid], label)
+        out.extend((nid, cid) for cid, rect in rects if _boxes_intersect(cap, rect))
+    return out
+
+
 def _boxes_intersect(a: Box, b: Box) -> bool:
     return a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom
 
