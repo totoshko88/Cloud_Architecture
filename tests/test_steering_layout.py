@@ -73,7 +73,9 @@ def test_root_keeps_tables_and_drops_detail_bullets():
     for heading in ("## Lint Rules", "## Diagram Class (flow vs landscape)", "### Rule Detail"):
         assert heading in text
     detail = _rules_section().split("### Rule Detail")[1]
-    assert not _BULLET_RE.search(detail), "per-rule detail bullets belong in diagram-lint-detail-*.md"
+    assert not _BULLET_RE.search(detail), (
+        "per-rule detail bullets belong in diagram-lint-detail-*.md"
+    )
 
 
 def test_table_rule_ids_are_unique():
@@ -98,7 +100,11 @@ def test_detail_bullets_are_unique_per_rule():
     seen: dict[str, int] = {}
     for _fname, lead in _detail_bullets():
         ids = _lead_ids(lead)
-        if len(ids) == 1 and lead.startswith(f"`{ids[0]}`") and " " not in lead.split("(")[0].strip("` "):
+        if (
+            len(ids) == 1
+            and lead.startswith(f"`{ids[0]}`")
+            and " " not in lead.split("(")[0].strip("` ")
+        ):
             seen[ids[0]] = seen.get(ids[0], 0) + 1
     over = {k: v for k, v in seen.items() if v > 1 and k not in _SUPPLEMENTED}
     assert not over, f"rules with more than one detail bullet: {over}"
@@ -143,4 +149,6 @@ def test_steering_cross_references_resolve():
 
 @pytest.mark.parametrize("family", _FAMILIES)
 def test_detail_file_is_not_empty(family: str):
-    assert (_STEERING / f"diagram-lint-detail-{family}.md").read_text(encoding="utf-8").count("\n- **") >= 10
+    assert (_STEERING / f"diagram-lint-detail-{family}.md").read_text(encoding="utf-8").count(
+        "\n- **"
+    ) >= 10

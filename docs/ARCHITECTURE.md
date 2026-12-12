@@ -160,6 +160,14 @@ base64 in a **temporary copy** before export, keeping the source lint-clean and
 the raster within the class-aware D7 budget enforced by `rule-engine-check-rasters`
 (`flow` ≤ 1600px wide / < 500KB, `landscape` ≤ 3600px / < 2MB; white background).
 
+`rule-engine-export-raster --format svg` writes an opt-in vector `<name>.drawio.svg`
+through the same CLI and icon inlining. The pixel and byte budgets are raster limits, so
+they do not apply to it (explicit exemption: no scale search, no `rule-engine-check-rasters`
+entry, not part of the artifact triple). The output is made byte-stable: any random
+`ge-svg-<id>` draw.io writes is renumbered, line endings are normalised, and a
+`source-sha256` comment is stamped before `<svg`. Labels are HTML `foreignObject`, the
+background is transparent, and stability across draw.io versions or hosts is not promised.
+
 Since **1.13.0** the default export is **height-aware**: it fits the canvas to
 `min(width_budget/W, height_budget/H)`, so a tall-but-narrow landscape auto-fits
 the height budget without a manual `--max-width` (which stays an explicit

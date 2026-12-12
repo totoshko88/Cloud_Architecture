@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Export a .drawio to a .drawio.png within the D7 budget, embedding local icons.
 
+``--format svg`` is an opt-in vector export (``<name>.drawio.svg``) through the same
+draw.io CLI: no pixel/byte budget (those are raster limits), not part of the artifact
+triple or the raster gate, byte-stable via :func:`normalise_svg`.
+
 Why this exists
 ---------------
 The committed golden-example ``.drawio`` sources reference provider icons by a
@@ -677,6 +681,81 @@ def export_one(
     return out_png
 
 
+#: draw.io writes a random per-export id (``ge-svg-<random>``) into some SVG builds;
+#: it is the only run-to-run difference seen, so it is renumbered in first-use order.
+_SVG_RANDOM_ID_RE = re.compile(r"ge-svg-[A-Za-z0-9_-]{6,}")
+
+
+_SVG_STAMP_RE = re.compile(r"<!-- rule-engine source-sha256: [0-9a-f]+ -->\n")
+
+
+def normalise_svg(text: str, digest: str) -> str:
+    """Make a draw.io SVG export byte-stable and stamp it with the source hash.
+
+    Renumbers any random ``ge-svg-<random>`` id in first-use order, unifies line
+    endings, and inserts a ``source-sha256`` comment (the SVG twin of the PNG
+    provenance chunk) before the root ``<svg`` element.
+    """
+    ids: dict[str, str] = {}
+
+    def renumber(m: re.Match) -> str:
+        return ids.setdefault(m.group(0), f"ge-svg-{len(ids) + 1}")
+
+    text = _SVG_STAMP_RE.sub("", text.replace("\r\n", "\n"))
+    text = _SVG_RANDOM_ID_RE.sub(renumber, text)
+    marker = f"<!-- rule-engine source-sha256: {digest} -->\n"
+    at = text.find("<svg")
+    return text if at < 0 else text[:at] + marker + text[at:]
+
+
+def export_svg_one(
+    source: str | Path, repo_root: Path | None = None, drawio: str = "drawio"
+) -> Path:
+    """Export ``source`` (a .drawio) to ``source + '.svg'`` (opt-in, vector).
+
+    Same asset handling as :func:`export_one` (a missing ``assets/vendor`` file is a
+    :class:`MissingAssetError`; local icons are inlined into a temp copy). The class
+    pixel and byte budgets are raster limits and do not apply to a vector file, so
+    there is no scale search and no :class:`CanvasTooWideError`; the output is
+    deterministic via :func:`normalise_svg`. Not part of the mandatory triple and
+    not checked by the raster gate.
+    """
+    from rule_engine.raster_gate import source_sha256
+
+    repo_root = asset_root(repo_root)
+    source = Path(source)
+    out_svg = Path(str(source) + ".svg")
+    original = source.read_text(encoding="utf-8")
+    missing = missing_assets(original, repo_root)
+    if missing:
+        raise MissingAssetError(source, missing)
+    inlined = inline_local_images(original, repo_root)
+    tmp_dir: str | None = None
+    export_input = str(source)
+    if inlined != original:
+        export_tmp_dir = repo_root / EXPORT_TMP_SUBDIR
+        export_tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp_dir = tempfile.mkdtemp(dir=str(export_tmp_dir))
+        tmp_copy = Path(tmp_dir) / f"{source.stem}.inlined.drawio"
+        tmp_copy.write_text(inlined, encoding="utf-8")
+        export_input = str(tmp_copy)
+    cmd = [drawio, "--export", "--format", "svg", "--border", EXPORT_BORDER]
+    cmd += ["--theme", EXPORT_THEME]
+    if os.environ.get("RULE_ENGINE_DRAWIO_NO_SANDBOX") == "1":
+        cmd.append("--no-sandbox")
+    if _diagram_background_of(source) == "transparent":
+        cmd.append("--transparent")
+    cmd += ["--output", str(out_svg), export_input]
+    try:
+        subprocess.run(cmd, check=True, timeout=EXPORT_TIMEOUT)
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+    raw = out_svg.read_text(encoding="utf-8")
+    out_svg.write_text(normalise_svg(raw, source_sha256(source)), encoding="utf-8", newline="\n")
+    return out_svg
+
+
 def _format_scale(scale: float) -> str:
     """Format a scale for the draw.io CLI: an integer when whole, else 3 dp."""
     if math.isclose(scale, round(scale)):
@@ -856,7 +935,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "floor, and never overrides an over-budget fit. Default: "
         "off (unchanged export).",
     )
+    parser.add_argument(
+        "--format",
+        choices=["png", "svg"],
+        default="png",
+        help="png (default, the published raster) or svg (opt-in vector via the same "
+        "draw.io CLI: <name>.drawio.svg, deterministic, no pixel/byte budget, "
+        "not part of the artifact triple or the raster gate)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.format == "svg" and (args.max_width is not None or args.paper):
+        print(
+            "error: --max-width and --paper are raster options (use --format png)", file=sys.stderr
+        )
+        return 2
 
     repo_root = Path(args.repo_root)
 
@@ -886,9 +978,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     failures = 0
     for src in sources:
         try:
-            out = export_one(
-                src, repo_root, args.drawio, max_width_override=args.max_width, paper=args.paper
-            )
+            if args.format == "svg":
+                out = export_svg_one(src, repo_root, args.drawio)
+            else:
+                out = export_one(
+                    src, repo_root, args.drawio, max_width_override=args.max_width, paper=args.paper
+                )
             size_kb = out.stat().st_size // 1024
             print(f"OK: {os.path.relpath(out, repo_root)} ({size_kb}KB)")
         except subprocess.CalledProcessError as exc:
