@@ -298,6 +298,10 @@ _OVERLAY_SHAPE = {
     # still claimed a red dashed box: a missing guardrail looked deployed.
     "spec-required-not-deployed": "dashed=1;dashPattern=6 3",
     "observability-overlay": "dashed=0",
+    # 1.21.0 (FB-FDE-16): a node that MAY BE ABSENT in a given deployment.
+    # A short-dash outline, distinct from every pattern above and from
+    # ``unconfirmed`` (which means "not verified", not "optional").
+    "optional": "dashed=1;dashPattern=3 5",
 }
 
 #: Ring stroke per overlay term (1.14.0). A term not listed uses the neutral
@@ -328,6 +332,7 @@ OVERLAY_LEGEND_LINES = {
     "no-known-caller": "no known caller = upstream caller not in inventory (dotted-dashed outline); the cluster's inbound edge is unknown, not missing",
     "spec-required-not-deployed": "spec-required-not-deployed = required by the spec, not deployed (red dashed outline)",
     "observability-overlay": "observability-overlay = observability finding (blue solid outline)",
+    "optional": "optional = may be absent in a given deployment (short-dashed outline)",
 }
 
 
@@ -1878,6 +1883,24 @@ def _caption_half(label: str | None, font_px: float) -> float:
     return max(caption_text_width(ln, font_px=font_px) for ln in lines) / 2
 
 
+def _readable_caption_style(style: str) -> str:
+    """Darken a group style's ``fontColor`` to >= 4.5:1 on its backdrop (1.21.0).
+
+    The stroke keeps the brand colour; only the caption text moves (the same
+    rule the container styles follow). The backdrop is the style's concrete
+    ``fillColor``, else white. A style with no ``fontColor``, an unparsable
+    colour or a passing colour is returned unchanged (byte-inert)."""
+    from rule_engine.contrast import darken_to_contrast, parse_color
+
+    tokens = dict(t.split("=", 1) for t in style.split(";") if "=" in t)
+    font = tokens.get("fontColor")
+    if not font or parse_color(font) is None:
+        return style
+    backdrop = parse_color(tokens.get("fillColor")) or (255, 255, 255)
+    fixed = darken_to_contrast(font, backdrop)
+    return style if fixed == font else style.replace(f"fontColor={font}", f"fontColor={fixed}", 1)
+
+
 def band_group_cells(
     groups: Sequence[tuple[str, Sequence[str]]],
     nodes: Sequence[Node],
@@ -1907,6 +1930,7 @@ def band_group_cells(
         if not boxes:
             continue
         style = styles.get(f"bandgroup-{gi}") or styles.get(label) or _FLOW_GROUP_STYLE
+        style = _readable_caption_style(style)
         # 1.21.0 (item 10): the box also encloses each member's caption at its
         # real width (centred under the icon), so a caption wider than its icon
         # no longer pokes out (lint ``caption-outside-container``).
