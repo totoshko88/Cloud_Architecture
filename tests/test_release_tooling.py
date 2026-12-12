@@ -318,3 +318,18 @@ def test_test_suite_step_uses_the_requested_workers(monkeypatch):
     assert cmd[cmd.index("-n") + 1] == "4"
     cmd = dict(release._gate_steps(False))["test suite"]
     assert cmd[cmd.index("-n") + 1] == "auto"
+
+
+def test_preflight_fetches_the_same_icon_packs_as_ci():
+    """The pack list in release.py is the one CI fetches (1.22.0)."""
+    import re
+
+    step = dict(release._gate_steps(fast=False))["fetch icon packs"]
+    assert step[step.index("--only") + 1 :] == list(release.CI_ASSET_PACKS)
+    pat = re.compile(r"fetch_assets\.py --only ([\w ]+)")
+    seen = 0
+    for rel in (".github/workflows/ci.yml", ".gitlab-ci.yml"):
+        for m in pat.finditer((release.REPO / rel).read_text(encoding="utf-8")):
+            assert m.group(1).split() == list(release.CI_ASSET_PACKS), rel
+            seen += 1
+    assert seen >= 3

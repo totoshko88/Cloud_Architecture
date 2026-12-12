@@ -113,6 +113,18 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 
+# Icon packs the CI pipelines fetch (``fetch_assets.py --only ...``). One list
+# here; ``tests/test_release_tooling.py`` asserts every CI fetch line matches it.
+CI_ASSET_PACKS = (
+    "gcp_category",
+    "gcp_core",
+    "azure",
+    "aws",
+    "oci",
+    "kubernetes",
+    "opensource",
+)
+
 
 def _ensure_project_interpreter() -> None:
     """Re-exec under ``.venv/bin/python`` when the current one lacks the deps."""
@@ -349,11 +361,7 @@ def _gate_steps(fast: bool, workers: str | None = None) -> list[tuple[str, list[
                 py,
                 "scripts/fetch_assets.py",
                 "--only",
-                "gcp_category",
-                "gcp_core",
-                "azure",
-                "aws",
-                "oci",
+                *CI_ASSET_PACKS,
             ],
         ),
         ("asset paths", [py, "-m", "rule_engine.asset_paths_guard"]),
