@@ -2304,9 +2304,33 @@ def _with_flow_header(flow_lines: Sequence[str], flow_steps: str) -> Sequence[st
     ``Flow`` header got a cell the linter could not identify (its steps were then
     read from the companion, or reported ``flow-steps-missing``). Document mode
     adds the header itself (:func:`document_flow_index`)."""
-    if flow_steps == "document" or not flow_lines or _starts_with_flow_header(flow_lines):
+    if flow_steps == "document" or not flow_lines:
         return flow_lines
-    return ("Flow", *flow_lines)
+    if not _starts_with_flow_header(flow_lines):
+        flow_lines = ("Flow", *flow_lines)
+    return _blank_before_headers(flow_lines)
+
+
+def _blank_before_headers(flow_lines: Sequence[str]) -> Sequence[str]:
+    """Insert a blank line before each section header line (FB-HM-9).
+
+    A header is a non-empty line after the leading ``Flow`` that is not a
+    numbered step. The box is plain text (real bold would need HTML values,
+    which the linter's first-line ``Flow`` match cannot read), so a gap is the
+    visual separator. The linter drops blank Flow lines when parsing."""
+    out: list[str] = []
+    seen_flow = False
+    for line in flow_lines:
+        text = str(line)
+        if not seen_flow:
+            seen_flow = bool(text.strip())
+            out.append(line)
+            continue
+        is_header = bool(text.strip()) and not _FLOW_STEP_LINE_RE.match(text)
+        if is_header and out and out[-1].strip():
+            out.append("")
+        out.append(line)
+    return out
 
 
 def document_flow_index(flow_lines: Sequence[str], diagram_name: str) -> tuple[str, ...]:

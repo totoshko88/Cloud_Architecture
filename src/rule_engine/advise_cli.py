@@ -211,6 +211,7 @@ def advise(spec: DiagramSpec) -> dict:
             "order": "manual",
             "report": ["auto-order: skipped (order: manual)"],
             "entry_face_suggestions": entry_face_suggestions(placed),
+            "drop_edge_advice": drop_edge_advice(placed),
         }
     placed = layout(spec)
     return {
@@ -218,6 +219,74 @@ def advise(spec: DiagramSpec) -> dict:
         "order": spec.order,
         "report": list(placed.order_report),
         "entry_face_suggestions": entry_face_suggestions(placed),
+        "drop_edge_advice": drop_edge_advice(placed),
+    }
+
+
+def drop_edge_advice(placed) -> dict | None:
+    """Rank the edges to drop when a diagram is over the crossing hard cap
+    (1.22.0, research 44 item 6).
+
+    The cap is lint-only (``crossings > HARD_CROSSING_RATIO x routable edges``
+    plus the cross-band headroom, an ERROR on a landscape); the layout never
+    drops an edge, the author does. Returns ``None`` when the placed diagram is
+    within the cap. Otherwise: ``edges`` ranks every edge that takes part in a
+    crossing pair by the number of pairs it is in (descending, id ascending),
+    ``alone_under_cap`` lists the edges whose removal alone clears the cap, and
+    ``plan`` is a greedy drop sequence (highest remaining crossing count first)
+    that ends under the cap. Read-only: removal is modelled by deleting the
+    edge's crossing pairs, not by re-routing, so the real count after a drop can
+    differ. A dropped step also needs its Flow line marked ``(not drawn)``."""
+    from rule_engine import geometry as _geo
+    from rule_engine.drawio_model import parse_drawio
+    from rule_engine.layout.repair import _serialize_candidate
+
+    try:
+        xml = _serialize_candidate(placed)
+        geo = _geo.build_geometry(parse_drawio(xml, path="<advise>.drawio")[0])
+    except Exception:  # pragma: no cover - advisory, never fatal
+        return None
+    _crossings, n_edges, pairs = _geo.edge_crossing_stats(geo)
+    return _drop_plan(pairs, n_edges, _geo.cross_band_edge_ids(geo))
+
+
+def _drop_plan(
+    pairs: Sequence[tuple[str, str]], n_edges: int, cross_band: frozenset | set
+) -> dict | None:
+    """Pure part of :func:`drop_edge_advice` (testable without a layout)."""
+    from rule_engine import geometry as _geo
+
+    ratio = _geo.HARD_CROSSING_RATIO
+
+    def over(live: Sequence[tuple[str, str]], edges: int) -> bool:
+        headroom = sum(1 for a, b in live if a in cross_band or b in cross_band)
+        return len(live) > ratio * edges + headroom
+
+    def degrees(live: Sequence[tuple[str, str]]) -> list[tuple[str, int]]:
+        deg: dict[str, int] = {}
+        for a, b in live:
+            deg[a] = deg.get(a, 0) + 1
+            deg[b] = deg.get(b, 0) + 1
+        return sorted(deg.items(), key=lambda kv: (-kv[1], kv[0]))
+
+    if n_edges == 0 or not over(pairs, n_edges):
+        return None
+    ranked = degrees(pairs)
+    alone = [e for e, _ in ranked if not over([p for p in pairs if e not in p], n_edges - 1)]
+    live = list(pairs)
+    edges_left = n_edges
+    plan: list[str] = []
+    while live and over(live, edges_left):
+        victim = degrees(live)[0][0]
+        plan.append(victim)
+        live = [p for p in live if victim not in p]
+        edges_left -= 1
+    return {
+        "crossings": len(pairs),
+        "routable_edges": n_edges,
+        "edges": [{"edge": e, "crossing_pairs": d} for e, d in ranked],
+        "alone_under_cap": alone,
+        "plan": plan,
     }
 
 
@@ -332,6 +401,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  {line}")
             for s in rec.get("entry_face_suggestions", ()):
                 print(f"  end-to-end-merge {s['pair']}: {s['hint']}")
+            adv = rec.get("drop_edge_advice")
+            if adv:
+                print(
+                    f"  over the crossing hard cap ({adv['crossings']} crossings, "
+                    f"{adv['routable_edges']} edges); edges by crossing pairs:"
+                )
+                for item in adv["edges"]:
+                    print(f"    {item['edge']}: {item['crossing_pairs']}")
+                print(f"  alone under cap if dropped: {', '.join(adv['alone_under_cap']) or '-'}")
+                print(f"  greedy drop plan: {', '.join(adv['plan'])}")
     return 0
 
 
