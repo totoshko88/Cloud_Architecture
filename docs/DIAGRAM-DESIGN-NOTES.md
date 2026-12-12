@@ -25,7 +25,7 @@ The `summary_of` value is resolved against the landscape's own directory; a link
 file that is not there is the `summary-of-unresolved` WARNING. `rule-engine-draw --type landscape` writes the paired summary beside the landscape
 (`<stem>` with `landscape` replaced by `summary`, else `<stem>-summary`; `--no-summary` opts
 out), so a generated pair resolves. The summary is the existing `summary` type drawn from the
-same Snapshot: the first 12 role-bearing resources in lane order, not a count per group.
+same Snapshot. Up to 12 role-bearing resources it draws one node each; above that it draws one node per group (role, else lane and scope, else lane) labelled `<group> (<count>)` and its first two members, so no resource is dropped (1.21.0; `simple` still keeps the first 12).
 
 ## Icon fidelity is a data problem, not a per-diagram edit
 

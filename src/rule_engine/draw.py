@@ -402,6 +402,8 @@ def spec_from_snapshot(
       :class:`SnapshotSplitRequired` with **no spec emitted**.
     * ``simple`` / ``summary`` — the in-scope subset, capped at the ``flow`` node
       budget (12); the first 12 role-bearing resources by the same stable order.
+      A ``summary`` over that budget is instead grouped, one node per group
+      (:func:`_group_resources`), so every resource is represented (1.21.0).
 
     ``topology`` (1.19.0, optional, ``simple`` / ``summary`` / ``landscape`` /
     ``dataflow`` only) is the ``{containers, members}`` mapping that
@@ -480,9 +482,16 @@ def spec_from_snapshot(
         ),
     )
 
-    if not is_landscape:
-        # simple / summary: the in-scope subset, capped at the flow node budget.
+    grouped_summary = diagram_type == "summary" and len(ordered) > _FLOW_NODE_BUDGET
+    if not is_landscape and not grouped_summary:
+        # simple (and a summary that already fits): the in-scope subset, capped
+        # at the flow node budget.
         ordered = ordered[:_FLOW_NODE_BUDGET]
+
+    if grouped_summary:
+        return _grouped_summary_spec(
+            provider, boundary_id, region, diagram_type, ordered, relationships, topology
+        )
 
     # Build nodes with a per-lane slot counter (assigned in stable order) and a
     # unique, deterministic id per node.
@@ -551,6 +560,158 @@ def spec_from_snapshot(
         flow_lines=(),
         title=title,
         container_captions=captions,
+    )
+
+
+#: Longest member line of a grouped-summary label (chars), the same caption
+#: width a drawn slug label keeps (``draw_cli._SLUG_LINE_CHARS``).
+_GROUP_MEMBER_CHARS = 18
+
+
+def _group_label(family: str, count: int, members: Sequence[str]) -> str:
+    """``<family> (<n>)<br><member>, <member>`` for a grouped-summary node.
+
+    Stays inside the ``node-label-length`` cap (4 words, 40 chars): the family is
+    one hyphenated token, so the head is two words and at most two members
+    follow, joined while the line fits ``_GROUP_MEMBER_CHARS``. The first member
+    is cut to that width when it alone is longer. ``members`` arrive already in
+    the stable (lane, identity) order, so the label is deterministic."""
+    line = ""
+    for member in members[:2]:
+        text = f"{line}, {member}" if line else member
+        if len(text) > _GROUP_MEMBER_CHARS:
+            if not line:
+                line = member[:_GROUP_MEMBER_CHARS].rstrip("-")
+            break
+        line = text
+    return f"{family} ({count})<br>{line}"
+
+
+def _group_resources(
+    ordered: Sequence[tuple[Mapping[str, Any], str]],
+) -> list[tuple[str, str, str, list[tuple[Mapping[str, Any], str]]]]:
+    """Group role-bearing resources into at most ``_FLOW_NODE_BUDGET`` groups.
+
+    Returns ``(group id, lane, family, members)`` tuples, ``members`` being the
+    ``(resource, role)`` pairs in the input (stable) order. The finest key that
+    fits the budget wins: ``(lane, role)``, else ``(lane, scope)``, else the lane
+    alone (at most eight groups). Every resource lands in exactly one group, so
+    nothing is dropped. Group ids are ``grp-<key>``, unique by construction."""
+    from rule_engine.layout.base import ROLE_SCOPE
+
+    def key_role(pair: tuple[Mapping[str, Any], str]) -> tuple[str, ...]:
+        return (lane_of(pair[1]), pair[1])
+
+    def key_scope(pair: tuple[Mapping[str, Any], str]) -> tuple[str, ...]:
+        return (lane_of(pair[1]), ROLE_SCOPE.get(pair[1], "regional"))
+
+    def key_lane(pair: tuple[Mapping[str, Any], str]) -> tuple[str, ...]:
+        return (lane_of(pair[1]),)
+
+    for keyer in (key_role, key_scope, key_lane):
+        grouped: dict[tuple[str, ...], list[tuple[Mapping[str, Any], str]]] = {}
+        for pair in ordered:
+            grouped.setdefault(keyer(pair), []).append(pair)
+        if len(grouped) <= _FLOW_NODE_BUDGET:
+            break
+    out = []
+    for key, members in grouped.items():  # insertion order == stable (lane, identity) order
+        family = key[1] if keyer is key_role else "-".join(key)
+        out.append(
+            (f"grp-{'-'.join(_slug(k) for k in key)}", key[0], family.replace("_", "-"), members)
+        )
+    return out
+
+
+def _grouped_summary_spec(
+    provider: str,
+    boundary_id: str,
+    region: str,
+    diagram_type: str,
+    ordered: Sequence[tuple[Mapping[str, Any], str]],
+    relationships: Sequence[Mapping[str, Any]] | None,
+    topology: Mapping[str, Any] | None,
+) -> DiagramSpec:
+    """A ``summary`` of a Snapshot with more resources than the flow budget.
+
+    One node per group (:func:`_group_resources`), labelled with its count and
+    its first members, so every resource is represented (1.21.0; before, only
+    the first 12 were drawn). A relationship is re-pointed at its endpoints'
+    groups; one inside a group is dropped and parallel ones collapse to the
+    first, so no edge is invented. A topology member list is re-pointed the same
+    way when all of a group's resources share one container (shortcut: a group
+    that spans containers falls to the region box; upgrade by splitting groups
+    by container)."""
+    groups = _group_resources(ordered)
+    slot_by_lane: dict[str, int] = {}
+    nodes: list[NodeSpec] = []
+    labels: list[tuple[str, str]] = []
+    group_of: dict[str, str] = {}
+    for gid, lane, family, members in groups:
+        slot = slot_by_lane.get(lane, 0)
+        slot_by_lane[lane] = slot + 1
+        roles = sorted({r for _, r in members})
+        role = max(roles, key=lambda r: (sum(1 for _, m in members if m == r), r))
+        nodes.append(NodeSpec(id=gid, role=role, lane=lane, region="", slot=slot))
+        idents = [_resource_identity(res) for res, _ in members]
+        labels.append((gid, _group_label(family, len(members), [_slug(i) for i in idents])))
+        for ident in idents:
+            group_of.setdefault(ident, gid)
+            group_of.setdefault(_slug(ident), gid)
+
+    rels: list[Mapping[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for rel in relationships or ():
+        if not isinstance(rel, Mapping):
+            continue
+        src = group_of.get(str(rel.get("source")))
+        dst = group_of.get(str(rel.get("target")))
+        if src is None or dst is None or src == dst or (src, dst) in seen:
+            continue
+        seen.add((src, dst))
+        rels.append({**rel, "source": src, "target": dst})
+    edges = _edges_from_relationships(rels, {n.id for n in nodes})
+
+    containers: tuple[ContainerSpec, ...] = (
+        ContainerSpec(
+            id="boundary-account", kind="account", region="", parent=None, label_key="account"
+        ),
+    )
+    captions: tuple[tuple[str, str], ...] = ()
+    if topology is not None:
+        homes: dict[str, set[str]] = {}
+        listed: dict[str, int] = {}
+        raw = topology.get("members", [])
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, Mapping):
+                continue
+            home = group_of.get(str(item.get("node", "")))
+            if home is not None:
+                homes.setdefault(home, set()).add(str(item.get("container", "")))
+                listed[home] = listed.get(home, 0) + 1
+        sizes = {gid: len(members) for gid, _lane, _family, members in groups}
+        regrouped = {
+            **topology,
+            "members": [
+                {"node": gid, "container": next(iter(cs))}
+                for gid, cs in sorted(homes.items())
+                if len(cs) == 1 and listed.get(gid) == sizes[gid]
+            ],
+        }
+        nodes, containers, captions = _apply_topology(nodes, containers, regrouped, region)
+
+    diagram_id = f"{provider}-{_slug(boundary_id)}-{diagram_type}"
+    return DiagramSpec(
+        diagram_id=diagram_id,
+        diagram_name=diagram_id,
+        axis="left-right",
+        nodes=tuple(nodes),
+        edges=edges,
+        containers=containers,
+        flow_lines=(),
+        title=f"{provider} {diagram_type} — {boundary_id} / {region}",
+        container_captions=captions,
+        node_labels=tuple(labels),
     )
 
 

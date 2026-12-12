@@ -215,6 +215,13 @@ def _label_of(node_spec) -> str:
     return _wrap_slug(label)
 
 
+def _labels_of(spec) -> dict[str, str]:
+    """``{node id: display label}``: a label the spec carries (a grouped summary
+    node, 1.21.0) wins over the slug of the node id."""
+    given = dict(getattr(spec, "node_labels", ()) or ())
+    return {n.id: given.get(n.id) or _label_of(n) for n in spec.nodes}
+
+
 #: Longest caption line (chars) of a drawn slug label (1.13.0). 18 x 7.0px =
 #: 126px, so the caption overhangs its 78px icon by 24px a side — inside the one
 #: CONTAINER_PAD (30) every container keeps, never across the border
@@ -390,7 +397,7 @@ def _nodes_from(placed: PlacedDiagram, renderers: dict[str, Any]) -> list[Node]:
     # the render Node so it is emitted as an ``external=1`` token the
     # ``scope-placement`` lint reads. Unset -> False -> no token (byte-inert).
     external_of = {n.id: bool(getattr(n, "external", False)) for n in placed.spec.nodes}
-    label_of = {n.id: _label_of(n) for n in placed.spec.nodes}
+    label_of = _labels_of(placed.spec)
     return [
         Node(
             id=n.id,
@@ -515,7 +522,7 @@ def build_drawio(
     spec = spec_from_snapshot(snapshot_dir, provider, diagram_type, relationships, topology)
     # 1.10.7: hand the engine the labels this skin will draw, so the Flow/Legend
     # clears a long slug caption that overhangs the rightmost icon.
-    spec = dataclasses.replace(spec, node_labels=tuple((n.id, _label_of(n)) for n in spec.nodes))
+    spec = dataclasses.replace(spec, node_labels=tuple(_labels_of(spec).items()))
     # 1.11.0 WS5: surface the spec's assumptions before drawing. Read-only.
     _assumptions = clarify_gate(spec, assume, sink=assumption_sink)
     if _assumptions and assume == "auto":
