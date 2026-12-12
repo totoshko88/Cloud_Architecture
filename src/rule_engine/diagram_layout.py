@@ -298,6 +298,10 @@ _OVERLAY_SHAPE = {
     # still claimed a red dashed box: a missing guardrail looked deployed.
     "spec-required-not-deployed": "dashed=1;dashPattern=6 3",
     "observability-overlay": "dashed=0",
+    # 1.21.0 (FB-FDE-16): a node that MAY BE ABSENT in a given deployment.
+    # A short-dash outline, distinct from every pattern above and from
+    # ``unconfirmed`` (which means "not verified", not "optional").
+    "optional": "dashed=1;dashPattern=3 5",
 }
 
 #: Ring stroke per overlay term (1.14.0). A term not listed uses the neutral
@@ -328,7 +332,13 @@ OVERLAY_LEGEND_LINES = {
     "no-known-caller": "no known caller = upstream caller not in inventory (dotted-dashed outline); the cluster's inbound edge is unknown, not missing",
     "spec-required-not-deployed": "spec-required-not-deployed = required by the spec, not deployed (red dashed outline)",
     "observability-overlay": "observability-overlay = observability finding (blue solid outline)",
+    "optional": "optional = may be absent in a given deployment (short-dashed outline)",
 }
+
+
+#: Legend line for a drawn :class:`Callout` (1.21.0); ``build_diagram`` appends it
+#: when ``callouts`` is non-empty and the Legend does not name the term yet.
+CALLOUT_LEGEND_LINE = "callout = explanatory note (text box); not a node"
 
 
 #: The overlay RING (1.13.0): ``dashed=1`` on an ``image;`` cell has no stroke
@@ -1670,6 +1680,7 @@ def _wrap_node_captions(
     nodes: Sequence[Node],
     boundaries: Sequence[Boundary],
     max_lines: int,
+    band_groups: Sequence[tuple[str, Sequence[str]]] = (),
 ) -> list[Node]:
     """Wrap a node label wider than its enclosing boundary onto <= ``max_lines``
     lines (1.13.0 phase 3, item 7b).
@@ -1683,6 +1694,17 @@ def _wrap_node_captions(
     from rule_engine.text_metrics import caption_text_width
 
     label_font = font_px_of(_LABEL_STYLE)
+    # 1.21.0 (consolidated item 10): a band-group box is a holder too. Its width
+    # before caption growth is the member icon span plus a pad each side, so a
+    # caption wider than that wraps instead of printing across the group box.
+    group_w: dict[str, float] = {}
+    by_id = {n.id: n for n in nodes}
+    for _label, members in band_groups:
+        ms = [by_id[m] for m in members if m in by_id]
+        if ms:
+            w_g = max(m.x for m in ms) + ICON_SIZE - min(m.x for m in ms) + 2 * _BAND_GROUP_PAD
+            for m in ms:
+                group_w[m.id] = min(group_w.get(m.id, w_g), w_g)
 
     def _holder_width(n: Node) -> float | None:
         holders = [
@@ -1693,9 +1715,10 @@ def _wrap_node_captions(
             and b.y <= n.y
             and n.y + ICON_SIZE <= b.y + b.h
         ]
-        if not holders:
-            return None
-        return min(b.w for b in holders)
+        widths: list[float] = [b.w for b in holders]
+        if n.id in group_w:
+            widths.append(group_w[n.id])
+        return min(widths) if widths else None
 
     out: list[Node] = []
     for n in nodes:
@@ -1852,6 +1875,32 @@ _BAND_GROUP_PAD = 20
 _BAND_GROUP_CAPTION = 28
 
 
+def _caption_half(label: str | None, font_px: float) -> float:
+    """Half the width of the widest line of a node caption."""
+    from rule_engine.text_metrics import caption_text_width
+
+    lines = (label or "").split("<br>")
+    return max(caption_text_width(ln, font_px=font_px) for ln in lines) / 2
+
+
+def _readable_caption_style(style: str) -> str:
+    """Darken a group style's ``fontColor`` to >= 4.5:1 on its backdrop (1.21.0).
+
+    The stroke keeps the brand colour; only the caption text moves (the same
+    rule the container styles follow). The backdrop is the style's concrete
+    ``fillColor``, else white. A style with no ``fontColor``, an unparsable
+    colour or a passing colour is returned unchanged (byte-inert)."""
+    from rule_engine.contrast import darken_to_contrast, parse_color
+
+    tokens = dict(t.split("=", 1) for t in style.split(";") if "=" in t)
+    font = tokens.get("fontColor")
+    if not font or parse_color(font) is None:
+        return style
+    backdrop = parse_color(tokens.get("fillColor")) or (255, 255, 255)
+    fixed = darken_to_contrast(font, backdrop)
+    return style if fixed == font else style.replace(f"fontColor={font}", f"fontColor={fixed}", 1)
+
+
 def band_group_cells(
     groups: Sequence[tuple[str, Sequence[str]]],
     nodes: Sequence[Node],
@@ -1881,9 +1930,18 @@ def band_group_cells(
         if not boxes:
             continue
         style = styles.get(f"bandgroup-{gi}") or styles.get(label) or _FLOW_GROUP_STYLE
-        x0 = min(n.x for n in boxes) - _BAND_GROUP_PAD
+        style = _readable_caption_style(style)
+        # 1.21.0 (item 10): the box also encloses each member's caption at its
+        # real width (centred under the icon), so a caption wider than its icon
+        # no longer pokes out (lint ``caption-outside-container``).
+        span_l = [min(n.x, n.x + ICON_SIZE / 2 - _caption_half(n.label, node_font)) for n in boxes]
+        span_r = [
+            max(n.x + ICON_SIZE, n.x + ICON_SIZE / 2 + _caption_half(n.label, node_font))
+            for n in boxes
+        ]
+        x0 = min(span_l) - _BAND_GROUP_PAD
         y0 = min(n.y for n in boxes) - _BAND_GROUP_PAD - _BAND_GROUP_CAPTION
-        x1: float = max(n.x + ICON_SIZE for n in boxes) + _BAND_GROUP_PAD
+        x1: float = max(span_r) + _BAND_GROUP_PAD
         y1 = (
             max(n.y + ICON_SIZE + caption_band(n.label, font_px=node_font) for n in boxes)
             + _BAND_GROUP_PAD
@@ -2614,7 +2672,7 @@ def build_diagram(
     # the caller shortening it by hand. A no-op (byte-identical) when
     # ``node_caption_wrap`` is 0 (the default) or no label overhangs.
     if node_caption_wrap and node_caption_wrap >= 2:
-        nodes = _wrap_node_captions(nodes, boundaries, node_caption_wrap)
+        nodes = _wrap_node_captions(nodes, boundaries, node_caption_wrap, band_groups)
     # 1.10.12 WS6: a boundary narrower than its caption grows right into free
     # space or wraps the caption (a no-op on layout() output, which is fitted).
     boundaries = fit_boundary_captions(
@@ -2646,6 +2704,7 @@ def build_diagram(
         "title_mode": title_mode,
         "flow_xy": flow_xy,
         "legend_xy": legend_xy,
+        "has_callouts": bool(callouts),
     }
     pinned = (
         frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
@@ -3211,6 +3270,14 @@ def _edge_slots(
     return slots, masked
 
 
+def _with_callout_line(legend_body: Sequence[str], has_callouts: bool) -> tuple[str, ...]:
+    """1.21.0: a drawn callout is an ``overlay=callout`` cell, so the Legend must
+    name the term (``overlay-legend-coverage``); add the standard line if absent."""
+    if has_callouts and not any(line.split("=")[0].strip() == "callout" for line in legend_body):
+        return (*legend_body, CALLOUT_LEGEND_LINE)
+    return tuple(legend_body)
+
+
 def _assemble_document(
     *,
     diagram_id: str,
@@ -3239,6 +3306,7 @@ def _assemble_document(
     title_mode: str = "visible",
     flow_xy: tuple[int, int] | None = None,
     legend_xy: tuple[int, int] | None = None,
+    has_callouts: bool = False,
 ) -> str:
     """Emit the ``.drawio`` document for already-routed edges (no hygiene)."""
     nodes = _overlay_labelled(nodes)
@@ -3418,6 +3486,7 @@ def _assemble_document(
         if legend_lines is None
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
+    legend_body = _with_callout_line(legend_body, has_callouts)
     flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot

@@ -111,6 +111,10 @@ def legend_clear_right(spec, nodes, containers) -> float:
             continue
         rights.append(box.right)
         rights.append(_geo.node_caption_box(box, labels.get(n.id, "")).right)
+    if getattr(spec, "callouts", ()):  # 1.21.0: the note column is cleared too
+        from .callouts import callout_boxes
+
+        rights.extend(b.right for b in callout_boxes(spec, nodes, containers, max(rights)).values())
     return max(rights)
 
 
