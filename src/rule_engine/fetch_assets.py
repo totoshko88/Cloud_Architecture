@@ -36,6 +36,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import sys
 import tarfile
 import tempfile
@@ -130,11 +131,12 @@ def default_opener() -> urllib.request.OpenerDirector:
 # Bounded retry for transient network failures
 # ---------------------------------------------------------------------------
 
-# 4 attempts, deterministic exponential backoff (no jitter): sleeps of 2s, 4s,
-# 8s between them, 14s of waiting in the worst case. Pins, hash checks and the
+# 4 attempts, deterministic exponential backoff (no jitter): sleeps of 5s, 15s,
+# 45s between them, 65s of waiting in the worst case (a CDN blip lasting a few
+# seconds failed three CI jobs in a row at the former 2s/4s/8s schedule). Pins, hash checks and the
 # HTTPS-only rule are untouched: only the transfer itself is retried.
 RETRY_ATTEMPTS = 4
-RETRY_BASE_DELAY = 2.0
+RETRY_BASE_DELAY = 5.0
 
 _T = TypeVar("_T")
 
@@ -154,7 +156,8 @@ def _is_transient(exc: BaseException) -> bool:
         | ConnectionError
         | TimeoutError
         | socket.gaierror
-        | http.client.IncompleteRead,
+        | ssl.SSLError
+        | http.client.HTTPException,
     )
 
 
@@ -176,7 +179,7 @@ def _with_retry(
         except Exception as exc:
             if n >= attempts or not _is_transient(exc):
                 raise
-            delay = RETRY_BASE_DELAY * 2 ** (n - 1)
+            delay = RETRY_BASE_DELAY * 3 ** (n - 1)
             print(
                 f"  [{provider}] transient error, retrying (attempt {n}/{attempts} failed, "
                 f"waiting {delay:g}s): {exc}",
