@@ -83,6 +83,7 @@ from rule_engine.geometry.collinear import (
     check_edge_crosses_own_label,
     collinear_edge_findings,
     collinear_edge_pairs,
+    fan_trunk_long_runs,
 )
 from rule_engine.geometry.containers import (
     _BORDER_RIDE_MIN_LEN,
@@ -120,6 +121,7 @@ from rule_engine.geometry.containers import (
     check_geometric_containment,
     check_grid_alignment,
     check_legend_boundary_coverage,
+    check_node_caption_over_container_caption,
     check_node_connectivity,
     check_node_overlap,
     check_scope_placement,
@@ -160,6 +162,7 @@ from rule_engine.geometry.edges import (
     check_legend_placement,
     check_parallel_trunks,
     check_port_bunching,
+    check_route_wraps,
     check_structural_integrity,
     distribute_ports,
     offset_parallel_trunks,

@@ -197,3 +197,62 @@ def check_edge_crosses_own_label(geo: DiagramGeometry) -> list[tuple[str, str]]:
             if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
                 out.append((e.id, nid))
     return sorted(set(out))
+
+
+#: FB-HM-12: a fan-out / fan-in trunk is exempt from ``collinear`` only while its
+#: parallel legs run together for a short stretch. Longer than this (px) the two
+#: sources read as one line (``fan-trunk-long``).
+FAN_TRUNK_MAX_RUN = 6 * GRID
+
+
+def fan_trunk_long_runs(
+    geo: DiagramGeometry,
+    polys: dict[str, list[Point]] | None = None,
+) -> list[tuple[str, str, float]]:
+    """Return ``(edge_a, edge_b, run_px)`` (ids sorted) for same-node trunk pairs
+    that :func:`collinear_edge_findings` exempts but whose parallel legs lie
+    side by side (under ``COLLINEAR_OFFSET`` apart) for more than
+    :data:`FAN_TRUNK_MAX_RUN` (FB-HM-12).
+
+    Two sources entering one face of a shared target 14px apart over most of the
+    canvas pass the same-face trunk exemption yet read as one line, the problem
+    ``cross-source-overlap`` names for unrelated edges. Lint-only: the engine's
+    repair passes read :func:`collinear_edge_findings`, which is unchanged."""
+    if polys is None:
+        polys = {e.id: pl for e in geo.edges if len(pl := edge_polyline(geo, e)) >= 2}
+    by_id = {e.id: e for e in geo.edges}
+    legs: list[tuple[str, str, float, float, float, Point, Point]] = []
+    for eid, poly in polys.items():
+        for p, q in zip(poly, poly[1:], strict=False):
+            ax = leg_axis(p, q)
+            if ax == "H" and abs(q[0] - p[0]) >= COLLINEAR_MIN_LEN:
+                legs.append((eid, "H", p[1], min(p[0], q[0]), max(p[0], q[0]), p, q))
+            elif ax == "V" and abs(q[1] - p[1]) >= COLLINEAR_MIN_LEN:
+                legs.append((eid, "V", p[0], min(p[1], q[1]), max(p[1], q[1]), p, q))
+    found: dict[tuple[str, str], float] = {}
+    for i, a in enumerate(legs):
+        for b in legs[i + 1 :]:
+            if a[0] == b[0] or a[1] != b[1] or abs(a[2] - b[2]) >= COLLINEAR_OFFSET:
+                continue
+            run = min(a[4], b[4]) - max(a[3], b[3])
+            if run <= FAN_TRUNK_MAX_RUN:
+                continue
+            if any(
+                abs(pa[0] - pb[0]) < AXIS_EPS and abs(pa[1] - pb[1]) < AXIS_EPS
+                for pa in (a[5], a[6])
+                for pb in (b[5], b[6])
+            ):
+                continue  # the legs join at one point: the shared stub into the node
+            ea, eb = by_id.get(a[0]), by_id.get(b[0])
+            if ea is None or eb is None:
+                continue
+            shared = {ea.source, ea.target} & {eb.source, eb.target}
+            same_end = any(
+                (ea.source == n and eb.source == n) or (ea.target == n and eb.target == n)
+                for n in sorted(shared)
+            )
+            if not same_end:
+                continue  # an unrelated pair is collinear_edge_findings' business
+            lo, hi = sorted((a[0], b[0]))
+            found[(lo, hi)] = max(found.get((lo, hi), 0.0), run)
+    return [(k[0], k[1], v) for k, v in sorted(found.items())]
