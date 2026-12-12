@@ -672,6 +672,22 @@ def _overlay_coverage(
     )
 
 
+def _in_parent_cycle(cells: Mapping[str, Any], cid: str) -> bool:
+    """True when walking ``parent=`` from ``cid`` revisits a cell (a cycle is a
+    structural defect the geometry parser reports, not a missing container)."""
+    seen: set[str] = set()
+    cur = cid
+    while cur in cells:
+        if cur in seen:
+            return True
+        seen.add(cur)
+        nxt = cells[cur].parent
+        if nxt is None:
+            return False
+        cur = nxt
+    return False
+
+
 def _unrecognised_containers(cells: Mapping[str, Any], boundary_ids: set[str]) -> list[str]:
     """Ids of vertices that own a labelled child vertex yet are not containers.
 
@@ -684,6 +700,8 @@ def _unrecognised_containers(cells: Mapping[str, Any], boundary_ids: set[str]) -
     owners: dict[str, None] = {}
     for cid, cell in cells.items():
         parent = cell.parent
+        if _in_parent_cycle(cells, cid):
+            continue
         if (
             cell.vertex
             and cell.label

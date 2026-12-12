@@ -125,3 +125,21 @@ def test_recognised_container_is_not_reported(tmp_path):
     f.write_text(text, encoding="utf-8")
     rules = {x["rule"] for a in parse_artifacts(str(f)) for x in lint(a)["findings"]}
     assert "container-style-unrecognised" not in rules
+
+
+def test_parent_cycle_is_not_reported_as_unrecognised_container(tmp_path):
+    cell = (
+        '<mxCell id="{i}" value="{v}" style="rounded=0;" vertex="1" parent="{p}">'
+        '<mxGeometry x="40" y="40" width="78" height="78" as="geometry"/></mxCell>'
+    )
+    xml = (
+        '<mxfile><diagram name="c" id="c"><mxGraphModel gridSize="10"><root>'
+        '<mxCell id="0"/><mxCell id="1" parent="0"/>'
+        + cell.format(i="alpha", v="Alpha", p="beta")
+        + cell.format(i="beta", v="Beta", p="alpha")
+        + "</root></mxGraphModel></diagram></mxfile>"
+    )
+    f = tmp_path / "cycle.drawio"
+    f.write_text(xml, encoding="utf-8")
+    rules = {x["rule"] for a in parse_artifacts(str(f)) for x in lint(a)["findings"]}
+    assert "container-style-unrecognised" not in rules
