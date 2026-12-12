@@ -105,6 +105,25 @@ TITLE_RE = re.compile(
     r"(?P<region>\S+) \| (?P<date>\d{4}-\d{2}-\d{2}) \| v(?P<n>[1-9]\d*)$"
 )
 
+# Design-time title (1.21.0, FB-HM5-1): a diagram of a system that is not
+# deployed yet has no account boundary or region, so a companion that declares
+# ``design_time: true`` may title it ``<provider> <workload> | <date> | vN``. The
+# boundary / region part stays accepted (the full form still matches); the date
+# and the version are required exactly as in :data:`TITLE_RE`. Only used when
+# the companion opts in, so a live diagram's title is never relaxed.
+DESIGN_TITLE_RE = re.compile(
+    r"^(?P<provider>\S+) (?P<workload>.+?)"
+    r"(?: — (?P<boundary>.+?) / (?P<region>[^|]+?))?"
+    r" \| (?P<date>\d{4}-\d{2}-\d{2}) \| v(?P<n>[1-9]\d*)$"
+)
+
+
+def _design_time(fm: dict[str, Any] | None) -> bool:
+    """True when the companion frontmatter sets ``design_time: true``."""
+    v = (fm or {}).get("design_time")
+    return v is True or (isinstance(v, str) and v.strip().lower() == "true")
+
+
 # The draw.io root-layer id and the boundary/text cell classifiers come from
 # rule_engine.constants (shared with geometry.build_geometry), so the C4
 # container-detection rule cannot drift. _ROOT_LAYER_ID is imported above.
@@ -417,6 +436,7 @@ def _load_companion_frontmatter(
 
 def _scan_legend_flow_title(
     cells: Mapping[str, Cell],
+    design_time: bool = False,
 ) -> tuple[list[str] | None, list[str], str | None, str | None]:
     """Find the Legend lines, aggregated Flow lines and the title cell (label, id)."""
     # Structural Legend and title detection (honest-gates R1.11, R1.12). The
@@ -449,7 +469,7 @@ def _scan_legend_flow_title(
             else:
                 flow_legend_lines.extend(ln for ln in col_lines if ln.casefold() != _FLOW_HEADING)
         if title_cell is None:
-            match = TITLE_RE.match(cell.label)
+            match = (DESIGN_TITLE_RE if design_time else TITLE_RE).match(cell.label)
             if match:
                 try:
                     date.fromisoformat(match.group("date"))
@@ -675,7 +695,11 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     }
     node_container_parents = {_ROOT_LAYER_ID} | boundary_ids
 
-    legend_lines, flow_legend_lines, title_cell, title_cell_id = _scan_legend_flow_title(cells)
+    companion = _companion_path(path)
+    fm, companion_parse_failed = _load_companion_frontmatter(companion)
+    legend_lines, flow_legend_lines, title_cell, title_cell_id = _scan_legend_flow_title(
+        cells, _design_time(fm)
+    )
 
     has_legend = legend_lines is not None
 
@@ -738,9 +762,6 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # (reliable YAML), read through the shared kb_validator loader. A companion
     # that exists but fails to parse makes this artifact carry a ``parse-error``
     # rather than silently defaulting to ``flow`` (design §2 / R2.5).
-    companion = _companion_path(path)
-    fm, companion_parse_failed = _load_companion_frontmatter(companion)
-
     # 1.13.0: a ``flow_steps='document'`` diagram draws only an index Flow cell
     # pointing at the companion; a diagram with no Flow cell may keep its steps
     # there too. Read them so flow-legend / flow-step-undrawn judge the real

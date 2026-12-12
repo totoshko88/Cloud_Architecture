@@ -77,6 +77,7 @@ rejected with a `frontmatter` finding that **names the offending key**.
 |---|---|---|
 | `change_log` | no | List of `{date, note}` entries; each `date` an ISO 8601 calendar date `YYYY-MM-DD` |
 | `external_refs` | no | List of external references (URLs or citations) |
+| `design_time` | no | `true` for a diagram of a system not yet deployed; lets the title omit the boundary / region (`title-versioned`) |
 
 Value rules, restated for precision:
 

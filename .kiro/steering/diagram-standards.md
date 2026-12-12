@@ -360,7 +360,21 @@ It costs one full layout per candidate (about 40 s each on 27 nodes), so it is
 opt-in; `PlacedDiagram.order_report` names the chosen order and the rows to
 copy into the spec, and `PlacedDiagram.spec` carries them, so a builder can
 freeze the result. Groups must own disjoint `band_row` sets and a group with a
-`pinned` member keeps its position. **Org-level services** (IAM Identity Center, AWS Organizations
+`pinned` member keeps its position. **Column order and notes (1.21.0).**
+`DiagramSpec.band_columns` (opt-in, `(group_id, (node_id, ...))` pairs) fixes
+the left-to-right order of the listed members of a group within each of its
+`band_row`s, the others following by `slot`; `band_order="auto"` never changes
+it. A plain `on-premises` row (external nodes in no container) is drawn one pad
+below the account when the spec has a south band, instead of inside it. A band-group box
+encloses each member caption at its real width, and `build_diagram(
+node_caption_wrap=N)` wraps a caption wider than its group box. A note that
+explains a node or container is a `DiagramSpec.callouts` entry
+`CalloutSpec(id, text, anchor)`: no coordinate; `layout` stacks the notes in a
+column right of everything drawn (each at its anchor's height) and clears
+`Flow` / `Legend` past it, `placed_callouts(placed)` gives the cells for
+`build_diagram(callouts=...)`, and the Legend gains the `callout` line. The
+column is outside every container and node but is not a solver obstacle.
+**Org-level services** (IAM Identity Center, AWS Organizations
 and their equivalents) are not account resources: draw them in a separate
 **"AWS Organization / management account"** boundary, or keep them in the
 account with a marker/`callout` that names their real scope — never silently
@@ -422,6 +436,7 @@ WARNING). The canonical vocabulary:
 | Ops / observability service, not a data-flow step | dotted node outline | — (never repaint a pack glyph) | `supporting` |
 | Tentative / inventory-unbacked (node OR edge) | long-gap dashed outline / dashed edge | — (never repaint a pack glyph) | `unconfirmed` |
 | No known caller (upstream not in inventory) | dotted-dashed node outline | — (never repaint a pack glyph) | `no-known-caller` |
+| May be absent in a given deployment | short-dashed node outline | — (never repaint a pack glyph) | `optional` |
 | Explanatory annotation | text callout box | — | `callout` |
 | New in version N | badge on node | — | 🆕 |
 | Changed in version N | badge on node | — | 🔄 |
@@ -463,6 +478,8 @@ sanctioned `node-connectivity` exemption for such a node and is left out of
 **A `supporting` node carries no data edge (1.13.0 phase 3).** An edge into or out of a `supporting` node with a numbered marker or any other non-empty label (other than `peering` / `callout`) is a data edge; `supporting-data-edges` reports it, an **ERROR on a landscape** and a WARNING on a flow. Draw the relationship as a callout, or drop the overlay when the node is a real step.
 
 **`unconfirmed` on an EDGE (1.13.0 phase 3 item 18).** `unconfirmed` is also an **edge** marker, not only a node one: an edge the author drew from reasoning rather than from an inventoried fact — an assumed SQS consumer, an inferred downstream call (the 11 SQS consumer, the 09 e21 assumption) — is marked `unconfirmed=True` (`diagram_layout.Edge`), which renders a **dashed line** carrying the `overlay=unconfirmed` style token and a long-gap dash pattern. The meaning is double-encoded as the dashed line + the overlay token + the standard `unconfirmed` Legend line (`overlay_legend_lines` scans edges too). The numeric **marker value is left unchanged** — the `[?]` is not written into the label — so the flow-marker hygiene and `flow-legend` checks that read `label.strip().isdigit()` still see a plain numeric marker; the uncertainty rides the dashed line and the Legend, not the number. Use it to tell an inventory-unbacked relationship apart from an inventoried one on an as-built.
+
+**`optional` (1.21.0).** A node that may be absent in a given deployment (a cache, a feature-flagged service) is marked `overlay=optional`: a short-dashed ring (`dashPattern=3 5`), distinct from `unconfirmed` (which means *not verified*, not *optional*), plus the standard Legend line `optional = may be absent in a given deployment (short-dashed outline)`. Like every overlay-marked node it is exempt from `node-connectivity` and `graph-islands`; an optional node that has edges is still drawn with them. It never recolours the glyph.
 
 **`no-known-caller` (1.13.0 phase 3 item 18).** A truthfully disconnected cluster whose upstream caller is simply not in the inventory (the 03 strapi-alb / ECS / RDS cluster) is marked `overlay=no-known-caller` on its entry node: a **dotted-dashed node outline** plus the standard Legend line. Like `standby` / `supporting`, any overlay-marked node is excluded from `graph-islands` and accepted by `node-connectivity` (`geo.overlay_nodes`), so this term is the sanctioned declaration of why a cluster has no inbound edge — the honest alternative to fabricating one, or to mislabelling a real flow `supporting`. It never recolours the glyph.
 
@@ -1051,6 +1068,8 @@ where:
 - `<date>` is an ISO 8601 calendar date in `YYYY-MM-DD` form.
 - `vN` is the letter `v` followed by a positive integer (for example `v1`, `v2`).
 
+**Design-time diagrams (1.21.0).** A diagram of a system that is not deployed yet has no account boundary or region. Its companion declares `design_time: true` (optional frontmatter, `kb-frontmatter.md`), and its title may then be `<provider> <workload> | <date> | vN`; the `— <boundary id> / <region>` part is optional and, when present, the region may contain spaces. Date and version stay required. Without the key the full format above is required, so a live diagram's title is never relaxed. Do not invent placeholder account ids to satisfy the format.
+
 A title cell missing the version identifier or the date is a lint WARNING (`title-versioned`). Express every Change Marker description using an ISO 8601 date (`YYYY-MM-DD`); exclude all relative time expressions (no "yesterday", "last week", etc.).
 
 ## Mandatory Legend Block
@@ -1190,6 +1209,8 @@ The style includes the correct `fillColor` for the service family.
 | Integration / SQS | `#E7157B` | SQS, SNS, EventBridge |
 | AI/ML / Bedrock | `#01A88D` | Bedrock, SageMaker |
 | Management | `#BC1356` | Systems Manager, CloudWatch |
+
+**Family colours are glyph fills, not text colours (1.21.0).** On white, `#ED7100` is 3.02:1 and `#7AA116` 3.03:1 (`#01A88D` 3.01, `#527FFF` 3.60), below the 4.5:1 text floor. Use them for the icon fill and for box strokes only. Caption text on a group box takes a darker shade of the same hue (for example `#BD5A00` 4.54:1 and `#5F7E11` 4.69:1); `build_diagram` does this itself for `band_group_styles` (`diagram_layout.band_group_cells` darkens `fontColor` to 4.5:1 and keeps the stroke), and `text-contrast` reports any caption that still falls short.
 
 **Anti-pattern**: inventing a gray `fillColor=#F5F5F5` or white `fillColor=#FFFFFF` for
 a service icon. Gray/white is **only** for the `spec-required-not-deployed` overlay
