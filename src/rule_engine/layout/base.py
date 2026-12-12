@@ -178,6 +178,8 @@ ROLE_SCOPE: dict[str, str] = {
     "resilience_hub": "regional",
     "trusted_advisor": "regional",
     "devops_agent": "regional",
+    "ops_agent": "regional",
+    "appconfig": "regional",
     # global / edge
     "cdn": "global",
     "dns": "global",
@@ -328,6 +330,15 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # for container-free synthetic specs the key is exactly (lane, region, slot)
     # as before.
     az_band = _node_az_band(spec)
+
+    if getattr(spec, "callouts", ()):
+        from .callouts import validate_callouts
+
+        faults = validate_callouts(
+            spec, {n.id for n in spec.nodes} | {c.id for c in spec.containers}
+        )
+        if faults:
+            raise SpecError(f"diagram {spec.diagram_id!r}: {faults[0]}")
 
     # 1.10.12 (WS4): the ordering switches.
     if getattr(spec, "order", "auto") not in ("auto", "manual"):
@@ -1672,11 +1683,37 @@ def _place_south_bands(
         grouped members stay contiguous (sorted by group index). Returns the
         bottom y used."""
 
+        # 1.21.0: ``band_row`` governs the row order (it always did in the
+        # docstring). A group's position follows the lowest ``band_row`` of its
+        # members, so a group declared late but placed on row 0 comes first;
+        # the declaration index only breaks ties between groups that start on
+        # the same row. Ungrouped nodes follow the groups of their own row.
+        # With every ``band_row`` equal (the default) this is the pre-1.21.0
+        # order: groups by declaration index, then ungrouped by slot.
+        group_first_row: dict[int, int] = {}
+        for gid in ids:
+            gi0 = group_of.get(gid)
+            if gi0 is not None:
+                group_first_row[gi0] = min(
+                    group_first_row.get(gi0, slot_of[gid][0]), slot_of[gid][0]
+                )
+
+        # ``band_columns`` (opt-in): listed members of a group lead their
+        # ``band_row`` in the listed order; the rest follow by ``slot``.
+        col_rank: dict[str, int] = {}
+        gid_index = {g: i for i, (g, _m) in enumerate(getattr(spec, "band_groups", ()) or ())}
+        for gname, cols in getattr(spec, "band_columns", ()) or ():
+            if gname in gid_index:
+                for k, mid in enumerate(cols):
+                    if group_of.get(mid) == gid_index[gname]:
+                        col_rank[mid] = k
+
         def _order_key(nid: str):
-            # Grouped nodes sort ahead by group index; ungrouped follow by
-            # their own (band_row, slot, id). Within either, slot order wins.
-            gi = group_of.get(nid, 10_000 + slot_of[nid][1])
-            return (gi, slot_of[nid])
+            gi = group_of.get(nid)
+            if gi is None:
+                return (slot_of[nid][0], 1, 0, slot_of[nid][1], slot_of[nid])
+            crank = col_rank.get(nid, len(slot_of))  # == pre-1.21.0 order when empty
+            return (group_first_row[gi], 0, gi, slot_of[nid][0], crank, slot_of[nid])
 
         ordered = sorted(ids, key=_order_key)
         col = 0

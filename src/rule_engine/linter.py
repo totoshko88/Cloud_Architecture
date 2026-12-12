@@ -1310,7 +1310,8 @@ def _check_title_versioned(a: Artifact) -> bool | RuleHit:
             offenders=(),
             reason="no-title-cell-matches-format: expected "
             "'<provider> <workload> — <boundary> / <region> | YYYY-MM-DD | vN' "
-            "(single-word provider and region, em dash, real date)",
+            "(single-word provider and region, em dash, real date); a design-time "
+            "diagram (companion 'design_time: true') may omit the boundary / region",
         )
     missing = [
         name

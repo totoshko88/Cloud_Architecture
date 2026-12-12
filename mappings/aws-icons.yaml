@@ -560,6 +560,7 @@ resources:
   fargate:                   # AWS Fargate (service, Containers)
     icon_id: aws.fargate
     icon_provenance: service
+    covers: [ecs]            # reconcile: the Fargate glyph depicts an ECS-family service
     brand_hex: "#ED7100"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Containers/48/Arch_AWS-Fargate_48.svg"
 
@@ -655,7 +656,13 @@ resources:
     brand_hex: "#E7157B"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-Resilience-Hub_48.svg"
 
-  devops_agent:             # AWS DevOps Agent (service, Management & Governance)
+  ops_agent:                # AWS Ops Agent (formerly DevOps Agent; canonical) (service, Management & Governance)
+    icon_id: aws.ops_agent
+    icon_provenance: service
+    brand_hex: "#E7157B"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-DevOps-Agent_48.svg"
+
+  devops_agent:             # alias of ops_agent, same glyph (service, Management & Governance)
     icon_id: aws.devops_agent
     icon_provenance: service
     brand_hex: "#E7157B"
@@ -666,6 +673,12 @@ resources:
     icon_provenance: service
     brand_hex: "#E7157B"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-Trusted-Advisor_48.svg"
+
+  appconfig:                # AWS AppConfig (service, Management & Governance)
+    icon_id: aws.appconfig
+    icon_provenance: service
+    brand_hex: "#E7157B"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-AppConfig_48.svg"
 
   # 1.21.0: AWS entries for cross-provider role names whose roles.yaml `aws` query names the
   # same service (same glyph as the canonical AWS role, like `certificate_manager`).
@@ -714,6 +727,7 @@ resources:
   container_apps:           # AWS Fargate
     icon_id: aws.container_apps
     icon_provenance: service
+    covers: [ecs]            # reconcile: the Fargate glyph depicts an ECS-family service
     brand_hex: "#ED7100"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Containers/48/Arch_AWS-Fargate_48.svg"
 

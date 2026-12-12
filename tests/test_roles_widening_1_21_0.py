@@ -125,7 +125,7 @@ def test_external_resource_types_pass_the_schema_without_a_role(kind: str) -> No
 
 
 @pytest.mark.parametrize(
-    "kind", ["external_", "External_Actor", "external-actor", "externalactor", "solution_agent"]
+    "kind", ["external_", "External_Actor", "external-actor", "externalactor", "solutionagent"]
 )
 def test_other_unknown_types_still_fail_the_schema(kind: str) -> None:
     assert resource_errors(_resource(kind))

@@ -38,6 +38,9 @@ __all__ = [
     "EXTENDED_RESOURCE_TYPES",
     "DRAW_ROLES",
     "EXTERNAL_TYPE_PREFIX",
+    "ROLE_ALIASES",
+    "SOLUTION_TYPE_PREFIX",
+    "is_solution_type",
     "is_external_type",
     "CONTAINER_KINDS",
     "NEUTRAL_CONTAINER_KINDS",
@@ -138,7 +141,21 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "resilience_hub",
     "devops_agent",
     "trusted_advisor",
+    # 1.21.0 follow-up: ``mediaconvert`` / ``polly`` already had a roles.yaml row, an icon and a
+    # ROLE_SCOPE entry (1.20.0) but no schema / reconcile / draw support. ``ops_agent`` is the
+    # canonical name of AWS Ops Agent (formerly DevOps Agent); ``devops_agent`` stays accepted as
+    # a backward-compatible alias (see ``ROLE_ALIASES``).
+    "mediaconvert",
+    "polly",
+    "ops_agent",
+    # FB-HM7: AWS AppConfig (feature flags / runtime configuration), a regional service.
+    "appconfig",
 )
+
+#: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and
+#: resolve to the same glyph; the canonical name is the one new specs should use. AWS renamed
+#: DevOps Agent to Ops Agent; icon pack 07312026 still ships only the DevOps Agent glyph.
+ROLE_ALIASES: dict[str, str] = {"devops_agent": "ops_agent"}
 
 #: Every role ``rule-engine-draw`` and ``rule-engine-ingest`` can place on a canvas.
 DRAW_ROLES: tuple[str, ...] = RESOURCE_TYPES + EXTENDED_RESOURCE_TYPES
@@ -156,6 +173,23 @@ def is_external_type(resource_type: object) -> bool:
         isinstance(resource_type, str)
         and resource_type.startswith(EXTERNAL_TYPE_PREFIX)
         and len(resource_type) > len(EXTERNAL_TYPE_PREFIX)
+    )
+
+
+#: 1.21.0 follow-up: a ``solution_<name>`` resource (``solution_agent``, ``solution_code``,
+#: ``solution_workflow``) is a logical design-time component of the owner's solution, not an AWS
+#: service. Like ``external_<name>`` it is untyped by design: the schema accepts the pattern and
+#: ``rule-engine-reconcile`` counts it apart from role-less resources. The node glyph comes from
+#: the builder's explicit icon, never from a role.
+SOLUTION_TYPE_PREFIX = "solution_"
+
+
+def is_solution_type(resource_type: object) -> bool:
+    """True for a ``solution_<name>`` resource type (an untyped design-time component)."""
+    return (
+        isinstance(resource_type, str)
+        and resource_type.startswith(SOLUTION_TYPE_PREFIX)
+        and len(resource_type) > len(SOLUTION_TYPE_PREFIX)
     )
 
 

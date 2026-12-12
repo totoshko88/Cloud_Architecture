@@ -241,6 +241,18 @@ class ContainerSpec:
 
 
 @dataclass(frozen=True)
+class CalloutSpec:
+    """A coordinate-free note (1.21.0, FB-FDE-12): ``text`` explains the node or
+    container ``anchor``; ``side`` is where it sits (only ``"right"``: the
+    right-margin column, see :mod:`rule_engine.layout.callouts`)."""
+
+    id: str
+    text: str
+    anchor: str
+    side: str = "right"
+
+
+@dataclass(frozen=True)
 class DiagramSpec:
     """A whole coordinate-free diagram declaration."""
 
@@ -416,6 +428,35 @@ class DiagramSpec:
     band_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
     band_group_captions: tuple[tuple[str, str], ...] = ()
     band_group_styles: tuple[tuple[str, str], ...] = ()
+    #: 1.21.0 (consolidated item 2b): how the ORDER of the south-band groups is
+    #: chosen. ``"declared"`` (default) stacks the groups by their ``band_row``
+    #: values, exactly as written. ``"auto"`` searches the permutations of the
+    #: groups (:mod:`rule_engine.layout.band_order`): every permutation ranked by
+    #: the straight-line proxy, the best :attr:`band_order_top_k` laid out in
+    #: full, the one with the fewest errors then crossings kept. It costs
+    #: ``band_order_top_k`` full layouts, so it is opt-in; the choice is reported
+    #: in :attr:`PlacedDiagram.order_report` and frozen by ``PlacedDiagram.spec``.
+    #: ``layout(band_order=...)`` overrides it. Not a coordinate.
+    band_order: str = "declared"
+    #: Candidates laid out in full by ``band_order="auto"`` (best proxy first).
+    band_order_top_k: int = 2
+    #: Permutations ranked by ``band_order="auto"`` before the deterministic
+    #: hill climb takes over (``7! = 5040`` covers seven groups).
+    band_order_cap: int = 5040
+    #: 1.21.0 (FB-FDE-9, opt-in): the left→right COLUMN order of members inside a
+    #: band group, as ``(group_id, (node_id, ...))`` pairs with the ids of
+    #: :attr:`band_groups`. Within one ``band_row`` of that group the listed
+    #: members come first in the listed order; members it omits follow in
+    #: ``slot`` order. It never moves a node to another row or group, and
+    #: ``band_order="auto"`` leaves it untouched (the search changes only
+    #: ``band_row``). ``()`` (default) keeps the ``slot`` order. Not a coordinate.
+    band_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: 1.21.0 (FB-FDE-12, opt-in): coordinate-free notes. Each
+    #: :class:`CalloutSpec` names the node or container it explains; layout puts
+    #: it in a right-margin column (:mod:`rule_engine.layout.callouts`) and
+    #: ``placed_callouts(placed)`` yields the cells for ``build_diagram``. ``()``
+    #: (default) is byte-identical.
+    callouts: tuple[CalloutSpec, ...] = ()
 
 
 # ---------------------------------------------------------------------------

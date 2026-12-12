@@ -947,6 +947,48 @@ def compact_external_bands(
     return out_n, out_c
 
 
+def lift_on_prem_row_below_account(
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
+    pad: int = CONTAINER_PAD,
+) -> dict[str, Box]:
+    """Move a plain ``on-premises`` row below the account (FB-FDE-8).
+
+    The row's y comes from the lane index, computed before containers are
+    sized; a south band then grows the Region and Account over it, so an
+    external node ended up inside the account. When the spec has a south band
+    (``band`` ``south`` / ``account-south``) on a north-south diagram, every
+    ``on-premises`` node that sits in no container is translated down, as one
+    row with its relative offsets kept, to one pad below the account box.
+    Inert for every other spec (no example uses a south band).
+    """
+    if spec.axis != "north-south":
+        return placed
+    if not any(getattr(n, "band", None) in ("south", "account-south") for n in spec.nodes):
+        return placed
+    acct_id = next(
+        (c.id for c in spec.containers if c.kind == "account" and c.id in containers), None
+    )
+    if acct_id is None:
+        return placed
+    acct = containers[acct_id]
+    ids = [
+        n.id
+        for n in spec.nodes
+        if n.lane == "on-premises" and n.container is None and n.id in placed
+    ]
+    if not ids:
+        return placed
+    dy = _snap(acct.y + acct.h + pad - min(placed[i].y for i in ids))
+    if dy <= 0:
+        return placed
+    out = dict(placed)
+    for i in ids:
+        out[i] = _translate(out[i], 0, dy)
+    return out
+
+
 def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     """``place → size (+ caption fit) → Theme 44 lift → external-band
     compaction → in-VPC centring``: the placement stage every layout path shares
@@ -955,6 +997,7 @@ def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     placed, containers = fit_container_captions(placed, spec)
     placed, containers = lift_subject_over_external_lane(placed, containers, spec)
     placed, containers = compact_external_bands(placed, containers, spec)
+    placed = lift_on_prem_row_below_account(placed, containers, spec)
     placed = centre_block_in_vpc(placed, containers, spec)
     return placed, containers
 
