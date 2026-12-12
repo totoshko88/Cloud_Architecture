@@ -118,3 +118,27 @@ def test_drawn_pair_lints_without_errors(tmp_path: Path) -> None:
     assert not [f for f in findings if f["severity"] in ("ERROR", "CRITICAL")]
     assert "summary-of-unresolved" not in {f["rule"] for f in findings}
     assert "(2)" in summary.read_text(encoding="utf-8")
+
+
+def test_new_roles_and_untyped_resources_are_grouped_not_dropped(tmp_path: Path) -> None:
+    """1.21.0 roles (mediaconvert, polly, ops_agent, appconfig) land in a group.
+
+    Untyped ``external_*`` / ``solution_*`` resources have no role, so
+    ``_iter_snapshot_resources`` skips them for every diagram type (the builder
+    draws them with an explicit icon); the grouped summary must not change that
+    and must not fail on them.
+    """
+    roles = [*_ROLES, "mediaconvert", "polly", "ops_agent", "appconfig"]
+    snap = _snapshot(tmp_path, 1, roles)
+    path = snap / "all.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for rtype in ("external_partner", "solution_agent", "solution_code"):
+        data["resources"].append(
+            {"provider": "aws", "resource_type": rtype, "id": f"{rtype}-0", "name": f"{rtype}-0"}
+        )
+    path.write_text(json.dumps(data), encoding="utf-8")
+    spec = spec_from_snapshot(snap, "aws", "summary")
+    assert len(spec.nodes) <= _FLOW_NODE_BUDGET
+    labels = " ".join(dict(spec.node_labels).values())
+    total = sum(int(m) for m in re.findall(r"\((\d+)\)", labels))
+    assert total == len(roles), labels  # untyped ones are not role-bearing
