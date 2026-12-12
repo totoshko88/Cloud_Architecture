@@ -72,7 +72,7 @@ EXIT_USAGE = 2
 
 # What a bootstrapped workspace needs for the always-on rules + icon resolution,
 # expressed as WORKSPACE-relative destinations (always dot-prefixed for .kiro):
-#   .kiro/steering  — the six always-on steering documents (the rules)
+#   .kiro/steering  — the steering documents (the rules)
 #   .kiro/hooks     — the lint-on-save / validate-on-task / bootstrap-check hooks
 #   .kiro/agents    — diagram-author / inventory-collector / rule-engine-reviewer
 #   mappings        — role table, per-provider icon maps, committed icon-index

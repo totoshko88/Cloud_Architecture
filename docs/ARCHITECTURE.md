@@ -47,7 +47,7 @@ boundary, Namespace leaf) added in 1.10.11.
 
 | Path | Role |
 | --- | --- |
-| `.kiro/steering/*.md` | Six always-on rule documents (the authoritative standards) |
+| `.kiro/steering/*.md` | The rule documents (the authoritative standards); `diagram-lint.md` keeps the rule tables, `diagram-lint-detail-*.md` the per-rule prose |
 | `.kiro/specs/multicloud-diagram-inventory/` | The spec: `requirements.md`, `design.md`, `tasks.md` |
 | `.kiro/hooks/*.json` | Automation: lint-on-save, validate-on-task, check-workspace-init |
 | `.kiro/skills/rule-engine-artifacts/` | The artifact-authoring skill (how-to workflow) |
@@ -159,6 +159,14 @@ local files, so `scripts/export_raster.py` inlines `assets/vendor/*` icons as
 base64 in a **temporary copy** before export, keeping the source lint-clean and
 the raster within the class-aware D7 budget enforced by `rule-engine-check-rasters`
 (`flow` ≤ 1600px wide / < 500KB, `landscape` ≤ 3600px / < 2MB; white background).
+
+`rule-engine-export-raster --format svg` writes an opt-in vector `<name>.drawio.svg`
+through the same CLI and icon inlining. The pixel and byte budgets are raster limits, so
+they do not apply to it (explicit exemption: no scale search, no `rule-engine-check-rasters`
+entry, not part of the artifact triple). The output is made byte-stable: any random
+`ge-svg-<id>` draw.io writes is renumbered, line endings are normalised, and a
+`source-sha256` comment is stamped before `<svg`. Labels are HTML `foreignObject`, the
+background is transparent, and stability across draw.io versions or hosts is not promised.
 
 Since **1.13.0** the default export is **height-aware**: it fits the canvas to
 `min(width_budget/W, height_budget/H)`, so a tall-but-narrow landscape auto-fits
