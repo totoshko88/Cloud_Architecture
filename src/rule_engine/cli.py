@@ -464,7 +464,9 @@ def _scan_legend_flow_title(
             # ``Flow`` header is dropped), so the aggregated legend covers every
             # marker across all columns. A single-column diagram reads exactly
             # one cell, so its ``flow_legend_lines`` is byte-identical to before.
-            col_lines = [line.strip() for line in cell.lines]
+            # Blank separator lines (FB-HM-9: a gap before each section
+            # header) are layout, not content; drop them from the parsed list.
+            col_lines = [line.strip() for line in cell.lines if line.strip()]
             if not flow_legend_lines:
                 flow_legend_lines = col_lines
             else:
