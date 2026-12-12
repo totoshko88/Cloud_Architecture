@@ -416,6 +416,21 @@ class DiagramSpec:
     band_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
     band_group_captions: tuple[tuple[str, str], ...] = ()
     band_group_styles: tuple[tuple[str, str], ...] = ()
+    #: 1.21.0 (consolidated item 2b): how the ORDER of the south-band groups is
+    #: chosen. ``"declared"`` (default) stacks the groups by their ``band_row``
+    #: values, exactly as written. ``"auto"`` searches the permutations of the
+    #: groups (:mod:`rule_engine.layout.band_order`): every permutation ranked by
+    #: the straight-line proxy, the best :attr:`band_order_top_k` laid out in
+    #: full, the one with the fewest errors then crossings kept. It costs
+    #: ``band_order_top_k`` full layouts, so it is opt-in; the choice is reported
+    #: in :attr:`PlacedDiagram.order_report` and frozen by ``PlacedDiagram.spec``.
+    #: ``layout(band_order=...)`` overrides it. Not a coordinate.
+    band_order: str = "declared"
+    #: Candidates laid out in full by ``band_order="auto"`` (best proxy first).
+    band_order_top_k: int = 2
+    #: Permutations ranked by ``band_order="auto"`` before the deterministic
+    #: hill climb takes over (``7! = 5040`` covers seven groups).
+    band_order_cap: int = 5040
 
 
 # ---------------------------------------------------------------------------
