@@ -137,7 +137,8 @@ def test_box_mode_is_unchanged(tmp_path):
     box = _build("box")
     assert box == _build()  # the default
     flow = _cell_value(box, "flow-legend").split("&#10;")
-    assert flow == _FLOW
+    # 1.22.0 (FB-HM-9): a blank line separates the Flow title from a section header
+    assert flow == ["Flow", "", *_FLOW[1:]]
     assert "see companion" not in box
     art, hits = _flow_findings(_write(tmp_path, box))
     assert art.flow_source == "canvas" and hits == []
