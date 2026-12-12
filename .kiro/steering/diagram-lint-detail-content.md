@@ -51,7 +51,11 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
 
 - **`title-versioned` (WARNING)** — Every title cell must encode both a version
   identifier (`vN`) and an ISO 8601 date (`YYYY-MM-DD`). A title cell missing the
-  version identifier or the date is a WARNING.
+  version identifier or the date is a WARNING. **Design-time mode (1.21.0):**
+  when the companion frontmatter sets `design_time: true`, the title may be
+  `<provider> <workload> | <date> | vN` (the boundary / region part is optional and
+  the region may contain spaces); the real-date and `vN` requirements are
+  unchanged. Without the key the full format is required.
 
 - **`mermaid-type` (WARNING)** — Mermaid is permitted only for sequence, flow, or
   state diagrams (and only for the render targets allowed by the diagram standards).

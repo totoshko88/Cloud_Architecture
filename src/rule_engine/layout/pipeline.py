@@ -1259,8 +1259,14 @@ def layout(
     *,
     strict: bool = False,
     _placement: bool = True,
+    band_order: str | None = None,
 ) -> PlacedDiagram:
     """Turn a coordinate-free ``spec`` into a placed, repaired diagram (Req 9).
+
+    ``band_order="auto"`` (or ``spec.band_order == "auto"``; the keyword wins)
+    searches the order of the south-band groups first, see
+    :mod:`rule_engine.layout.band_order`. ``None``/``"declared"`` lays the
+    groups out as declared.
 
     ``strict=True`` raises :class:`LayoutError` when the repair loop cannot clear
     a blocking finding, with one exception (1.20.0, FB-FDE-1): a strict layout
@@ -1271,6 +1277,15 @@ def layout(
     out strictly before takes exactly the same path as before; only a call that
     used to raise can now return, and a retry with residual findings re-raises
     the original error. See :func:`_layout_once` for the pipeline itself."""
+    from . import band_order as _band_order  # lazy: it imports ``layout`` back
+
+    mode = band_order if band_order is not None else getattr(spec, "band_order", "declared")
+    if mode not in _band_order.MODES:
+        raise SpecError(f"band_order must be one of {_band_order.MODES}, got {mode!r}")
+    if mode == "auto" and not legacy and _placement:
+        return _band_order.choose(
+            spec, lambda s: layout(replace(s, band_order="declared"), strict=strict)
+        )
     try:
         return _layout_once(spec, legacy, strict=strict, _placement=_placement)
     except LayoutError:
