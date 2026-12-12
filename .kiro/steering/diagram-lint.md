@@ -39,7 +39,7 @@ every applicable rule against every artifact.
 | `icon-resolved` | A diagram icon is an unresolved placeholder, or a `resIcon`/`grIcon`/`azure2`/OCI-slug reference is an unknown id per the committed manifests (`aws4-icons.json`, `azure2-shapes.json`, `oci-stencil-digests.json`). | ERROR | R7 AC10 / R2 AC8 / R4 AC5 |
 | `container-style` | A Boundary / Network Boundary container that is recognised as one of its provider's declared containers (by its AWS `grIcon`, else its `shape`/`image`/`rounded`/`dashed`/`fillColor`/`dashPattern`/`strokeWidth`/`align`/`verticalAlign` signature, against `containers.*.style` in `mappings/<provider>-icons.yaml`) is drawn with a different `strokeColor` or `fontColor` — e.g. an AWS Account group painted Squid Ink `#232F3E` instead of `#CD2264`. The provider is the title cell's first token (all five for a multi-cloud title); an unrecognised container and an `overlay=` cell are skipped. | ERROR | provider-profiles Per-Provider Container Conventions / Brand Palette |
 | `secret-safety` | A snapshot file (any text file under `inventory-*`, not only `.json`) carries a secret detected from parsed content — a credential-suffixed key or a secret-shaped value; `[REDACTED]` and `SecureString`/public-cert metadata are not flagged, nor are AWS idempotency / pagination tokens (`ClientToken`, `LockToken`, `NextToken`, `IdempotencyToken`, `ContinuationToken`, `NextContinuationToken`, `PaginationToken` — opaque request ids on the `METADATA_KEYS` allow-list; a secret-shaped value under one is still flagged, 1.13.0). | CRITICAL | R7 AC11 / R3 |
-| `title-versioned` | A diagram title cell has no version identifier or no date, matched structurally against the full title format (not a `vN` token appearing anywhere). | WARNING | R7 AC12 / R5 AC9 / R1 AC11 |
+| `title-versioned` | A diagram title cell has no version identifier or no date, matched structurally against the full title format (not a `vN` token appearing anywhere). A companion with `design_time: true` may omit the `— <boundary> / <region>` part (date and `vN` still required). | WARNING | R7 AC12 / R5 AC9 / R1 AC11 |
 | `mermaid-type` | Mermaid is used for a diagram type other than sequence, flow, or state. | WARNING | R7 AC13 / R1 AC2 |
 | `flow-legend` | A diagram uses numeric flow markers on edges but has no `Flow` legend cell covering every marker (reason `uncovered-markers:<N,...>`, offenders `marker-<N>`). A Flow cell carrying the `see companion` pointer (`flow_steps='document'`), or no Flow cell at all, is covered by the companion's `## Flow` section (else a sibling `.flow.md`). **ERROR on both classes** when the steps are written nowhere — no Flow cell and no companion section (reason `flow-steps-missing`, 1.13.0). | WARNING/ERROR | diagram-standards Numbered Flow Legend |
 | `edge-routing` | A diagram edge is not orthogonally routed, crosses a node icon, shares a corridor with a parallel edge, overlaps a label/legend, or two edges leave/enter one node side on the same contact point. **Raised to ERROR** when an edge's run cuts through a node icon — an unrelated node (`*-through-*`) or its own target reached from the wrong side (`pierces-target-*`), or a first leg that leaves its exit contact back into its OWN source glyph (`pierces-source-*`, 1.13.0 phase 3). | WARNING/ERROR | diagram-standards Edge Routing |
@@ -195,7 +195,11 @@ every applicable rule against every artifact.
   value is a CRITICAL finding.
 - **`title-versioned` (WARNING)** — Every title cell must encode both a version
   identifier (`vN`) and an ISO 8601 date (`YYYY-MM-DD`). A title cell missing the
-  version identifier or the date is a WARNING.
+  version identifier or the date is a WARNING. **Design-time mode (1.21.0):**
+  when the companion frontmatter sets `design_time: true`, the title may be
+  `<provider> <workload> | <date> | vN` (the boundary / region part is optional and
+  the region may contain spaces); the real-date and `vN` requirements are
+  unchanged. Without the key the full format is required.
 - **`mermaid-type` (WARNING)** — Mermaid is permitted only for sequence, flow, or
   state diagrams (and only for the render targets allowed by the diagram standards).
   Using Mermaid for any other diagram type is a WARNING.

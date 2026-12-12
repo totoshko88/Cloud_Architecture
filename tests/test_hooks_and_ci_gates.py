@@ -421,3 +421,24 @@ def test_every_hook_command_is_valid_posix_shell():
         command = json.loads(path.read_text(encoding="utf-8"))["hooks"][0]["action"]["command"]
         result = subprocess.run(["/bin/sh", "-n", "-c", command], capture_output=True, text=True)
         assert result.returncode == 0, f"{path.name}: {result.stderr}"
+
+
+def test_session_start_hook_does_not_tell_agents_to_bootstrap_on_stale_only(sandbox):
+    """1.21.0 (item 18): a stale-but-complete workspace is informational. The
+    hook must not send an agent to ``bootstrap.sh`` (which writes the lock file
+    and overwrites steering); a missing file still does."""
+    bin_dir, work, _calls = sandbox
+    _version_aware_init_stub(bin_dir, "1.21.0", "  STALE: 2\n    * a.md", 1)
+    result = _run_hook(_hook_command("check-workspace-init"), bin_dir, work)
+    assert result.returncode == 0
+    assert "do not bootstrap on your own" in result.stdout
+    assert "rule-engine-init.lock.json" in result.stdout
+    assert "bash scripts/bootstrap.sh" not in result.stdout
+
+
+def test_session_start_hook_still_bootstraps_when_a_file_is_missing(sandbox):
+    bin_dir, work, _calls = sandbox
+    _version_aware_init_stub(bin_dir, "1.21.0", "  MISSING: 1\n  STALE: 2", 1)
+    result = _run_hook(_hook_command("check-workspace-init"), bin_dir, work)
+    assert "bash scripts/bootstrap.sh" in result.stdout
+    assert "rule-engine-init.lock.json" in result.stdout
