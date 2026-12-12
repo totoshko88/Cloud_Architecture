@@ -39,7 +39,9 @@ def test_untracked_files_are_ignored_inside_a_git_repo(tmp_path: Path) -> None:
     assert found == ["01-topic.diagram.md"]
 
 
-def test_outside_git_every_file_is_walked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_outside_git_every_file_is_walked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     (tmp_path / "02-new.drawio").write_text("<mxfile/>", encoding="utf-8")
     if cli._git_tracked_files(str(tmp_path)) is not None:
         pytest.skip("tmp_path is inside a git work tree")
