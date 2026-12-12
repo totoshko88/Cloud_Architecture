@@ -12,7 +12,7 @@ rule-engine-draw --snapshot out/inventory-aws-my-stack-eu-west-1-2026-01-01_0000
     --provider aws --type landscape --relationships out/relationships.json --out out/diagram
 ```
 
-For a `landscape`, `rule-engine-draw` also writes the paired flow summary next to it: `out/diagram-summary.drawio` and `out/diagram-summary.diagram.md` (the landscape's `summary_of` names it, and it names the landscape as its `detailed_view`). When `--out` contains `landscape` that word becomes `summary` instead. The summary holds the first 12 drawn resources in lane order. Pass `--no-summary` to write the landscape alone (its `summary_of` then points at a file that is not there, a `summary-of-unresolved` WARNING).
+For a `landscape`, `rule-engine-draw` also writes the paired flow summary next to it: `out/diagram-summary.drawio` and `out/diagram-summary.diagram.md` (the landscape's `summary_of` names it, and it names the landscape as its `detailed_view`). When `--out` contains `landscape` that word becomes `summary` instead. A Snapshot of 12 resources or fewer draws one node per resource. A larger one is grouped, one node per role (else per lane and scope, else per lane) labelled with its count and first members, so every resource is represented. Pass `--no-summary` to write the landscape alone (its `summary_of` then points at a file that is not there, a `summary-of-unresolved` WARNING).
 
 | Option | Meaning |
 | --- | --- |

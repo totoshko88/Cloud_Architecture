@@ -132,6 +132,28 @@ def _title_and_text_cells(page: Page, geo: DiagramGeometry):
     return title, tuple(flow_lines), tuple(legend_lines)
 
 
+def _edge_flags(style: str, edge) -> dict:
+    """``dashed`` / ``unconfirmed`` / ``peering`` / ``label_pos`` recovered from
+    the style tokens and label geometry :func:`edge_cell` writes.
+
+    ``unconfirmed`` is the ``overlay=unconfirmed`` token; ``peering`` is the
+    symmetric ``startArrow=none;endArrow=none`` head pair (``peering_legs``
+    emits plain legs, so those stay plain). A peering or unconfirmed edge also
+    writes ``dashed=1``, so ``dashed`` is only set for a plain dashed edge; the
+    re-emitted style is identical either way. ``label_pos`` inverts the signed
+    ``mxGeometry x`` (``(x + 1) / 2``); no ``x`` stays ``None``."""
+    tokens = set(style.split(";"))
+    peering = "startArrow=none" in tokens and "endArrow=none" in tokens
+    unconfirmed = "overlay=unconfirmed" in tokens
+    lp = edge.label_pos
+    return {
+        "dashed": "dashed=1" in tokens and not (peering or unconfirmed),
+        "peering": peering,
+        "unconfirmed": unconfirmed,
+        "label_pos": None if lp is None else min(1.0, max(0.0, (lp + 1.0) / 2.0)),
+    }
+
+
 def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
     """Reconstruct the ``build_diagram`` building blocks from parsed geometry.
 
@@ -204,7 +226,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
         )
     ]
 
-    # Edges: keep source/target/marker/dashed AND the engine's chosen contact
+    # Edges: keep source/target/marker, the dashed/unconfirmed/peering/label_pos fields AND the engine's chosen contact
     # points + waypoints. The scored router in ``layout()`` chose that routing;
     # discarding it and letting ``build_diagram``'s plain orthogonaliser re-pick
     # contacts would DEGRADE an engine-emitted diagram (it has no scored solver).
@@ -219,7 +241,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
             source=e.source,
             target=e.target,
             marker=e.label,
-            dashed="dashed=1" in edge_styles.get(e.id, ""),
+            **_edge_flags(edge_styles.get(e.id, ""), e),
             **_contacts(e),
         )
         for e in sorted(geo.edges, key=lambda e: e.id)

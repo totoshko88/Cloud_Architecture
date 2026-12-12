@@ -256,9 +256,12 @@ def test_simple_and_summary_cap_at_the_flow_budget(tmp_path):
     folder = _write_snapshot(
         tmp_path, "aws", "777788889999", "eu-west-1", {"storage": resources}
     )
-    for dtype in ("simple", "summary"):
-        spec = spec_from_snapshot(folder, "aws", dtype)
-        assert len(spec.nodes) == 12
+    # 1.21.0: simple keeps the first 12; summary groups, so all 20 are counted.
+    simple = spec_from_snapshot(folder, "aws", "simple")
+    assert len(simple.nodes) == 12
+    summary = spec_from_snapshot(folder, "aws", "summary")
+    assert len(summary.nodes) == 1 and "(20)" in dict(summary.node_labels)[summary.nodes[0].id]
+    for spec in (simple, summary):
         _validate_spec(spec)
 
 
