@@ -54,6 +54,7 @@ from rule_engine.diagram_layout import (
     Boundary,
     Edge,
     Node,
+    _style_attr,
     _xml_escape,
     build_diagram,
     overlay_suffix,
@@ -124,7 +125,7 @@ def _node_renderer(style_string: str):
     def render(node: Node, parent_id: str) -> str:
         style = f"{style_string}{overlay_suffix(node)}"
         return (
-            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{style}" '
+            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{_style_attr(style)}" '
             f'vertex="1" parent="{parent_id}">\n'
             f'          <mxGeometry x="{node.x}" y="{node.y}" '
             f'width="{ICON_SIZE}" height="{ICON_SIZE}" as="geometry" />\n'

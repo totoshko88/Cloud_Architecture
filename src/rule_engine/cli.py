@@ -68,6 +68,7 @@ from . import contrast as _contrast
 from . import edge_metrics as _edge_metrics
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
+from .constants import NODE_DECORATION_PREFIXES as _NODE_DECORATION_PREFIXES
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from .constants import is_boundary_container_style as _is_boundary_container_style
 from .constants import is_text_cell_style as _is_text_cell_style
@@ -671,6 +672,31 @@ def _overlay_coverage(
     )
 
 
+def _unrecognised_containers(cells: Mapping[str, Any], boundary_ids: set[str]) -> list[str]:
+    """Ids of vertices that own a labelled child vertex yet are not containers.
+
+    The shape that hides a recoloured container: its style has lost the dashed
+    borderless signature and carries no ``kind=`` token, so its members parse as
+    top-level nodes. A node-internal glyph group (an OCI stencil) has unlabelled
+    children and is not reported. shortcut: a member with an empty label is not
+    counted; service nodes always carry one.
+    """
+    owners: dict[str, None] = {}
+    for cid, cell in cells.items():
+        parent = cell.parent
+        if (
+            cell.vertex
+            and cell.label
+            and parent in cells
+            and parent not in boundary_ids
+            and not str(cid).startswith(_NODE_DECORATION_PREFIXES)
+            and cells[parent].vertex
+            and not _is_text_cell_style(cells[parent].style)
+        ):
+            owners[parent] = None
+    return list(owners)
+
+
 def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     """Best-effort parse of a ``.drawio`` XML source into a diagram Artifact.
 
@@ -694,6 +720,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         if cell.vertex and _is_boundary_container_style(cid, cell.style)
     }
     node_container_parents = {_ROOT_LAYER_ID} | boundary_ids
+    unrecognised_containers = _unrecognised_containers(cells, boundary_ids)
 
     companion = _companion_path(path)
     fm, companion_parse_failed = _load_companion_frontmatter(companion)
@@ -849,6 +876,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         indistinguishable_roles=indistinguishable_roles,
         flow_legend_lines=flow_legend_lines,
         flow_source=flow_source,
+        unrecognised_containers=unrecognised_containers,
         companion_cited_markers=_companion_cited_markers(path),
     )
 

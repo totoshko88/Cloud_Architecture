@@ -295,6 +295,7 @@ RULE_MARKER_COLLISION = "marker-collision"
 RULE_EDGE_CROSSING_EXCESS = "edge-crossing-excess"
 RULE_DETOUR_HOOK = "detour-hook"
 RULE_STRUCTURAL_INTEGRITY = "structural-integrity"
+RULE_CONTAINER_STYLE_UNRECOGNISED = "container-style-unrecognised"
 
 # deterministic-engine 1.10.6. Three routing rules the engine now minimises as
 # part of its scored objective, published as advisory WARNINGs so a HAND-authored
@@ -700,6 +701,11 @@ class Artifact:
     # sibling ``.flow.md``, read for ``flow_steps='document'``) or ``"missing"``
     # (no Flow cell and no companion steps). ``None``: not parsed.
     flow_source: str | None = None
+
+    # ``container-style-unrecognised`` (1.22.0): ids of vertices that are not
+    # classified as a container but own labelled child vertices by ``parent=``.
+    # ``None``: not parsed.
+    unrecognised_containers: Sequence[str] | None = None
 
     # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
     # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
@@ -3683,6 +3689,17 @@ def _check_detour_hook(a: Artifact):
     return hits[0] if len(hits) == 1 else hits
 
 
+def _check_container_style_unrecognised(a: Artifact):
+    """container-style-unrecognised: a vertex that the container rule does not
+    recognise (a recoloured box with no ``kind=`` token) owns labelled children
+    by ``parent=``. Its members would be read as top-level nodes and its box as a
+    node, silently, so the rule is an ERROR."""
+    if not _is_diagram(a) or not a.unrecognised_containers:
+        return False
+    ids = tuple(a.unrecognised_containers)
+    return RuleHit(offenders=ids, reason=f"children-of-non-container:{len(ids)}")
+
+
 def _check_structural_integrity(a: Artifact):
     """structural-integrity: an edge endpoint resolves to no placeable box, or a
     node carries no geometry (WARNING). A cross-check adapted from the
@@ -3989,6 +4006,11 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_marker_on_group_border,
     ),
     (RuleSpec(RULE_DETOUR_HOOK, Severity.WARNING), _check_detour_hook),
+    # container-style-unrecognised (1.22.0): ERROR on both classes.
+    (
+        RuleSpec(RULE_CONTAINER_STYLE_UNRECOGNISED, Severity.ERROR),
+        _check_container_style_unrecognised,
+    ),
     (
         RuleSpec(RULE_STRUCTURAL_INTEGRITY, Severity.WARNING),
         _check_structural_integrity,

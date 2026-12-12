@@ -71,6 +71,37 @@ def _xml_escape(text: str) -> str:
     )
 
 
+_ENTITY_RE = re.compile(r"&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);")
+
+
+def _style_attr(style: str) -> str:
+    """Escape a ``style`` string for an XML attribute, exactly once.
+
+    A style is not free text, but it can carry one: an icon path such as
+    ``Category Icons/Web & Mobile/...svg`` is interpolated into
+    ``style="..."``, and a bare ``&`` makes the document malformed. A string
+    with no special character is returned unchanged (golden outputs stay
+    byte-identical), and an existing XML entity (``&amp;``, ``&#10;``) is kept
+    so the writer can be applied at several stages without double-escaping.
+    ``;`` cannot be escaped (it separates tokens), so icon paths are checked
+    by :func:`image_icon` instead.
+    """
+    out: list[str] = []
+    i = 0
+    for m in _ENTITY_RE.finditer(style):
+        out.append(_raw_escape(style[i : m.start()]))
+        out.append(m.group(0))
+        i = m.end()
+    out.append(_raw_escape(style[i:]))
+    return "".join(out)
+
+
+def _raw_escape(text: str) -> str:
+    return (
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    )
+
+
 #: Square icon footprint in model units. The node's cell is exactly this size so
 #: the bottom label hugs the icon (AWS reference uses 78x78).
 ICON_SIZE = 78
@@ -377,7 +408,7 @@ def overlay_ring_cell(n: Node, parent: str = "1", origin: tuple[float, float] = 
         "pointerEvents=0;editable=0;"
     )
     return (
-        f'        <mxCell id="{OVERLAY_RING_PREFIX}{n.id}" value="" style="{style}" '
+        f'        <mxCell id="{OVERLAY_RING_PREFIX}{n.id}" value="" style="{_style_attr(style)}" '
         f'vertex="1" parent="{parent}">\n'
         f'          <mxGeometry x="{x:g}" y="{y:g}" width="{ICON_SIZE + 2 * pad}" '
         f'height="{ICON_SIZE + 2 * pad}" as="geometry" />\n'
@@ -415,7 +446,7 @@ def role_badge_cell(n: Node, parent: str = "1", origin: tuple[float, float] = (0
     )
     return (
         f'        <mxCell id="{ROLE_BADGE_PREFIX}{n.id}" value="{_xml_escape(badge)}" '
-        f'style="{style}" vertex="1" parent="{parent}">\n'
+        f'style="{_style_attr(style)}" vertex="1" parent="{parent}">\n'
         f'          <mxGeometry x="{x:g}" y="{y:g}" width="{w}" height="{ROLE_BADGE_H}" '
         'as="geometry" />\n'
         "        </mxCell>\n"
@@ -853,7 +884,7 @@ def callout_cell(c: Callout) -> str:
     value = "&#10;".join(_xml_escape(line) for line in c.text.split("\n"))
     style = _TEXT_STYLE + ";overlay=callout"
     return (
-        f'        <mxCell id="{c.id}" value="{value}" style="{style}" '
+        f'        <mxCell id="{c.id}" value="{value}" style="{_style_attr(style)}" '
         f'vertex="1" parent="1">\n'
         f'          <mxGeometry x="{c.x}" y="{c.y}" width="{c.w}" height="{c.h}" '
         'as="geometry" />\n'
@@ -895,7 +926,7 @@ def builtin_icon(shape_style: str) -> IconRenderer:
     def render(node: Node, parent_id: str) -> str:
         style = _embed_asset_style(f"{shape_style};{_LABEL_STYLE}{overlay_suffix(node)}")
         return (
-            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{style}" '
+            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{_style_attr(style)}" '
             f'vertex="1" parent="{parent_id}">\n'
             f'          <mxGeometry x="{node.x}" y="{node.y}" '
             f'width="{ICON_SIZE}" height="{ICON_SIZE}" as="geometry" />\n'
@@ -933,6 +964,16 @@ def image_icon(image_path: str) -> IconRenderer:
     reference exactly.
     """
 
+    if ";" in image_path and not image_path.lstrip().startswith("data:"):
+        # ``;`` separates style tokens and cannot be escaped: the path would be
+        # cut at the first one and the rest read as bogus tokens.
+        from rule_engine.layout.base import SpecError
+
+        raise SpecError(
+            f"icon path {image_path!r} contains ';', which separates draw.io style "
+            "tokens and cannot be escaped; rename the asset file or pass a path "
+            "without ';'"
+        )
     embedded_image, icon_ref = _embed_asset_image(image_path)
 
     def render(node: Node, parent_id: str) -> str:
@@ -944,7 +985,7 @@ def image_icon(image_path: str) -> IconRenderer:
             f"{ref_token}image={embedded_image}{overlay_suffix(node)}"
         )
         return (
-            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{style}" '
+            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{_style_attr(style)}" '
             f'vertex="1" parent="{parent_id}">\n'
             f'          <mxGeometry x="{node.x}" y="{node.y}" '
             f'width="{ICON_SIZE}" height="{ICON_SIZE}" as="geometry" />\n'
@@ -1317,7 +1358,7 @@ class OciStencilIcon:
             f"ociSlug={self.slug}{overlay_suffix(node)}"
         )
         container = (
-            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{style}" '
+            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{_style_attr(style)}" '
             f'vertex="1" connectable="1" parent="{parent_id}">\n'
             f'          <mxGeometry x="{node.x}" y="{node.y}" '
             f'width="{ICON_SIZE}" height="{ICON_SIZE}" as="geometry" />\n'
@@ -1345,6 +1386,22 @@ def title_cell(text: str, x: int = 40, y: int = 20, w: int = 900, hidden: bool =
     )
 
 
+#: Presentation ``Boundary.kind`` -> declared container kind, used only when a
+#: style override would otherwise hide the box from the container parser.
+_PRESENTATION_TO_CONTAINER_KIND = {
+    "account": "boundary",
+    "vpc": "network_boundary",
+    "region": "region",
+    "az": "availability_domain",
+}
+
+
+def _is_container_style(cell_id: str, style: str) -> bool:
+    from rule_engine.constants import is_boundary_container_style
+
+    return is_boundary_container_style(cell_id, style)
+
+
 def _boundary_style(b: Boundary) -> str:
     base = b.style or (
         "rounded=0;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;"
@@ -1354,8 +1411,17 @@ def _boundary_style(b: Boundary) -> str:
     # 1.13.0 item 15c: carry an explicit container-kind disambiguation token when
     # the builder declared one. ``container_kind=""`` (the default) adds nothing,
     # so every shipped golden is byte-identical.
-    if b.container_kind and "kind=" not in base:
-        base = f"{base};kind={b.container_kind}"
+    if "kind=" not in base:
+        if b.container_kind:
+            base = f"{base};kind={b.container_kind}"
+        elif b.style is not None and not _is_container_style(b.id, base):
+            # 1.22.0: an overridden style (a recoloured AZ, a filled region)
+            # can lose the dashed-borderless signature the parser recognises a
+            # container by, and its members would then be read as top-level
+            # nodes. Carry the declared structural kind so the identity survives.
+            declared = _PRESENTATION_TO_CONTAINER_KIND.get(b.kind)
+            if declared:
+                base = f"{base};kind={declared}"
     return base + emphasis_suffix(b)
 
 
@@ -1769,7 +1835,7 @@ def _local_background(n: Node, boundaries: Sequence[Boundary]) -> str:
 def boundary_cell(b: Boundary) -> str:
     style = _boundary_style(b)
     return (
-        f'        <mxCell id="{b.id}" value="{_xml_escape(b.label)}" style="{style}" '
+        f'        <mxCell id="{b.id}" value="{_xml_escape(b.label)}" style="{_style_attr(style)}" '
         f'vertex="1" parent="{b.parent}">\n'
         f'          <mxGeometry x="{b.x}" y="{b.y}" width="{b.w}" height="{b.h}" as="geometry" />\n'
         "        </mxCell>\n"
@@ -1954,7 +2020,7 @@ def band_group_cells(
             x1 = x0 + caption_w
         out.append(
             f'        <mxCell id="bandgroup-{gi}" value="{_xml_escape(label)}" '
-            f'style="{style}" vertex="1" parent="1">\n'
+            f'style="{_style_attr(style)}" vertex="1" parent="1">\n'
             f'          <mxGeometry x="{int(x0)}" y="{int(y0)}" '
             f'width="{int(x1 - x0)}" height="{int(y1 - y0)}" as="geometry" />\n'
             "        </mxCell>\n"
@@ -2139,7 +2205,7 @@ def edge_cell(
     # G23's empty-value rule for a direct ``peering=True`` edge is unchanged.
     value = "" if e.peering else _marker_value(e.marker, skin)
     head = (
-        f'        <mxCell id="{e.id}" value="{value}" style="{style}" '
+        f'        <mxCell id="{e.id}" value="{value}" style="{_style_attr(style)}" '
         f'edge="1" parent="{parent}" source="{e.source}" target="{e.target}">\n'
     )
     # FB-24: an explicit marker position is the signed x of the label geometry.
@@ -2182,7 +2248,7 @@ def text_cell(
     if skin is not None and skin.furniture_stroke != "black":
         style = style.replace("strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}")
     return (
-        f'        <mxCell id="{cid}" value="{value}" style="{style}" '
+        f'        <mxCell id="{cid}" value="{value}" style="{_style_attr(style)}" '
         f'vertex="1" parent="1">\n'
         f'          <mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry" />\n'
         "        </mxCell>\n"
