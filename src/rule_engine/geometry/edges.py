@@ -1271,6 +1271,44 @@ def check_detour_hook(
     return out
 
 
+#: FB-HM-13: an edge that leaves the bounding box of its two contacts by at least
+#: this many grid steps on two or more sides wraps around its endpoints.
+ROUTE_WRAP_STEPS = 6
+
+
+def check_route_wraps(geo: DiagramGeometry, steps: int = ROUTE_WRAP_STEPS) -> list[tuple[str, str]]:
+    """Return ``(edge_id, reason)`` for edges whose route wraps its endpoints.
+
+    ``detour-hook`` compares route length with the contact distance, so a loop
+    forced by the directional contract between far-apart endpoints (right exit,
+    around the source, left entry) passes: it is long because the endpoints are
+    far apart. This measures how far the route extends past the bounding box of
+    its two contacts instead. Two or more sides at ``steps`` grid steps or more
+    is a wrap; reason ``route-wraps-<sides>`` (``left``, ``right``, ``top``,
+    ``bottom``). An edge ``check_detour_hook`` already reports is left out.
+    Lint-only advisory (FB-HM-13): the engine's passes do not read it."""
+    hooked = {eid for eid, _r in check_detour_hook(geo)}
+    reach = steps * geo.grid
+    out: list[tuple[str, str]] = []
+    for e in geo.edges:
+        poly = edge_polyline(geo, e)
+        if len(poly) < 2 or e.id in hooked:
+            continue
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        (sx, sy), (tx, ty) = poly[0], poly[-1]
+        ext = {
+            "left": min(sx, tx) - min(xs),
+            "right": max(xs) - max(sx, tx),
+            "top": min(sy, ty) - min(ys),
+            "bottom": max(ys) - max(sy, ty),
+        }
+        sides = [k for k, v in ext.items() if v >= reach - AXIS_EPS]
+        if len(sides) >= 2:
+            out.append((e.id, "route-wraps-" + "-".join(sides)))
+    return out
+
+
 def check_structural_integrity(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(offender_id, reason)`` for structural defects in the model.
 

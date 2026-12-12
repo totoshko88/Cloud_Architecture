@@ -103,6 +103,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .
+      - name: Cache downloaded icon packs (digest-keyed, re-verified on reuse)
+        uses: actions/cache@v4
+        with:
+          path: .build-tools/asset-cache
+          key: asset-packs-${{ hashFiles('mappings/asset-sources.yaml') }}
       - name: Fetch official icon packs (pinned, HTTPS only)
         run: python scripts/fetch_assets.py --only gcp_category gcp_core azure aws oci kubernetes opensource
       - name: Regenerate every example under PYTHONHASHSEED 0, 1 and random
@@ -198,6 +203,11 @@ jobs:
                   print('    - ' + reason, file=sys.stderr)
               sys.exit(1)
           "
+      - name: Cache downloaded icon packs (digest-keyed, re-verified on reuse)
+        uses: actions/cache@v4
+        with:
+          path: .build-tools/asset-cache
+          key: asset-packs-${{ hashFiles('mappings/asset-sources.yaml') }}
       - name: Fetch official icon packs so file-path icon references can be verified
         # GCP maps to both gcp-category and gcp-core (product-first priority);
         # Azure/AWS/OCI to their packs. v1.7.0 (R6.1-R6.3): the packs are pinned
