@@ -360,7 +360,21 @@ It costs one full layout per candidate (about 40 s each on 27 nodes), so it is
 opt-in; `PlacedDiagram.order_report` names the chosen order and the rows to
 copy into the spec, and `PlacedDiagram.spec` carries them, so a builder can
 freeze the result. Groups must own disjoint `band_row` sets and a group with a
-`pinned` member keeps its position. **Org-level services** (IAM Identity Center, AWS Organizations
+`pinned` member keeps its position. **Column order and notes (1.21.0).**
+`DiagramSpec.band_columns` (opt-in, `(group_id, (node_id, ...))` pairs) fixes
+the left-to-right order of the listed members of a group within each of its
+`band_row`s, the others following by `slot`; `band_order="auto"` never changes
+it. A plain `on-premises` row (external nodes in no container) is drawn one pad
+below the account when the spec has a south band, instead of inside it. A band-group box
+encloses each member caption at its real width, and `build_diagram(
+node_caption_wrap=N)` wraps a caption wider than its group box. A note that
+explains a node or container is a `DiagramSpec.callouts` entry
+`CalloutSpec(id, text, anchor)`: no coordinate; `layout` stacks the notes in a
+column right of everything drawn (each at its anchor's height) and clears
+`Flow` / `Legend` past it, `placed_callouts(placed)` gives the cells for
+`build_diagram(callouts=...)`, and the Legend gains the `callout` line. The
+column is outside every container and node but is not a solver obstacle.
+**Org-level services** (IAM Identity Center, AWS Organizations
 and their equivalents) are not account resources: draw them in a separate
 **"AWS Organization / management account"** boundary, or keep them in the
 account with a marker/`callout` that names their real scope — never silently

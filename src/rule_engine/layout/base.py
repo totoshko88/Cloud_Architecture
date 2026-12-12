@@ -331,6 +331,15 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # as before.
     az_band = _node_az_band(spec)
 
+    if getattr(spec, "callouts", ()):
+        from .callouts import validate_callouts
+
+        faults = validate_callouts(
+            spec, {n.id for n in spec.nodes} | {c.id for c in spec.containers}
+        )
+        if faults:
+            raise SpecError(f"diagram {spec.diagram_id!r}: {faults[0]}")
+
     # 1.10.12 (WS4): the ordering switches.
     if getattr(spec, "order", "auto") not in ("auto", "manual"):
         raise SpecError(
@@ -1689,11 +1698,22 @@ def _place_south_bands(
                     group_first_row.get(gi0, slot_of[gid][0]), slot_of[gid][0]
                 )
 
+        # ``band_columns`` (opt-in): listed members of a group lead their
+        # ``band_row`` in the listed order; the rest follow by ``slot``.
+        col_rank: dict[str, int] = {}
+        gid_index = {g: i for i, (g, _m) in enumerate(getattr(spec, "band_groups", ()) or ())}
+        for gname, cols in getattr(spec, "band_columns", ()) or ():
+            if gname in gid_index:
+                for k, mid in enumerate(cols):
+                    if group_of.get(mid) == gid_index[gname]:
+                        col_rank[mid] = k
+
         def _order_key(nid: str):
             gi = group_of.get(nid)
             if gi is None:
                 return (slot_of[nid][0], 1, 0, slot_of[nid][1], slot_of[nid])
-            return (group_first_row[gi], 0, gi, slot_of[nid][0], slot_of[nid])
+            crank = col_rank.get(nid, len(slot_of))  # == pre-1.21.0 order when empty
+            return (group_first_row[gi], 0, gi, slot_of[nid][0], crank, slot_of[nid])
 
         ordered = sorted(ids, key=_order_key)
         col = 0
