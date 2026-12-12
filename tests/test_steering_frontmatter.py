@@ -33,7 +33,7 @@ def _ids(paths):
 
 
 def test_steering_files_exist():
-    assert len(_STEERING_FILES) >= 7
+    assert len(_STEERING_FILES) >= 10
 
 
 @pytest.mark.parametrize("path", _STEERING_FILES, ids=_ids(_STEERING_FILES))

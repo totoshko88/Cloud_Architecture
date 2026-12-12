@@ -47,7 +47,7 @@ boundary, Namespace leaf) added in 1.10.11.
 
 | Path | Role |
 | --- | --- |
-| `.kiro/steering/*.md` | Six always-on rule documents (the authoritative standards) |
+| `.kiro/steering/*.md` | The rule documents (the authoritative standards); `diagram-lint.md` keeps the rule tables, `diagram-lint-detail-*.md` the per-rule prose |
 | `.kiro/specs/multicloud-diagram-inventory/` | The spec: `requirements.md`, `design.md`, `tasks.md` |
 | `.kiro/hooks/*.json` | Automation: lint-on-save, validate-on-task, check-workspace-init |
 | `.kiro/skills/rule-engine-artifacts/` | The artifact-authoring skill (how-to workflow) |
