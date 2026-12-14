@@ -117,6 +117,7 @@ def build(skin: ExampleSkin) -> str:
                 h=int(b.h),
                 style=skin.container_styles[c.id],
                 kind=c.kind,
+                markers=tuple(c.markers),
             )
         )
     nodes = [
@@ -134,6 +135,7 @@ def build(skin: ExampleSkin) -> str:
             scope=n.scope,
             external=bool(n.external),
             role=n.role or None,
+            markers=tuple(n.markers),
         )
         for n in skin.spec.nodes
     ]

@@ -69,6 +69,7 @@ from . import contrast as _contrast
 from . import edge_metrics as _edge_metrics
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
+from .constants import MARKER_PREFIXES as _MARKER_PREFIXES
 from .constants import NODE_DECORATION_PREFIXES as _NODE_DECORATION_PREFIXES
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from .constants import is_boundary_container_style as _is_boundary_container_style
@@ -691,6 +692,16 @@ def _in_parent_cycle(cells: Mapping[str, Any], cid: str) -> bool:
     return False
 
 
+def _node_markers(cells: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """``(cell id, text)`` of every ``Node.markers`` / ``Boundary.markers`` disc
+    (1.22.0), in cell order."""
+    return [
+        (str(cid), str(cell.label or ""))
+        for cid, cell in cells.items()
+        if cell.vertex and str(cid).startswith(_MARKER_PREFIXES)
+    ]
+
+
 def _unrecognised_containers(cells: Mapping[str, Any], boundary_ids: set[str]) -> list[str]:
     """Ids of vertices that own a labelled child vertex yet are not containers.
 
@@ -898,6 +909,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         flow_legend_lines=flow_legend_lines,
         flow_source=flow_source,
         unrecognised_containers=unrecognised_containers,
+        node_markers=_node_markers(cells),
         companion_cited_markers=_companion_cited_markers(path),
     )
 
