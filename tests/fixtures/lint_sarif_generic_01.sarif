@@ -518,6 +518,16 @@
             },
             {
               "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "icon-honesty",
+              "name": "icon-honesty",
+              "shortDescription": {
+                "text": "Generic stencil in a vendor diagram, or an icon of another vendor than the label names."
+              }
+            },
+            {
+              "defaultConfiguration": {
                 "level": "error"
               },
               "id": "icon-resolved",

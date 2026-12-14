@@ -174,6 +174,32 @@
         "source": "unresolved"
       }
     },
+    "application": {
+      "aws": {
+        "display_name": "Generic Application 48 Light",
+        "note": "resolved 'Generic Application'",
+        "ref": "assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Generic-Application_48_Light.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "athena": {
       "aws": {
         "display_name": "Amazon Athena",
@@ -2176,6 +2202,32 @@
         "source": "unresolved"
       }
     },
+    "server": {
+      "aws": {
+        "display_name": "Server 48 Light",
+        "note": "resolved 'Server'",
+        "ref": "assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Server_48_Light.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "serverless_fn": {
       "aws": {
         "display_name": "AWS Lambda",
@@ -2278,6 +2330,32 @@
         "note": "resolved 'resource-manager'",
         "ref": "assets/vendor/oci-stencils/stencils.json#resource-manager",
         "source": "stencil"
+      }
+    },
+    "state_file": {
+      "aws": {
+        "display_name": "Document 48 Light",
+        "note": "resolved 'Document'",
+        "ref": "assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Document_48_Light.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       }
     },
     "step_functions": {
@@ -2512,6 +2590,32 @@
         "note": "resolved 'waf'",
         "ref": "assets/vendor/oci-stencils/stencils.json#waf",
         "source": "stencil"
+      }
+    },
+    "workstation": {
+      "aws": {
+        "display_name": "Client 48 Light",
+        "note": "resolved 'Client'",
+        "ref": "assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Client_48_Light.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
       }
     }
   },

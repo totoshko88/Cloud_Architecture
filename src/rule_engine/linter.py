@@ -216,6 +216,8 @@ RULE_EMPHASIS_LEGEND_COVERAGE = "emphasis-legend-coverage"
 RULE_OVERLAY_RENDERED = "overlay-rendered"
 # indistinguishable-role-glyphs (1.14.0, RE-FB-002): look-alike glyphs, no badge.
 RULE_INDISTINGUISHABLE_ROLE_GLYPHS = "indistinguishable-role-glyphs"
+# icon-honesty (1.22.0, FB-69 / FB-89): a generic fallback or a foreign-vendor icon.
+RULE_ICON_HONESTY = "icon-honesty"
 RULE_CONTAINER_OVERLAP = "container-overlap"
 RULE_EDGE_DIRECTION = "edge-direction"
 RULE_TEXT_PADDING = "text-padding"
@@ -693,6 +695,9 @@ class Artifact:
     # indistinguishable-role-glyphs (1.14.0, RE-FB-002): one entry per glyph
     # family where two or more different roles draw without a role badge.
     indistinguishable_roles: Sequence[str] | None = None
+    # icon-honesty (1.22.0): ``<cell id>:<code>`` per node whose icon is a generic
+    # fallback or belongs to another vendor than its label. Empty = nothing to flag.
+    icon_honesty: Sequence[str] = field(default_factory=list)
     # Text-box padding (v1.3.x). ``text_padding_offenders`` lists the styles of
     # any ``text;`` cell missing uniform inner padding (spacing* tokens); a
     # non-empty list trips ``text-padding``. None means "not parsed" (skip).
@@ -3384,6 +3389,21 @@ def _check_flow_steps_off_canvas(a: Artifact):
     return RuleHit(offenders=(), reason=f"flow-steps-off-canvas:{steps}")
 
 
+def _check_icon_honesty(a: Artifact):
+    """icon-honesty: a node whose icon is a generic fallback in a single-vendor
+    diagram (``generic-fallback``), or whose icon belongs to a different vendor
+    than the one its label names (``vendor-mismatch``). WARNING, both classes
+    (1.22.0, FB-69 / FB-89): a closest icon can be a deliberate choice, so the
+    rule never blocks. offenders = the cell ids."""
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.icon_honesty:
+        return False
+    codes = sorted({str(x).split(":", 1)[1] for x in a.icon_honesty if ":" in str(x)})
+    return RuleHit(
+        offenders=tuple(str(x).split(":", 1)[0] for x in a.icon_honesty),
+        reason="+".join(codes),
+    )
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -4050,6 +4070,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
         _check_indistinguishable_role_glyphs,
     ),
+    (RuleSpec(RULE_ICON_HONESTY, Severity.WARNING), _check_icon_honesty),
     # honest-gates 1.7.0 (task 10.2). ``source-format`` is an ERROR: draw.io is
     # the only publishable diagram source (D1). ``edge-endpoint`` is WARNING for
     # flow, ERROR for landscape (a dense as-built must resolve every endpoint).
@@ -4384,6 +4405,7 @@ __all__ = [
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",
     "RULE_INDISTINGUISHABLE_ROLE_GLYPHS",
+    "RULE_ICON_HONESTY",
     "RULE_CONTAINER_OVERLAP",
     "RULE_EDGE_DIRECTION",
     "RULE_TEXT_PADDING",

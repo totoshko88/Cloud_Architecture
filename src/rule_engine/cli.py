@@ -879,8 +879,17 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     # (``image``) and ``generic-shape`` refs are carried too but the rule only
     # resolves the manifest-backed kinds (the rest are the verifier's business).
     icon_ref_list: list[Any] = []
-    for cell_refs in _icon_refs.extract_refs(page).values():
+    refs_by_cell = _icon_refs.extract_refs(page)
+    for cell_refs in refs_by_cell.values():
         icon_ref_list.extend(cell_refs)
+    icon_honesty = [
+        f"{cid}:{code}"
+        for cid, code, _detail in _icon_refs.honesty_findings(
+            refs_by_cell,
+            {cid: cells[cid].label for cid in refs_by_cell if cid in cells},
+            title_cell or "",
+        )
+    ]
 
     return Artifact(
         kind="diagram",
@@ -890,6 +899,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         edges=edges,
         icons=icons,
         icon_refs=icon_ref_list,
+        icon_honesty=icon_honesty,
         font_sizes=font_sizes,
         style_cells=style_cells,
         cvd_cells=cvd_cells,

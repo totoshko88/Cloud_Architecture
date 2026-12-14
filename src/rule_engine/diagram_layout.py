@@ -1169,6 +1169,11 @@ def image_icon(image_path: str) -> IconRenderer:
 #: ``data:`` URI are deliberately excluded.
 _EMBEDDABLE_ASSET_PREFIX = "assets/vendor/"
 
+#: Project-owned icons (1.22.0, FB-71), embedded the same way. Unlike the fetched
+#: vendor packs these files are committed by the author, so a path that does not
+#: exist is a mistake to report (``SpecError``), not an optional pack to skip.
+_PROJECT_ICON_PREFIX = "assets/icons/"
+
 
 def _embed_asset_image(image_path: str) -> tuple[str, str | None]:
     """Return ``(image_token_value, icon_ref)`` for an ``image=`` style value.
@@ -1182,6 +1187,21 @@ def _embed_asset_image(image_path: str) -> tuple[str, str | None]:
     ``icon_ref=None`` so the caller emits the legacy ``image=<path>`` form.
     """
     path = image_path.strip()
+    if path.startswith(_PROJECT_ICON_PREFIX):
+        asset = locate_asset(path)
+        try:
+            raw = asset.read_bytes() if asset is not None else None
+        except OSError:
+            raw = None
+        if raw is None:
+            from rule_engine.layout.base import SpecError
+
+            raise SpecError(
+                f"project icon {path!r} does not exist (looked cwd-relative); "
+                "add the file or fix the path"
+            )
+        b64 = base64.b64encode(raw).decode("ascii")
+        return f"data:{sniff_mime(raw, path)},{b64}", path
     if path.startswith("data:") or not path.startswith(_EMBEDDABLE_ASSET_PREFIX):
         return image_path, None
     # The workspace file, else an engine-bundled asset (1.10.12: education).
