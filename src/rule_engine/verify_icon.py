@@ -33,6 +33,7 @@ Public interface::
         "skipped": int,      # source unavailable, not checkable
         "unverified": int,   # a service vertex with no verifiable ref (R4.2)
         "service_vertices": int,
+        "warnings": [ {"cell_id", "code", "detail"} ],  # 1.22.0: advisory, exit code 0
     }
 
     main(argv) -> int   # CLI: rule-engine-verify-icon
@@ -64,6 +65,7 @@ from rule_engine.icon_refs import (
     UNVERIFIED,
     IconSources,
     extract_refs,
+    honesty_findings,
     load_sources,
     resolve,
     service_vertices,
@@ -88,10 +90,24 @@ def _find_workspace_root(p: Path) -> Path:
     return here.parent
 
 
-def _verify_page(page: Page, sources: IconSources) -> tuple[list[dict[str, str]], int]:
+def _page_warnings(page: Page, refs_by_cell: dict[str, list[Any]]) -> list[dict[str, str]]:
+    """WARNING-grade honesty findings of one page (never change the exit code)."""
+    from rule_engine.cli import _scan_legend_flow_title
+
+    title = _scan_legend_flow_title(page.cells)[2] or ""
+    labels = {cid: page.cells[cid].label for cid in refs_by_cell if cid in page.cells}
+    return [
+        {"cell_id": cid, "code": code, "detail": detail}
+        for cid, code, detail in honesty_findings(refs_by_cell, labels, title)
+    ]
+
+
+def _verify_page(
+    page: Page, sources: IconSources
+) -> tuple[list[dict[str, str]], int, list[dict[str, str]]]:
     """Verify one parsed :class:`Page`.
 
-    Returns ``(references, service_vertex_count)``. Every service vertex is
+    Returns ``(references, service_vertex_count, warnings)``. Every service vertex is
     accounted for: a vertex whose refs all resolve/skip contributes those
     reference rows; a vertex with no *verifiable* reference contributes one
     ``unverified`` row carrying its cell id (R4.2).
@@ -137,7 +153,7 @@ def _verify_page(page: Page, sources: IconSources) -> tuple[list[dict[str, str]]
                     + (f" ({unverified_detail})" if unverified_detail else ""),
                 }
             )
-    return references, len(vertices)
+    return references, len(vertices), _page_warnings(page, refs_by_cell)
 
 
 def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, object]:
@@ -163,10 +179,12 @@ def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, obj
     sources = load_sources(root)
 
     references: list[dict[str, str]] = []
+    warnings: list[dict[str, str]] = []
     service_vertex_count = 0
     for page in pages:
-        page_refs, page_vertices = _verify_page(page, sources)
+        page_refs, page_vertices, page_warnings = _verify_page(page, sources)
         references.extend(page_refs)
+        warnings.extend(page_warnings)
         service_vertex_count += page_vertices
 
     resolved = sum(1 for r in references if r["status"] == RESOLVED)
@@ -181,6 +199,7 @@ def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, obj
         "skipped": skipped,
         "unverified": unverified,
         "service_vertices": service_vertex_count,
+        "warnings": warnings,
     }
 
 
@@ -241,6 +260,8 @@ def _print_report(report: dict[str, object]) -> None:
         mark = _mark(r["status"])
         cell = r.get("cell_id", "")
         print(f"[{mark}] {r['kind']:>12} {r['reference']}  ({cell}: {r['detail']})")
+    for w in cast("list[dict[str, str]]", report.get("warnings", [])):
+        print(f"[WARN] {w['code']:>16} {w['cell_id']}: {w['detail']}")
     print(
         f"\n{report['resolved']} resolved, {report['unresolved']} unresolved, "
         f"{report['skipped']} skipped, {report['unverified']} unverified "

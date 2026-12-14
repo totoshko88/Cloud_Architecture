@@ -98,6 +98,9 @@ __all__ = [
     "extract_refs",
     "resolve",
     "oci_glyph_digest",
+    "honesty_findings",
+    "icon_vendor",
+    "PROJECT_ICON_PREFIX",
 ]
 
 
@@ -549,7 +552,13 @@ def _resolve_azure2(ref: str, sources: IconSources) -> tuple[str, str]:
     )
 
 
-def _resolve_image_path(ref: str) -> tuple[str, str]:
+#: Project-owned icon root (1.22.0, FB-71): unlike ``assets/vendor/`` (fetched,
+#: git-ignored packs the verifier cannot assume present) these files are the
+#: author's own, so a reference to one that is not on disk is a real defect.
+PROJECT_ICON_PREFIX = "assets/icons/"
+
+
+def _resolve_image_path(ref: str, sources: IconSources | None = None) -> tuple[str, str]:
     """Apply the file-path rule (R4.4) to an ``image=`` value.
 
     The reference is ``unresolved`` when it is absolute, still contains ``..``
@@ -570,6 +579,10 @@ def _resolve_image_path(ref: str) -> tuple[str, str]:
     suffix = posixpath.splitext(normalised)[1].lower()
     if suffix not in (".svg", ".png"):
         return UNRESOLVED, f"unsupported image suffix {suffix!r}: {ref}"
+    if sources is not None and normalised.startswith(PROJECT_ICON_PREFIX):
+        root = sources.workspace_root
+        if not (root / normalised).is_file():
+            return UNRESOLVED, f"project icon file does not exist: {normalised}"
     return RESOLVED, normalised
 
 
@@ -644,7 +657,7 @@ def resolve(ref: IconRef, sources: IconSources) -> tuple[str, str]:
     if kind == "azure2":
         return _resolve_azure2(ref.reference, sources)
     if kind == "image":
-        return _resolve_image_path(ref.reference)
+        return _resolve_image_path(ref.reference, sources)
     if kind == "oci-slug":
         return _resolve_oci_slug(ref.reference, sources)
     if kind == "oci-glyph":
@@ -656,6 +669,95 @@ def resolve(ref: IconRef, sources: IconSources) -> tuple[str, str]:
             return RESOLVED, f"generic base shape {ref.reference!r}"
         return UNRESOLVED, (f"generic shape {ref.reference!r} not declared in generic-icons.yaml")
     return UNVERIFIED, f"no verification source for ref kind {kind!r}"
+
+
+# --------------------------------------------------------------------------- #
+# Honesty findings (1.22.0, FB-69 / FB-89): WARNING-grade, never blocking
+# --------------------------------------------------------------------------- #
+
+HONESTY_GENERIC_FALLBACK = "generic-fallback"
+HONESTY_VENDOR_MISMATCH = "vendor-mismatch"
+
+_PROVIDER_TITLES = frozenset({"aws", "azure", "gcp", "oci"})
+_LABEL_VENDOR_RE = re.compile(
+    r"\b(aws|amazon|azure|microsoft|gcp|google|oci|oracle)\b", re.IGNORECASE
+)
+_LABEL_VENDOR = {
+    "aws": "aws",
+    "amazon": "aws",
+    "azure": "azure",
+    "microsoft": "azure",
+    "gcp": "gcp",
+    "google": "gcp",
+    "oci": "oci",
+    "oracle": "oci",
+}
+_PATH_VENDORS = (
+    ("aws-icons", "aws"),
+    ("azure-icons", "azure"),
+    ("gcp-core", "gcp"),
+    ("gcp-category", "gcp"),
+    ("oci-", "oci"),
+)
+
+
+def icon_vendor(ref: IconRef) -> str | None:
+    """The cloud vendor a reference draws, or ``None`` when it names none."""
+    if ref.kind in ("resIcon", "grIcon"):
+        return "aws"
+    if ref.kind == "azure2":
+        return "azure"
+    if ref.kind in ("oci-slug", "oci-glyph"):
+        return "oci"
+    if ref.kind == "image":
+        for marker, vendor in _PATH_VENDORS:
+            if f"/{marker}" in f"/{ref.reference}":
+                return vendor
+    return None
+
+
+def honesty_findings(
+    refs_by_cell: Mapping[str, list[IconRef]], labels: Mapping[str, str], title: str
+) -> list[tuple[str, str, str]]:
+    """``(cell_id, code, detail)`` for icons that misrepresent their node.
+
+    * ``generic-fallback``: the diagram title names one vendor (``aws`` / ``azure``
+      / ``gcp`` / ``oci``) yet the node is drawn with a plain generic base shape,
+      so the engine substituted a generic box for a vendor icon.
+    * ``vendor-mismatch``: the node's label names exactly one vendor and the icon
+      belongs to another (an Azure glyph on a node labelled "AWS Lambda").
+
+    Advisory by design (FB-69, FB-89): a project may choose a closest icon on
+    purpose, so callers report these as WARNINGs.
+    """
+    first = (title or "").strip().split(" ", 1)[0].casefold()
+    title_vendor = first if first in _PROVIDER_TITLES else None
+    out: list[tuple[str, str, str]] = []
+    for cell_id in sorted(refs_by_cell):
+        refs = refs_by_cell[cell_id]
+        if not refs:
+            continue
+        label = labels.get(cell_id, "")
+        if title_vendor and all(r.kind == "generic-shape" for r in refs):
+            out.append(
+                (
+                    cell_id,
+                    HONESTY_GENERIC_FALLBACK,
+                    f"generic shape drawn in a {title_vendor} diagram",
+                )
+            )
+            continue
+        named = {_LABEL_VENDOR[m.casefold()] for m in _LABEL_VENDOR_RE.findall(label)}
+        drawn = {v for v in (icon_vendor(r) for r in refs) if v}
+        if len(named) == 1 and drawn and not drawn & named:
+            out.append(
+                (
+                    cell_id,
+                    HONESTY_VENDOR_MISMATCH,
+                    f"label names {next(iter(named))} but the icon is {'/'.join(sorted(drawn))}",
+                )
+            )
+    return out
 
 
 def _glyph_sibling_slug(ref: IconRef, sources: IconSources) -> str | None:

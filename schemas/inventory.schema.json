@@ -59,7 +59,11 @@
             "mediaconvert",
             "polly",
             "ops_agent",
-            "appconfig"
+            "appconfig",
+            "server",
+            "workstation",
+            "application",
+            "state_file"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }

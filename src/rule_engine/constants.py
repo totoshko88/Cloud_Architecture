@@ -151,6 +151,14 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "ops_agent",
     # FB-HM7: AWS AppConfig (feature flags / runtime configuration), a regional service.
     "appconfig",
+    # 1.22.0 (FB-74, FB-76, FB-81, FB-86): provider-neutral roles for things that are not a cloud
+    # service. Each has a glyph in the vendor-neutral General set of the AWS pack and a generic
+    # draw.io stencil; there is deliberately no ``ROLE_SCOPE`` entry (they sit wherever the
+    # author puts them, never judged against a network boundary).
+    "server",
+    "workstation",
+    "application",
+    "state_file",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and

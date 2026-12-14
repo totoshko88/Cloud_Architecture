@@ -466,6 +466,15 @@ roles:
   trusted_advisor:
     aws: "Trusted Advisor"
   # AWS AppConfig — feature flags and runtime configuration (Management & Governance).
+  # 1.22.0 neutral roles (FB-74/76/81/86): the AWS pack's vendor-neutral General glyphs.
+  server:
+    aws: "Server"
+  workstation:
+    aws: "Client"
+  application:
+    aws: "Generic Application"
+  state_file:
+    aws: "Document"
   appconfig:
     aws: "AppConfig"
   # AWS Glue — Analytics (purple)

@@ -93,6 +93,39 @@ resources:
     brand_hex: "#333333"
     style: "rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalAlign=middle;fontSize=12"
 
+  # Neutral roles (1.22.0, FB-74/76/81/86/108): standard vendor-neutral draw.io
+  # stencils, grayscale. `vm` and `terminal` exist on this profile only; the
+  # other roles also resolve on AWS (General glyphs). Part 2 adds the closest-icon
+  # table for azure / gcp / oci.
+  server:
+    icon_id: networks.server
+    brand_hex: "#333333"
+    style: "shape=mxgraph.networks.server;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  workstation:
+    icon_id: networks.desktop_pc
+    brand_hex: "#333333"
+    style: "shape=mxgraph.networks.desktop_pc;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  vm:
+    icon_id: networks.virtual_server
+    brand_hex: "#333333"
+    style: "shape=mxgraph.networks.virtual_server;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  terminal:
+    icon_id: networks.terminal
+    brand_hex: "#333333"
+    style: "shape=mxgraph.networks.terminal;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  load_balancer:
+    icon_id: networks.load_balancer
+    brand_hex: "#333333"
+    style: "shape=mxgraph.networks.load_balancer;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  application:
+    icon_id: flowchart.process
+    brand_hex: "#333333"
+    style: "shape=mxgraph.flowchart.process;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+  state_file:
+    icon_id: flowchart.document
+    brand_hex: "#333333"
+    style: "shape=mxgraph.flowchart.document;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#333333;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12"
+
   # Fleet of N (Theme 22) — one box standing for a COUNT of like resources
   # (e.g. "222 AWS accounts", "202 Azure subscriptions", a GCP org). A stacked
   # rectangle glyph signals "many"; the count goes in the SHORT node label

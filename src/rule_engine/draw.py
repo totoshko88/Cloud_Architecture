@@ -174,6 +174,10 @@ LANE_OF: dict[str, str] = {
     "devops_agent": "platform",
     "appconfig": "platform",  # configuration service, like ssm
     "ops_agent": "platform",  # canonical name; devops_agent is the alias
+    "server": "platform",  # neutral server glyph (FB-74)
+    "workstation": "actors",  # a person's machine, outside the cloud (FB-81)
+    "application": "workers",  # neutral application glyph (FB-86)
+    "state_file": "data",  # tfstate, lock and similar files (FB-76)
     "mediaconvert": "workers",  # transcoding is a worker stage
     "polly": "workers",  # text to speech is a worker stage
     "trusted_advisor": "platform",

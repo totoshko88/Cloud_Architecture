@@ -674,6 +674,27 @@ resources:
     brand_hex: "#E7157B"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Management-Tools/48/Arch_AWS-Trusted-Advisor_48.svg"
 
+  server:                    # neutral server (1.22.0, General Server glyph)
+    icon_id: aws.res.server
+    icon_provenance: resource
+    brand_hex: "#232F3E"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Server_48_Light.svg"
+  workstation:                    # neutral workstation (1.22.0, General Client glyph)
+    icon_id: aws.res.client
+    icon_provenance: resource
+    brand_hex: "#232F3E"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Client_48_Light.svg"
+  application:                    # neutral application (1.22.0, General Generic-Application glyph)
+    icon_id: aws.res.generic_application
+    icon_provenance: resource
+    brand_hex: "#232F3E"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Generic-Application_48_Light.svg"
+  state_file:                    # neutral state file (1.22.0, General Document glyph)
+    icon_id: aws.res.document
+    icon_provenance: resource
+    brand_hex: "#232F3E"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Document_48_Light.svg"
+
   appconfig:                # AWS AppConfig (service, Management & Governance)
     icon_id: aws.appconfig
     icon_provenance: service
