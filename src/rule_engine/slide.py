@@ -22,6 +22,7 @@ in a model ``model_width`` px wide is printed at
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -69,6 +70,60 @@ def font_px_for(pt: float, model_width_px: float, figure_width_in: float) -> flo
     if figure_width_in <= 0:
         return 0.0
     return pt * model_width_px / (figure_width_in * POINTS_PER_INCH)
+
+
+@dataclass(frozen=True)
+class SlideFonts:
+    """Model font sizes (px) that print at the slide's target points (1.22.0).
+
+    ``label_px`` (node captions, container captions, callouts) and
+    ``marker_px`` print at ``min_pt``; ``furniture_px`` (Flow / Legend),
+    ``title_px`` and ``edge_text_px`` at ``furniture_min_pt``. Every size is
+    rounded UP to a whole px, so the printed size is never below its target."""
+
+    label_px: float
+    marker_px: float
+    furniture_px: float
+    title_px: float
+    edge_text_px: float
+
+
+def slide_fonts(spec: SlideSpec, model_width_px: float) -> SlideFonts:
+    """Derive the font sizes for a figure ``model_width_px`` wide (FB-26/58/87).
+
+    Needs ``spec.figure_width_in``; the sizes never go below the 12px engine
+    floor. The model width is the width the finished figure will have, so a
+    caller that does not know it yet builds once, reads the width and rebuilds
+    (the sizes only move text, not the layout the caller placed)."""
+    if spec.figure_width_in is None:
+        raise ValueError("slide_fonts needs slide.figure_width_in")
+
+    def px(pt: float) -> float:
+        return float(max(12, math.ceil(font_px_for(pt, model_width_px, spec.figure_width_in or 0))))
+
+    label = px(spec.min_pt)
+    furniture = px(spec.furniture_min_pt)
+    return SlideFonts(label, label, furniture, furniture, furniture)
+
+
+def slide_skin(fonts: SlideFonts, base: Any = None) -> Any:
+    """A :class:`~rule_engine.diagram_layout.Skin` carrying ``fonts``.
+
+    ``base`` (an existing Skin) keeps its colour and badge choices. The skin
+    also turns on ``measured_text`` so Flow / Legend heights are measured with
+    the conservative caption advance."""
+    from dataclasses import replace
+
+    from rule_engine.diagram_layout import DEFAULT_SKIN
+
+    return replace(
+        base if base is not None else DEFAULT_SKIN,
+        font_px=fonts.furniture_px,
+        title_px=fonts.title_px,
+        marker_px=fonts.marker_px,
+        edge_text_px=fonts.edge_text_px,
+        measured_text=True,
+    )
 
 
 def _number(raw: object) -> float | None:
