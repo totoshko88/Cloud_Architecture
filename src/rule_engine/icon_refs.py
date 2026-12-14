@@ -679,18 +679,13 @@ HONESTY_GENERIC_FALLBACK = "generic-fallback"
 HONESTY_VENDOR_MISMATCH = "vendor-mismatch"
 
 _PROVIDER_TITLES = frozenset({"aws", "azure", "gcp", "oci"})
-_LABEL_VENDOR_RE = re.compile(
-    r"\b(aws|amazon|azure|microsoft|gcp|google|oci|oracle)\b", re.IGNORECASE
-)
+_LABEL_VENDOR_RE = re.compile(r"\b(aws|amazon|azure|gcp|oci)\b", re.IGNORECASE)
 _LABEL_VENDOR = {
     "aws": "aws",
     "amazon": "aws",
     "azure": "azure",
-    "microsoft": "azure",
     "gcp": "gcp",
-    "google": "gcp",
     "oci": "oci",
-    "oracle": "oci",
 }
 _PATH_VENDORS = (
     ("aws-icons", "aws"),
