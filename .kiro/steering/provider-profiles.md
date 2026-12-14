@@ -155,7 +155,7 @@ The styles follow each vendor's own published diagrams (`docs/REVIEW.md` D18):
 AWS container styles are copied from draw.io's own *AWS / Groups* palette:
 Account `group_account` `#CD2264`, private subnet / public subnet
 `group_security_group` on `#E6F6F7` / `#F2F6E8` (kinds `subnet` / `public_subnet`),
-on-premises `group_corporate_data_center` (kind `on_premises`). The outer AWS Cloud box (kind `aws_cloud`, 1.19.0) is `group_aws_cloud_alt` in Squid Ink `#232F3E`, the Account style with the group icon and colour swapped; only the aws profile declares it. The public-subnet caption is `#1D6B0E` (6.0:1 on its `#F2F6E8` fill; the draw.io tint `#248814` was 4.15:1). A peer AWS account
+on-premises `group_corporate_data_center` (kind `on_premises`). The outer AWS Cloud box (kind `aws_cloud`, 1.19.0) is `group_aws_cloud_alt` in Squid Ink `#232F3E`, the Account style with the group icon and colour swapped; only the aws profile declares it. Grouping kinds (1.22.0, opt-in, built with `container_style` / `Boundary.container_kind`): aws `auto_scaling_group` (`group_auto_scaling_group`, dashed `#ED7100`, a cross-cutting box that may span AZ boxes and is skipped by `container-overlap`), `org_root` / `org_unit` (dashed `#E7157B` rectangles; AWS ships no group icon); azure `management_group` (solid `#0062AD`) and `resource_group` (dashed `#0078D4`). The public-subnet caption is `#1D6B0E` (6.0:1 on its `#F2F6E8` fill; the draw.io tint `#248814` was 4.15:1). A peer AWS account
 drawn as a disjoint sibling outside the primary account (kind `peer_account`, 1.13.0)
 is the same `group_account` group in neutral grey (`strokeColor=#7D8998`,
 `fontColor=#545B64`), so it never reads as the primary account; a peer cloud /

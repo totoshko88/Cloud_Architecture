@@ -287,3 +287,12 @@ containers:
     icon_id: azure.edge_lane
     brand_hex: "#0078D4"
     style: "rounded=0;whiteSpace=wrap;html=1;dashed=1;dashPattern=1 4;strokeColor=#879196;fillColor=none;verticalAlign=top;align=left;spacingLeft=8;fontColor=#000000;fontStyle=2;fontSize=12"
+  # 1.22.0 (FB-50): Azure management group and resource group. Captions black.
+  management_group:
+    icon_id: azure.management_group
+    brand_hex: "#0078D4"
+    style: "rounded=0;whiteSpace=wrap;html=1;strokeWidth=2;strokeColor=#0062AD;fillColor=none;verticalAlign=top;align=left;spacingLeft=8;fontColor=#000000;fontStyle=1;fontSize=12"
+  resource_group:
+    icon_id: azure.resource_group
+    brand_hex: "#0078D4"
+    style: "rounded=0;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;strokeColor=#0078D4;fillColor=none;verticalAlign=top;align=left;spacingLeft=8;fontColor=#000000;fontStyle=0;fontSize=12"

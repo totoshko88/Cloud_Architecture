@@ -44,6 +44,7 @@ __all__ = [
     "is_external_type",
     "CONTAINER_KINDS",
     "NEUTRAL_CONTAINER_KINDS",
+    "CROSS_CUTTING_CONTAINER_KINDS",
     "REQUIRED_CONTAINER_KINDS",
     "ICON_SOURCES",
     "BRAND_HEX",
@@ -247,7 +248,24 @@ CONTAINER_KINDS: tuple[str, ...] = (
     # 1.19.0 (FB-08): the outer "AWS Cloud" group that encloses accounts. A
     # boundary-ONLY kind declared by the aws profile only.
     "aws_cloud",
+    # 1.22.0 (course feedback FB-22 / FB-32 / FB-50): grouping kinds. All are
+    # opt-in leaf-style boundaries drawn through ``Boundary.container_kind`` /
+    # ``diagram_layout.container_style``; no shipped golden declares them.
+    # ``auto_scaling_group`` (aws) is a CROSS-CUTTING box: it may span several
+    # availability-zone boxes, so ``container-overlap`` does not judge it.
+    # ``org_root`` / ``org_unit`` are the AWS Organizations root and an OU;
+    # ``management_group`` / ``resource_group`` are the Azure equivalents.
+    "auto_scaling_group",
+    "org_root",
+    "org_unit",
+    "management_group",
+    "resource_group",
 )
+
+#: Container kinds that cut ACROSS siblings (1.22.0): an Auto Scaling group spans
+#: the AZ boxes it launches into, so a partial overlap with a sibling AZ box is
+#: the intended picture, not a ``container-overlap`` defect.
+CROSS_CUTTING_CONTAINER_KINDS: frozenset[str] = frozenset({"auto_scaling_group"})
 
 #: Provider-neutral container kinds (1.20.0, opt-in; FB-23): a ``kind=lane`` /
 #: ``kind=panel`` token marks a dashed box as a plain lane or panel. It is a

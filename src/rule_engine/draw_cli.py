@@ -306,6 +306,11 @@ def _skin_renderers(primary: str, nodes, style: str = "icon") -> dict[str, Any]:
     return renderers
 
 
+_GROUPING_KINDS = frozenset(
+    {"auto_scaling_group", "org_root", "org_unit", "management_group", "resource_group"}
+)
+
+
 def _container_style(kind: str, provider: str, cell_id: str = "") -> str:
     """Resolve the draw.io style for a container ``kind`` (account/vpc/az/subnet).
 
@@ -336,6 +341,10 @@ def _container_style(kind: str, provider: str, cell_id: str = "") -> str:
         # other profile falls back to the generic network boundary, so the kind
         # is default-inert for providers that do not model subnets.
         preferred = (kind, "network_boundary")
+    elif kind in _GROUPING_KINDS:
+        # 1.22.0: org / resource-group / Auto Scaling group boxes. A profile that
+        # does not declare the kind falls back to its account-level boundary.
+        preferred = (kind, "boundary")
     elif kind in ("peer_account", "external_cloud"):
         # Theme 20: a disjoint sibling peer boundary reads like an account-level
         # boundary (not a VPC). Prefer a profile-declared peer style if present,
@@ -353,7 +362,7 @@ def _container_style(kind: str, provider: str, cell_id: str = "") -> str:
     # primary ``account`` (so an external member inside it does not trip
     # ``external-in-account``), and a neutral ``edge_lane`` / ``external_cloud``
     # is not read as a region box. Additive: no shipped golden draws these kinds.
-    _kind_token_for = frozenset({"peer_account", "external_cloud", "edge_lane"})
+    _kind_token_for = frozenset({"peer_account", "external_cloud", "edge_lane"}) | _GROUPING_KINDS
 
     last_exc: Exception | None = None
     for map_kind in preferred:
