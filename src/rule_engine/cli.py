@@ -702,6 +702,22 @@ def _node_markers(cells: Mapping[str, Any]) -> list[tuple[str, str]]:
     ]
 
 
+def _edge_mode_terms(cells: Mapping[str, Any]) -> list[str]:
+    """Distinct ``edgemode=`` terms and ``control`` (``edgekind=control``) the
+    edges carry (1.22.0), in cell order."""
+    out: list[str] = []
+    for cell in cells.values():
+        if not cell.edge:
+            continue
+        for term in (
+            cell.style_map.get("edgemode"),
+            "control" if cell.style_map.get("edgekind") == "control" else None,
+        ):
+            if term and term not in out:
+                out.append(term)
+    return out
+
+
 def _unrecognised_containers(cells: Mapping[str, Any], boundary_ids: set[str]) -> list[str]:
     """Ids of vertices that own a labelled child vertex yet are not containers.
 
@@ -910,6 +926,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         flow_source=flow_source,
         unrecognised_containers=unrecognised_containers,
         node_markers=_node_markers(cells),
+        edge_mode_terms=_edge_mode_terms(cells),
         companion_cited_markers=_companion_cited_markers(path),
     )
 

@@ -380,6 +380,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "edge-mode-legend",
+              "name": "edge-mode-legend",
+              "shortDescription": {
+                "text": "An edge mode (Edge.mode pull / return / loop) or the dotted control style (1.22.0) is used and no Legend or Flow line names it (undocumented:<terms>)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "edge-on-container-border",
               "name": "edge-on-container-border",
               "shortDescription": {

@@ -300,6 +300,9 @@ RULE_CONTAINER_STYLE_UNRECOGNISED = "container-style-unrecognised"
 # ``Boundary.markers``): over-long text, a duplicate of another marker or of an
 # edge's numeric marker, or a marker no Flow / Legend line explains; WARNING.
 RULE_NODE_MARKER = "node-marker"
+# 1.22.0 (FB-07/25/85/115): an opt-in edge mode (pull / return / loop) or the dotted
+# control style with no Legend line naming it; WARNING.
+RULE_EDGE_MODE_LEGEND = "edge-mode-legend"
 
 # deterministic-engine 1.10.6. Three routing rules the engine now minimises as
 # part of its scored objective, published as advisory WARNINGs so a HAND-authored
@@ -714,6 +717,10 @@ class Artifact:
     # ``node-marker`` (1.22.0): ``(cell id, text)`` per marker disc on a node or
     # a container (``Node.markers`` / ``Boundary.markers``). ``None``: not parsed.
     node_markers: Sequence[tuple[str, str]] | None = None
+
+    # ``edge-mode-legend`` (1.22.0): the distinct edge mode terms (``pull`` /
+    # ``return`` / ``loop``) and ``control`` the edges carry. ``None``: not parsed.
+    edge_mode_terms: Sequence[str] | None = None
 
     # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
     # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
@@ -2915,6 +2922,28 @@ def _check_node_marker(a: Artifact):
     return hits[0] if len(hits) == 1 else hits
 
 
+def _check_edge_mode_legend(a: Artifact):
+    """edge-mode-legend: an edge mode or the control style no Legend line names
+    (WARNING, both classes).
+
+    1.22.0. ``Edge.mode`` relaxes ``edge-direction`` / ``back-edges`` for that
+    edge, so the reader must be told what the line means: the Legend (or Flow)
+    has to carry the term (``pull``, ``return``, ``loop``, ``control``) as a whole
+    word. Skipped when the Legend was not parsed. Offenders are the terms."""
+    if not _is_diagram(a) or not a.edge_mode_terms:
+        return False
+    if a.legend_lines is None and a.flow_legend_lines is None:
+        return False
+    body = [*(a.legend_lines or ())[1:], *(a.flow_legend_lines or ())[1:]]
+    words = {w.casefold() for line in body for w in re.split(r"[^A-Za-z0-9_]+", str(line)) if w}
+    missing = [t for t in a.edge_mode_terms if t.casefold() not in words]
+    if not missing:
+        return False
+    return RuleHit(
+        offenders=tuple(sorted(missing)), reason="undocumented:" + ",".join(sorted(missing))
+    )
+
+
 def _check_graph_islands(a: Artifact):
     """graph-islands: a landscape split into disconnected islands (WARNING).
 
@@ -4092,6 +4121,8 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     ),
     # node-marker (1.22.0): WARNING on both classes.
     (RuleSpec(RULE_NODE_MARKER, Severity.WARNING), _check_node_marker),
+    # edge-mode-legend (1.22.0): WARNING on both classes.
+    (RuleSpec(RULE_EDGE_MODE_LEGEND, Severity.WARNING), _check_edge_mode_legend),
 )
 
 # ``parse-error`` is not iterated with the other rules: when it fires, every
@@ -4375,6 +4406,7 @@ __all__ = [
     "RULE_COMPANION_MARKER_REF",
     "RULE_NODE_CONNECTIVITY",
     "RULE_NODE_MARKER",
+    "RULE_EDGE_MODE_LEGEND",
     "RULE_EDGE_APPROACH",
     "RULE_PARSE_ERROR",
     "RULE_EDGE_ENDPOINT",

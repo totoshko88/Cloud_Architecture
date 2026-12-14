@@ -170,6 +170,10 @@ class EdgeSpec:
     marker: str
     dashed: bool = False
     kind_hint: str | None = None
+    #: 1.22.0: opt-in edge mode (``pull`` / ``return`` / ``loop``) and dotted
+    #: control style, carried to ``diagram_layout.Edge`` by ``rule-engine-draw``.
+    mode: str = ""
+    control: bool = False
     #: Theme 16 (1.10.10): a network-level PEERING relationship (VPC/VCN peering,
     #: a cross-cloud peering link) rather than a directional data-flow step. The
     #: skin renders it as a symmetric dashed line with no arrowhead on either end

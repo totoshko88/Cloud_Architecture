@@ -91,6 +91,10 @@ def check_edge_direction(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """
     out: list[tuple[str, str]] = []
     for e in geo.edges:
+        if e.mode:
+            # 1.22.0: an opt-in edge mode (pull / return / loop) is exempt for
+            # THAT edge only; an unmarked edge is judged as before.
+            continue
         ex, ey = e.exit
         nx, ny = e.entry
         # 1.13.0 (L2): a node at a container's edge may be given an explicit
