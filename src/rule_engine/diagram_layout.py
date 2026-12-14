@@ -303,6 +303,13 @@ class Node:
     #: so the relation needs no edge. Empty emits NOTHING (byte-inert); the
     #: author names each tag in the Legend.
     attachments: tuple[str, ...] = ()
+    #: 1.22.0 (FB-41, FB-57, FB-63): opt-in step or tier markers, a short letter
+    #: or number (``"1"``, ``"A"``, at most :data:`MARKER_MAX_CHARS` characters)
+    #: drawn as a dark disc on the icon's top-left corner
+    #: (:func:`marker_cells`), for a step that is a property of the node and has
+    #: no edge to carry it. Empty emits NOTHING (byte-inert); the author names
+    #: each marker in the Flow list or the Legend (lint ``node-marker``).
+    markers: tuple[str, ...] = ()
 
 
 # Visual encoding of an overlay marker. diagram-standards → *Icon Fidelity*
@@ -482,6 +489,8 @@ def attachment_cells(n: Node, parent: str = "1", origin: tuple[float, float] = (
         w = max(22, _ROLE_BADGE_CHAR_W * len(tag) + 8)
         x = n.x - origin[0] + _ROLE_BADGE_INSET
         y = n.y - origin[1] + _ROLE_BADGE_INSET + i * (ROLE_BADGE_H + _ROLE_BADGE_INSET)
+        if _marker_texts(n.markers):
+            y += _MARKER_D // 2 + _ROLE_BADGE_INSET  # clear the corner marker disc
         out.append(
             f'        <mxCell id="{ATTACHMENT_PREFIX}{n.id}-{i}" value="{_xml_escape(tag)}" '
             f'style="{_style_attr(style)}" vertex="1" parent="{parent}">\n'
@@ -490,6 +499,75 @@ def attachment_cells(n: Node, parent: str = "1", origin: tuple[float, float] = (
             "        </mxCell>\n"
         )
     return "".join(out)
+
+
+#: Longest marker text the badge is sized for (``Node.markers``); longer text
+#: is drawn but reported by the ``node-marker`` lint rule.
+MARKER_MAX_CHARS = 4
+_MARKER_D = 24
+_MARKER_GAP = 2
+_MARKER_STYLE = (
+    "rounded=1;arcSize=50;whiteSpace=nowrap;html=1;fillColor=#16191F;"
+    "strokeColor=#FFFFFF;strokeWidth=1;fontColor=#FFFFFF;fontSize=12;"
+    "fontStyle=1;align=center;verticalAlign=middle;spacing=0;"
+    "pointerEvents=0;editable=0;"
+)
+
+
+def _marker_texts(markers: Sequence[str]) -> list[str]:
+    """Non-blank marker texts; a control character (illegal in XML) is dropped."""
+    cleaned = ("".join(c for c in (m or "") if c.isprintable()).strip() for m in markers)
+    return [m for m in cleaned if m]
+
+
+def _marker_width(text: str) -> int:
+    return max(_MARKER_D, _ROLE_BADGE_CHAR_W * len(text) + 8)
+
+
+def marker_cells(
+    owner_id: str,
+    markers: Sequence[str],
+    x: float,
+    y: float,
+    parent: str = "1",
+    *,
+    prefix: str = "nodemarker-",
+    from_right: bool = False,
+) -> str:
+    """The ``<prefix><owner>-<i>`` marker disc cells (``""`` when none).
+
+    ``(x, y)`` is the corner the discs hang on, in ``parent``'s frame. Discs
+    centre on the corner and stack away from it (right for a node's top-left
+    corner, left for a container's top-right corner when ``from_right``). Every
+    parser skips them by id prefix (``constants.MARKER_PREFIXES``)."""
+    out: list[str] = []
+    offset = 0.0
+    for i, text in enumerate(_marker_texts(markers)):
+        w = _marker_width(text)
+        cx = x - w / 2 - offset if from_right else x - _MARKER_D / 2 + offset
+        offset += w + _MARKER_GAP
+        out.append(
+            f'        <mxCell id="{prefix}{owner_id}-{i}" value="{_xml_escape(text)}" '
+            f'style="{_style_attr(_MARKER_STYLE)}" vertex="1" parent="{parent}">\n'
+            f'          <mxGeometry x="{cx:g}" y="{y - _MARKER_D / 2:g}" width="{w}" '
+            f'height="{_MARKER_D}" as="geometry" />\n'
+            "        </mxCell>\n"
+        )
+    return "".join(out)
+
+
+def node_marker_cells(n: Node, parent: str = "1", origin: tuple[float, float] = (0, 0)) -> str:
+    """Marker discs for ``n.markers`` on the icon's top-left corner."""
+    return marker_cells(n.id, n.markers, n.x - origin[0], n.y - origin[1], parent)
+
+
+def boundary_marker_cells(b: Boundary) -> str:
+    """Marker discs for ``b.markers`` on the box's top-right corner."""
+    from rule_engine.constants import BOX_MARKER_PREFIX
+
+    return marker_cells(
+        b.id, b.markers, b.x + b.w, b.y, b.parent, prefix=BOX_MARKER_PREFIX, from_right=True
+    )
 
 
 def _title_provider(title: str) -> str | None:
@@ -896,6 +974,9 @@ class Boundary:
     emphasis: str | None = None
     #: Optional display label for ``emphasis`` (``emphasislabel=<text>``).
     emphasis_label: str | None = None
+    #: 1.22.0 (FB-31, FB-41): opt-in markers drawn on the box's top-right
+    #: corner, see :attr:`Node.markers`. Empty emits nothing.
+    markers: tuple[str, ...] = ()
 
 
 @dataclass
@@ -1532,7 +1613,21 @@ def _clear_container_captions(
             spacing = 2  # draw.io default label spacing, added to spacingLeft
             new = _set_style_token(style, "align", "left")
             new = _set_style_token(new, "spacingLeft", str(int(round(x0 - b.x - spacing))))
-            out.append(Boundary(b.id, b.label, b.x, b.y, b.w, b.h, b.stroke, b.parent, new, b.kind))
+            out.append(
+                Boundary(
+                    b.id,
+                    b.label,
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    b.stroke,
+                    b.parent,
+                    new,
+                    b.kind,
+                    markers=b.markers,
+                )
+            )
             continue
         # A single-line shift could not clear the legs. Try an N-line wrap
         # (1.13.0 L5) when enabled and the caption is actually cut.
@@ -1580,7 +1675,9 @@ def _wrap_caption_clear(b: Boundary, style: str, box, cuts, max_wrap: int):
         spacing = 2
         new = _set_style_token(style, "align", "left")
         new = _set_style_token(new, "spacingLeft", str(int(round(place - b.x - spacing))))
-        return Boundary(b.id, wrapped, b.x, b.y, b.w, b.h, b.stroke, b.parent, new, b.kind)
+        return Boundary(
+            b.id, wrapped, b.x, b.y, b.w, b.h, b.stroke, b.parent, new, b.kind, markers=b.markers
+        )
     return None
 
 
@@ -3492,6 +3589,7 @@ def _assemble_document(
     parts.append("\n")
     for b in _clear_container_captions(boundaries, nodes, routed, container_caption_wrap):
         parts.append(boundary_cell(b))
+        parts.append(boundary_marker_cells(b))
     parts.append("\n")
     for e in routed:
         k = slots.get(e.id, -1)
@@ -3513,6 +3611,7 @@ def _assemble_document(
             parts.append(overlay_ring_cell(n))
             parts.append(role_badge_cell(n))
             parts.append(attachment_cells(n))
+            parts.append(node_marker_cells(n))
         else:
             host_id, hx, hy = hb
             rel = replace(n, x=n.x - hx, y=n.y - hy)
@@ -3521,6 +3620,7 @@ def _assemble_document(
             parts.append(overlay_ring_cell(n, host_id, (hx, hy)))
             parts.append(role_badge_cell(n, host_id, (hx, hy)))
             parts.append(attachment_cells(n, host_id, (hx, hy)))
+            parts.append(node_marker_cells(n, host_id, (hx, hy)))
     parts.append("\n")
 
     # Size each text box from its content plus uniform padding so no line is
@@ -3817,6 +3917,9 @@ __all__ = [
     "overlay_legend_lines",
     "overlay_ring_cell",
     "attachment_cells",
+    "boundary_marker_cells",
+    "marker_cells",
+    "node_marker_cells",
     "role_badge_cell",
     "document_flow_index",
     "flow_companion_section",

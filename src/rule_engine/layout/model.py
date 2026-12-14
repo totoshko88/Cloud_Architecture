@@ -149,6 +149,10 @@ class NodeSpec:
     #: in-cloud target is UNAFFECTED, and ``None`` (default) is byte-identical to
     #: every pre-1.13.0 spec. Coordinate-free: it names a face, never geometry.
     exit_face: str | None = None
+    #: 1.22.0 (FB-41/57/63): opt-in step or tier markers drawn on the node's
+    #: corner (``diagram_layout.Node.markers``). Coordinate-free; ``()``
+    #: (default) is byte-identical to every pre-1.22.0 spec.
+    markers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -238,6 +242,9 @@ class ContainerSpec:
     #: ``False`` (default) keeps the equalized, mirror-symmetric behaviour, so
     #: every existing spec is byte-identical.
     fit_content: bool = False
+    #: 1.22.0 (FB-31/41): opt-in markers drawn on the box's top-right corner
+    #: (``diagram_layout.Boundary.markers``). ``()`` (default) is byte-identical.
+    markers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

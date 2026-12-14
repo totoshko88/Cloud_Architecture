@@ -296,6 +296,10 @@ RULE_EDGE_CROSSING_EXCESS = "edge-crossing-excess"
 RULE_DETOUR_HOOK = "detour-hook"
 RULE_STRUCTURAL_INTEGRITY = "structural-integrity"
 RULE_CONTAINER_STYLE_UNRECOGNISED = "container-style-unrecognised"
+# 1.22.0 (FB-41/57/63): opt-in node and container markers (``Node.markers`` /
+# ``Boundary.markers``): over-long text, a duplicate of another marker or of an
+# edge's numeric marker, or a marker no Flow / Legend line explains; WARNING.
+RULE_NODE_MARKER = "node-marker"
 
 # deterministic-engine 1.10.6. Three routing rules the engine now minimises as
 # part of its scored objective, published as advisory WARNINGs so a HAND-authored
@@ -706,6 +710,10 @@ class Artifact:
     # classified as a container but own labelled child vertices by ``parent=``.
     # ``None``: not parsed.
     unrecognised_containers: Sequence[str] | None = None
+
+    # ``node-marker`` (1.22.0): ``(cell id, text)`` per marker disc on a node or
+    # a container (``Node.markers`` / ``Boundary.markers``). ``None``: not parsed.
+    node_markers: Sequence[tuple[str, str]] | None = None
 
     # Per-cell style data for ``text-contrast`` / ``line-contrast`` (1.15.0):
     # ``{"id", "edge", "label", "style"}`` per cell. ``None``: not parsed.
@@ -2806,7 +2814,7 @@ _MARKER_LIST_RE = re.compile(r"^[\d\s,/&+-]+$")
 NOT_DRAWN_TOKEN = "(not drawn)"
 
 
-def _drawn_markers(a: Artifact) -> set[int]:
+def _edge_marker_numbers(a: Artifact) -> set[int]:
     """Every marker number an edge label carries (single or listed)."""
     out: set[int] = set()
     for e in a.edges:
@@ -2814,6 +2822,14 @@ def _drawn_markers(a: Artifact) -> set[int]:
         if label and _MARKER_LIST_RE.match(label):
             out.update(int(n) for n in re.findall(r"\d+", label))
     return out
+
+
+def _drawn_markers(a: Artifact) -> set[int]:
+    """Every marker number an edge label or a node / container marker (1.22.0)
+    carries."""
+    return _edge_marker_numbers(a) | {
+        int(t.strip()) for _c, t in a.node_markers or () if t.strip().isdigit()
+    }
 
 
 def _check_flow_step_undrawn(a: Artifact):
@@ -2843,6 +2859,60 @@ def _check_flow_step_undrawn(a: Artifact):
         offenders=tuple(f"step-{n}" for n in missing),
         reason="undrawn-steps:" + ",".join(str(n) for n in missing),
     )
+
+
+def _marker_documented(text: str, lines: Sequence[str]) -> bool:
+    """True when a Flow / Legend line explains marker ``text``: a step number
+    for a numeric marker, else a line opening with the marker and ``.``, ``)``,
+    ``:`` or ``=`` (``A. Tier one``, ``B = cache``)."""
+    pat = re.compile(r"^\s*" + re.escape(text) + r"\s*[.):=]")
+    for line in lines:
+        s = str(line)
+        if pat.match(s) or (text.isdigit() and int(text) in flow_step_numbers(s)):
+            return True
+    return False
+
+
+def _check_node_marker(a: Artifact):
+    """node-marker: a node or container marker that is over-long, duplicated, or
+    explained by no Flow / Legend line (WARNING, both classes).
+
+    1.22.0 (FB-41, FB-57, FB-63). A marker disc on a node or a container is
+    opt-in; the reader needs the same key an edge marker has. Reasons:
+    ``too-long:<m,...>`` (more than ``MARKER_MAX_CHARS`` characters),
+    ``duplicate:<m,...>`` (one text on two cells, or a number an edge also
+    carries as its marker) and ``undocumented:<m,...>`` (no Flow step or
+    ``<m>.`` / ``<m> =`` Legend line; skipped when the Flow / Legend were not
+    parsed). Offenders are the marker cell ids."""
+    if not _is_diagram(a) or not a.node_markers:
+        return False
+    from rule_engine.diagram_layout import MARKER_MAX_CHARS
+
+    marks = [(c, t.strip()) for c, t in a.node_markers if t.strip()]
+    edge_nums = {str(n) for n in _edge_marker_numbers(a)}
+    hits: list[RuleHit] = []
+
+    def _hit(kind: str, cells: list[tuple[str, str]]) -> None:
+        if cells:
+            texts = sorted({t for _c, t in cells})
+            hits.append(
+                RuleHit(
+                    offenders=tuple(sorted(c for c, _t in cells)),
+                    reason=f"{kind}:" + ",".join(texts),
+                )
+            )
+
+    _hit("too-long", [(c, t) for c, t in marks if len(t) > MARKER_MAX_CHARS])
+    counts: dict[str, int] = {}
+    for _c, t in marks:
+        counts[t] = counts.get(t, 0) + 1
+    _hit("duplicate", [(c, t) for c, t in marks if counts[t] > 1 or t in edge_nums])
+    if a.flow_legend_lines is not None or a.legend_lines is not None:
+        lines = [*(a.flow_legend_lines or ())[1:], *(a.legend_lines or ())[1:]]
+        _hit("undocumented", [(c, t) for c, t in marks if not _marker_documented(t, lines)])
+    if not hits:
+        return False
+    return hits[0] if len(hits) == 1 else hits
 
 
 def _check_graph_islands(a: Artifact):
@@ -4020,6 +4090,8 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         RuleSpec(RULE_LEGEND_BOUNDARY_COVERAGE, Severity.WARNING),
         _check_legend_boundary_coverage,
     ),
+    # node-marker (1.22.0): WARNING on both classes.
+    (RuleSpec(RULE_NODE_MARKER, Severity.WARNING), _check_node_marker),
 )
 
 # ``parse-error`` is not iterated with the other rules: when it fires, every
@@ -4302,6 +4374,7 @@ __all__ = [
     "RULE_FLOW_LEGEND",
     "RULE_COMPANION_MARKER_REF",
     "RULE_NODE_CONNECTIVITY",
+    "RULE_NODE_MARKER",
     "RULE_EDGE_APPROACH",
     "RULE_PARSE_ERROR",
     "RULE_EDGE_ENDPOINT",

@@ -421,6 +421,7 @@ def _nodes_from(placed: PlacedDiagram, renderers: dict[str, Any]) -> list[Node]:
             # 1.14.0 (RE-FB-002): ``build_diagram`` keeps it (role token +
             # badge) only for a glyph family shared by two roles on the canvas.
             role=role_of[n.id],
+            markers=tuple(getattr(n, "markers", ()) or ()),
         )
         for n in placed.spec.nodes
         if n.id in placed.nodes
@@ -454,6 +455,7 @@ def _boundaries_from(
                 h=int(box.h),
                 style=_container_style(kind_of[c.id], cell_provider, c.id),
                 kind=kind_of[c.id],
+                markers=tuple(getattr(c, "markers", ()) or ()),
             )
         )
     return out

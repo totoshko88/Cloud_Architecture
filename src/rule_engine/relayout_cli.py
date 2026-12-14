@@ -47,6 +47,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from rule_engine.constants import BOX_MARKER_PREFIX, NODE_MARKER_PREFIX
 from rule_engine.diagram_layout import Boundary, Edge, Node, build_diagram
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
 from rule_engine.geometry import DiagramGeometry, build_geometry
@@ -154,6 +155,19 @@ def _edge_flags(style: str, edge) -> dict:
     }
 
 
+def _markers_by_owner(page: Page, prefix: str) -> dict[str, tuple[str, ...]]:
+    """``{owner id: marker texts}`` read back from ``<prefix><owner>-<i>`` cells,
+    so a relayout keeps ``Node.markers`` / ``Boundary.markers`` (1.22.0)."""
+    found: dict[str, list[tuple[int, str]]] = {}
+    for cid, cell in page.cells.items():
+        if not str(cid).startswith(prefix):
+            continue
+        owner, _, idx = str(cid)[len(prefix) :].rpartition("-")
+        if owner and idx.isdigit():
+            found.setdefault(owner, []).append((int(idx), cell.label or ""))
+    return {o: tuple(t for _i, t in sorted(v)) for o, v in found.items()}
+
+
 def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
     """Reconstruct the ``build_diagram`` building blocks from parsed geometry.
 
@@ -197,6 +211,8 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
     # correct nesting z-order), id as the tiebreak. The parse/insertion order of
     # ``geo`` must NOT leak into the emission, or relayout(relayout(x)) would
     # reorder the cells each pass.
+    node_markers = _markers_by_owner(page, NODE_MARKER_PREFIX)
+    box_markers = _markers_by_owner(page, BOX_MARKER_PREFIX)
     nodes: list[Node] = [
         Node(
             id=cid,
@@ -205,6 +221,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
             y=int(geo.nodes[cid].y),
             render=_verbatim_renderer(geo.node_styles.get(cid, "")),
             overlay=None,  # the parsed style already carries any overlay token
+            markers=node_markers.get(cid, ()),
         )
         for cid in sorted(geo.nodes)
     ]
@@ -219,6 +236,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
             h=int(geo.containers[cid].h),
             style=geo.container_styles.get(cid, ""),
             kind="",
+            markers=box_markers.get(cid, ()),
         )
         for cid in sorted(
             geo.containers,

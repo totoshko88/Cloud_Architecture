@@ -680,6 +680,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "node-marker",
+              "name": "node-marker",
+              "shortDescription": {
+                "text": "A marker disc on a node or container (Node.markers / Boundary.markers, 1.22.0) is longer than 4 characters (too-long:<m,...>), repeats another marker or a..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "node-naming",
               "name": "node-naming",
               "shortDescription": {

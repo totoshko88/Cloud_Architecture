@@ -454,8 +454,21 @@ ROLE_BADGE_PREFIX = "rolebadge-"
 #: (WAF on an ALB). A decoration like the ring and the role badge.
 ATTACHMENT_PREFIX = "attach-"
 
+#: Id prefixes of the marker badges ``Node.markers`` / ``Boundary.markers``
+#: draw (1.22.0, FB-41/57/63): a small letter or number disc on a node's or a
+#: container's corner. Decorations like the ring and the role badge; the id is
+#: ``<prefix><owner id>-<index>``.
+NODE_MARKER_PREFIX = "nodemarker-"
+BOX_MARKER_PREFIX = "boxmarker-"
+MARKER_PREFIXES = (NODE_MARKER_PREFIX, BOX_MARKER_PREFIX)
+
 #: Every node-decoration id prefix every parser skips.
-NODE_DECORATION_PREFIXES = (OVERLAY_RING_PREFIX, ROLE_BADGE_PREFIX, ATTACHMENT_PREFIX)
+NODE_DECORATION_PREFIXES = (
+    OVERLAY_RING_PREFIX,
+    ROLE_BADGE_PREFIX,
+    ATTACHMENT_PREFIX,
+    *MARKER_PREFIXES,
+)
 
 
 def is_node_decoration(cell_id: str) -> bool:
