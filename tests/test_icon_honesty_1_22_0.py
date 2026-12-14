@@ -51,15 +51,25 @@ def _refs(cell: str, kind: str, ref: str) -> dict[str, list[IconRef]]:
 
 def test_generic_shape_in_a_vendor_diagram_is_a_fallback() -> None:
     found = honesty_findings(
-        _refs("n1", "generic-shape", "rounded"), {"n1": "Lambda"}, "aws x — a / r | 2026-12-14 | v1"
+        _refs("n1", "generic-shape", "mxgraph.networks.server"),
+        {"n1": "Lambda"},
+        "aws x — a / r | 2026-12-14 | v1",
     )
     assert [(c, code) for c, code, _ in found] == [("n1", "generic-fallback")]
 
 
 def test_generic_shape_in_a_generic_or_untitled_diagram_is_fine() -> None:
-    refs = _refs("n1", "generic-shape", "rounded")
+    refs = _refs("n1", "generic-shape", "mxgraph.networks.server")
     assert not honesty_findings(refs, {"n1": "x"}, "generic x — a / r | 2026-12-14 | v1")
     assert not honesty_findings(refs, {"n1": "x"}, "")
+
+
+def test_plain_box_and_group_frames_are_not_fallbacks() -> None:
+    title = "aws x — a / r | 2026-12-14 | v1"
+    assert not honesty_findings(_refs("ext", "generic-shape", "rounded"), {"ext": "Slack"}, title)
+    assert not honesty_findings(
+        _refs("flowgroup-0", "generic-shape", "mxgraph.networks.server"), {}, title
+    )
 
 
 def test_label_vendor_must_match_icon_vendor() -> None:
@@ -119,7 +129,9 @@ def test_verify_icon_reports_warnings_without_changing_the_exit_code(tmp_path: P
     )
     path = tmp_path / "d.drawio"
     path.write_text(
-        _drawio(title + _node("n1", "Queue", "rounded=1;whiteSpace=wrap;html=1;")),
+        _drawio(
+            title + _node("n1", "Queue", "shape=mxgraph.networks.server;whiteSpace=wrap;html=1;")
+        ),
         encoding="utf-8",
     )
     report = verify_drawio(str(path), str(tmp_path))

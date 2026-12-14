@@ -3395,7 +3395,7 @@ def _check_icon_honesty(a: Artifact):
     than the one its label names (``vendor-mismatch``). WARNING, both classes
     (1.22.0, FB-69 / FB-89): a closest icon can be a deliberate choice, so the
     rule never blocks. offenders = the cell ids."""
-    if not _is_diagram(a) or not a.icon_honesty:
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.icon_honesty:
         return False
     codes = sorted({str(x).split(":", 1)[1] for x in a.icon_honesty if ":" in str(x)})
     return RuleHit(

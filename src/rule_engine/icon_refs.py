@@ -717,7 +717,7 @@ def honesty_findings(
     """``(cell_id, code, detail)`` for icons that misrepresent their node.
 
     * ``generic-fallback``: the diagram title names one vendor (``aws`` / ``azure``
-      / ``gcp`` / ``oci``) yet the node is drawn with a plain generic base shape,
+      / ``gcp`` / ``oci``) yet the node is drawn with a neutral ``mxgraph.flowchart`` / ``mxgraph.networks`` stencil,
       so the engine substituted a generic box for a vendor icon.
     * ``vendor-mismatch``: the node's label names exactly one vendor and the icon
       belongs to another (an Azure glyph on a node labelled "AWS Lambda").
@@ -730,10 +730,15 @@ def honesty_findings(
     out: list[tuple[str, str, str]] = []
     for cell_id in sorted(refs_by_cell):
         refs = refs_by_cell[cell_id]
-        if not refs:
-            continue
+        if not refs or cell_id.startswith(("flowgroup-", "bandgroup-")):
+            continue  # decorative group frames are not nodes
         label = labels.get(cell_id, "")
-        if title_vendor and all(r.kind == "generic-shape" for r in refs):
+        # Only a neutral stencil counts: a plain labelled box is also the sanctioned
+        # look of external_system / SaaS nodes and of C4 boxes.
+        # shortcut: the OCI labelled-box fallback is not detected (a plain box).
+        if title_vendor and all(
+            r.kind == "generic-shape" and r.reference.startswith("mxgraph.") for r in refs
+        ):
             out.append(
                 (
                     cell_id,
