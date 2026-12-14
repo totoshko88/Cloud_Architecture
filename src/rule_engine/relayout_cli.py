@@ -48,7 +48,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from rule_engine.constants import BOX_MARKER_PREFIX, NODE_MARKER_PREFIX
-from rule_engine.diagram_layout import Boundary, Edge, Node, build_diagram
+from rule_engine.diagram_layout import EDGE_MODES, Boundary, Edge, Node, build_diagram
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
 from rule_engine.geometry import DiagramGeometry, build_geometry
 
@@ -146,11 +146,16 @@ def _edge_flags(style: str, edge) -> dict:
     tokens = set(style.split(";"))
     peering = "startArrow=none" in tokens and "endArrow=none" in tokens
     unconfirmed = "overlay=unconfirmed" in tokens
+    control = "edgekind=control" in tokens
+    mode = next((t[len("edgemode=") :] for t in sorted(tokens) if t.startswith("edgemode=")), "")
+    mode = mode if mode in EDGE_MODES else ""
     lp = edge.label_pos
     return {
-        "dashed": "dashed=1" in tokens and not (peering or unconfirmed),
+        "dashed": "dashed=1" in tokens and not (peering or unconfirmed or control),
         "peering": peering,
         "unconfirmed": unconfirmed,
+        "control": control,
+        "mode": mode,
         "label_pos": None if lp is None else min(1.0, max(0.0, (lp + 1.0) / 2.0)),
     }
 

@@ -366,6 +366,16 @@ _OVERLAY_RING_WIDTH = {
 #: Every overlay term the engine renders (a ring cell + a standard Legend line).
 OVERLAY_TERMS = frozenset(_OVERLAY_SHAPE)
 
+#: 1.22.0: the opt-in edge modes (``Edge.mode``) and the Legend line each needs.
+#: A moded edge is exempt from ``edge-direction`` and ``back-edges``.
+EDGE_MODES = frozenset({"pull", "return", "loop"})
+EDGE_MODE_LEGEND_LINES = {
+    "pull": "pull = consumer reads from the source (arrow may run against the flow)",
+    "return": "return = response / callback to the caller (arrow runs against the flow)",
+    "loop": "loop = feedback or retry cycle back to an earlier step",
+    "control": "control = dotted line: control, recovery or management path, not a data flow",
+}
+
 #: The standard Legend line for each overlay term a builder can emit
 #: (:func:`overlay_legend_lines`). Each names the term as a whole token, which
 #: is what ``overlay-legend-coverage`` checks.
@@ -763,6 +773,18 @@ def emphasis_suffix(item: Node | Boundary) -> str:
     return out
 
 
+def edge_mode_legend_lines(edges: Sequence[Edge]) -> tuple[str, ...]:
+    """The standard Legend lines for the edge modes and the control style the
+    ``edges`` use (1.22.0), in first-use order; ``()`` when none is used."""
+    out: list[str] = []
+    for e in edges:
+        for term in (e.mode, "control" if e.control else ""):
+            line = EDGE_MODE_LEGEND_LINES.get(term)
+            if line and line not in out:
+                out.append(line)
+    return tuple(out)
+
+
 def overlay_legend_lines(
     nodes: Sequence[Node],
     edges: Sequence[Edge] = (),
@@ -885,12 +907,30 @@ class Edge:
     #: output is byte-identical. The marker de-collision pass may still move a
     #: pinned marker; ``build_diagram(marker_report=)`` lists every move.
     label_pos: float | None = None
+    #: 1.22.0 (FB-25, 62, 85): opt-in edge MODE, one of :data:`EDGE_MODES`
+    #: (``pull`` / ``return`` / ``loop``). A moded edge is exempt from
+    #: ``edge-direction`` and from the ``back-edges`` count (that edge only; an
+    #: unmarked edge is judged as before) and needs a Legend line naming the mode
+    #: (``edge-mode-legend`` WARNING). Written as the ``edgemode=<mode>`` style
+    #: token. ``""`` (default) emits nothing, so existing output is byte-identical.
+    mode: str = ""
+    #: 1.22.0 (FB-07, 115): a third line style, a DOTTED control / recovery edge
+    #: (``dashPattern=1 3``), distinct from ``dashed``, ``peering`` and
+    #: ``unconfirmed``. Written as ``edgekind=control``; needs a Legend line naming
+    #: ``control`` (``edge-mode-legend``). ``False`` emits nothing.
+    control: bool = False
 
     def __post_init__(self) -> None:
         if self.label_pos is not None and not 0.0 <= self.label_pos <= 1.0:
             raise ValueError(
                 f"Edge {self.id!r}: label_pos must be within 0..1, got {self.label_pos}"
             )
+        if self.mode and self.mode not in EDGE_MODES:
+            raise ValueError(
+                f"Edge {self.id!r}: mode must be one of {sorted(EDGE_MODES)}, got {self.mode!r}"
+            )
+        if self.control and (self.peering or self.unconfirmed):
+            raise ValueError(f"Edge {self.id!r}: control cannot combine with peering/unconfirmed")
 
 
 def peering_legs(
@@ -2297,12 +2337,18 @@ def edge_cell(
     ``skin``: when it carries ``edge_stroke`` a ``strokeColor=<hex>`` token is
     appended; ``None`` / an unset ``edge_stroke`` emits NO colour token — the
     exact 1.10.12 byte output (draw.io default black)."""
-    dash = "dashed=1;" if (e.dashed or e.peering or e.unconfirmed) else ""
+    dash = "dashed=1;" if (e.dashed or e.peering or e.unconfirmed or e.control) else ""
     # 1.13.0 phase 3 item 18: an unconfirmed edge carries the machine-readable
     # overlay token the linter reads (overlay-legend-coverage) plus a long-gap
     # dash pattern distinct from a plain dashed edge; appended LAST so it never
     # reorders the existing tokens (a non-unconfirmed edge is byte-identical).
     unconfirmed_tok = "dashPattern=8 8;overlay=unconfirmed;" if e.unconfirmed else ""
+    # 1.22.0: opt-in mode / control tokens, appended with the unconfirmed token
+    # (empty by default, so an unmoded edge is byte-identical).
+    if e.control:
+        unconfirmed_tok += "dashPattern=1 3;edgekind=control;"
+    if e.mode:
+        unconfirmed_tok += f"edgemode={e.mode};"
     ex, ey = e.exit
     nx, ny = e.entry
     if e.peering:
@@ -3718,6 +3764,10 @@ def _assemble_document(
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
     legend_body = _with_callout_line(legend_body, has_callouts)
+    if legend_lines is None:
+        # 1.22.0: an edge mode / control style the caller used gets its standard
+        # Legend line when the Legend is derived (explicit lists are the caller's).
+        legend_body = (*legend_body, *edge_mode_legend_lines(routed))
     flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot
@@ -3915,6 +3965,8 @@ __all__ = [
     "emphasis_legend_lines",
     "emphasis_suffix",
     "overlay_legend_lines",
+    "edge_mode_legend_lines",
+    "EDGE_MODES",
     "overlay_ring_cell",
     "attachment_cells",
     "boundary_marker_cells",

@@ -74,6 +74,8 @@ def _edge_from_placed(pe) -> Edge:
         target=pe.spec.target,
         marker=pe.spec.marker,
         dashed=pe.spec.dashed,
+        mode=pe.spec.mode,
+        control=pe.spec.control,
         exit=exit_pt,
         entry=entry_pt,
         points=pts,

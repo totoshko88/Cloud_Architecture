@@ -380,6 +380,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "edge-mode-legend",
+              "name": "edge-mode-legend",
+              "shortDescription": {
+                "text": "An edge carries an opt-in mode (Edge.mode = pull / return / loop, token edgemode=) or the dotted control style (edgekind=control, 1.22.0) and no Legend or Flow..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "edge-on-container-border",
               "name": "edge-on-container-border",
               "shortDescription": {

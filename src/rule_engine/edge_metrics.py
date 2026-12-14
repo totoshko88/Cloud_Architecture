@@ -186,6 +186,8 @@ def back_edges(geo: DiagramGeometry, diagram_type: str | None = None) -> tuple[l
         if s is None or t is None:
             continue
         total += 1
+        if e.mode:  # 1.22.0: an opt-in edge mode is not a back-edge
+            continue
         if t.right <= s.x or (north_south and t.bottom <= s.y):
             back.append(e.id)
     return sorted(back), total
