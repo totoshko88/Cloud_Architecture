@@ -683,7 +683,7 @@
               "id": "node-marker",
               "name": "node-marker",
               "shortDescription": {
-                "text": "A marker disc on a node or container (Node.markers / Boundary.markers, 1.22.0) is longer than 4 characters (too-long:<m,...>), repeats another marker or a..."
+                "text": "A node or container marker (1.22.0) is over 4 characters, duplicated, or explained by no Flow or Legend line."
               }
             },
             {
