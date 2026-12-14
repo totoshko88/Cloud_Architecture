@@ -533,15 +533,23 @@ def check_node_connectivity(geo: DiagramGeometry) -> list[str]:
       sanctioned way to draw a symmetric mirror tier without duplicating every
       edge into it.
 
-    Pure topology (node ids minus the union of edge endpoints), so it is cheap and
-    independent of layout.
+    A **container edge** (an endpoint that is a Boundary box, e.g. a VPC peering)
+    attaches every node drawn inside that box (1.22.0, FB-65): the relation is
+    the container's, and its members are not isolated. Membership is the same
+    geometric containment ``graph-islands`` uses.
+
+    Topology (node ids minus the union of edge endpoints) plus that containment,
+    so it is cheap and independent of layout.
     """
     endpoints: set[str] = set()
     for e in geo.edges:
-        if e.source:
-            endpoints.add(e.source)
-        if e.target:
-            endpoints.add(e.target)
+        for end in (e.source, e.target):
+            if not end:
+                continue
+            endpoints.add(end)
+            box = geo.containers.get(end)
+            if box is not None:
+                endpoints.update(nid for nid, nb in geo.nodes.items() if _box_inside(nb, box))
     return sorted(nid for nid in geo.nodes if nid not in endpoints and nid not in geo.overlay_nodes)
 
 

@@ -53,7 +53,13 @@ if TYPE_CHECKING:
     from .model import EdgeSpec
 
 try:  # package-relative import when used as ``rule_engine.layout.pipeline``
-    from ..diagram_layout import COL_STEP, CONTAINER_PAD, GRID, ICON_SIZE  # noqa: F401
+    from ..diagram_layout import (  # noqa: F401
+        COL_STEP,
+        CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        STAIR_STEP,
+    )
     from ..geometry import LABEL_BAND, Box, contact_faces, orthogonalise_route  # noqa: F401
     from ..plan_context import fresh_scoped
     from .base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing
@@ -110,7 +116,12 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
     )
     from .solver import solve as _solve
 except ImportError:  # pragma: no cover - fallback for flat-module execution
-    from diagram_layout import CONTAINER_PAD, GRID, ICON_SIZE  # type: ignore[no-redef]
+    from diagram_layout import (  # type: ignore[no-redef]
+        CONTAINER_PAD,
+        GRID,
+        ICON_SIZE,
+        STAIR_STEP,
+    )
     from geometry import Box, contact_faces, orthogonalise_route  # type: ignore[no-redef]
     from layout.base import TITLE_BAND, SpecError, _snap, _spacing_scope, col_step, resolve_spacing  # type: ignore[no-redef]
     from layout.contacts import (  # type: ignore[no-redef]
@@ -1606,7 +1617,12 @@ def _route_container_edges(
     diagram carries ``full_spec`` so downstream (serialize / lint / reconcile)
     sees every edge, container ones included."""
     from .contacts import separate_identical_contacts
-    from .routers import container_edge_contacts, route_container_edge
+    from .routers import (
+        container_edge_contacts,
+        container_edge_crosses_node,
+        detour_container_edge,
+        route_container_edge,
+    )
 
     boxes: dict[str, Box] = dict(placed.nodes)
     boxes.update(placed.containers)
@@ -1619,10 +1635,34 @@ def _route_container_edges(
     ]
     exits: dict[str, Contact] = {}
     entries: dict[str, Contact] = {}
+    detours: dict[str, list[tuple[float, float]]] = {}
+    parent_of = {c.id: c.parent for c in full_spec.containers}
     for e in present:
         exit_pt, entry_pt = container_edge_contacts(boxes[e.source], boxes[e.target])
         exits[e.id] = exit_pt
         entries[e.id] = entry_pt
+        # 1.22.0 (FB-65): a straight run between two container faces that cuts a
+        # node drawn between them (a regional service beside the source VPC)
+        # reads as starting at the enclosing region. Take the margin-lane
+        # detour when it is clean; a clean default route is left untouched.
+        src, tgt = boxes[e.source], boxes[e.target]
+        obstacles = [b for nid, b in placed.nodes.items() if nid not in (e.source, e.target)]
+        default = [
+            _contact_point(src, exit_pt),
+            *route_container_edge(src, tgt, exit_pt, entry_pt),
+            _contact_point(tgt, entry_pt),
+        ]
+        if container_edge_crosses_node(default, obstacles):
+            sp, tp = parent_of.get(e.source), parent_of.get(e.target)
+            found = detour_container_edge(
+                src,
+                tgt,
+                boxes.get(sp) if sp else None,
+                boxes.get(tp) if tp else None,
+                obstacles,
+            )
+            if found is not None:
+                exits[e.id], entries[e.id], detours[e.id] = found
 
     # 1.13.0 (item 5b, F9): two boundary edges leaving one container face (two
     # VPC→peer peerings) both get ``(0.5, 1.0)`` from
@@ -1646,13 +1686,14 @@ def _route_container_edges(
     for e in present:
         src, tgt = boxes[e.source], boxes[e.target]
         exit_pt, entry_pt = exits[e.id], entries[e.id]
-        pts = route_container_edge(src, tgt, exit_pt, entry_pt)
+        pts = detours.get(e.id) or route_container_edge(src, tgt, exit_pt, entry_pt)
         pts = orthogonalise_route(
             _contact_point(src, exit_pt),
             pts,
             _contact_point(tgt, entry_pt),
             contact_faces(*exit_pt),
             contact_faces(*entry_pt),
+            step=2 * GRID if e.id in detours else STAIR_STEP,
         )
         routed[e.id] = PlacedEdge(
             spec=e, exit=exit_pt, entry=entry_pt, points=[(int(x), int(y)) for x, y in pts]

@@ -526,7 +526,7 @@ def _collect_nodes_edges(
             continue
         if cid in boundary_ids:
             continue
-        if (cid or "").startswith(("flowgroup-", "bandgroup-", "overlayring-", "rolebadge-")):
+        if (cid or "").startswith(("flowgroup-", "bandgroup-", *_NODE_DECORATION_PREFIXES)):
             # 1.13.0: an ``overlayring-*`` cell is the visible outline of a
             # standby / supporting / unconfirmed node, not a node.
             # 1.11.0 WS2 flow-group box / 1.13.0 band-group box: a decorative
@@ -778,7 +778,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         for cid, cell in cells.items()
         if (cell.vertex or cell.edge)
         and cell.visible
-        and not str(cid).startswith(("overlayring-", "rolebadge-"))
+        and not str(cid).startswith(_NODE_DECORATION_PREFIXES)
     ]
 
     # Colour classes for ``colour-blind`` (1.16.0): edges, overlay rings and

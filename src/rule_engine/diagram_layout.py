@@ -297,6 +297,12 @@ class Node:
     #: 1.14.0: an explicit role badge (``GR``, ``KB``), overriding the mapping.
     #: A non-empty badge is always drawn, look-alike or not.
     badge: str | None = None
+    #: 1.22.0 (FB-117): "attached to" tags, an association that is not a network
+    #: hop (a WAF on an ALB, a policy at a gateway). Each short tag is drawn as
+    #: a small cell stacked down the icon's left edge (:func:`attachment_cells`),
+    #: so the relation needs no edge. Empty emits NOTHING (byte-inert); the
+    #: author names each tag in the Legend.
+    attachments: tuple[str, ...] = ()
 
 
 # Visual encoding of an overlay marker. diagram-standards → *Icon Fidelity*
@@ -451,6 +457,39 @@ def role_badge_cell(n: Node, parent: str = "1", origin: tuple[float, float] = (0
         'as="geometry" />\n'
         "        </mxCell>\n"
     )
+
+
+def attachment_cells(n: Node, parent: str = "1", origin: tuple[float, float] = (0, 0)) -> str:
+    """The ``attach-<id>-<i>`` tag cells for ``n.attachments`` (``""`` when none).
+
+    Same look as the role badge (opaque white, dark border, bold 12px, 16:1
+    contrast) so the tags never recolour the glyph, stacked down the icon's left
+    edge, one :data:`ROLE_BADGE_H` row each. Every parser skips them by the
+    ``constants.ATTACHMENT_PREFIX`` id prefix: a tag is not a node, a text box or
+    a boundary."""
+    from rule_engine.constants import ATTACHMENT_PREFIX
+
+    style = (
+        "rounded=1;arcSize=20;whiteSpace=nowrap;html=1;fillColor=#FFFFFF;"
+        "strokeColor=#16191F;strokeWidth=1;fontColor=#16191F;fontSize=12;"
+        "fontStyle=1;align=center;verticalAlign=middle;spacing=0;"
+        "pointerEvents=0;editable=0;"
+    )
+    out: list[str] = []
+    for i, tag in enumerate(t.strip() for t in n.attachments):
+        if not tag:
+            continue
+        w = max(22, _ROLE_BADGE_CHAR_W * len(tag) + 8)
+        x = n.x - origin[0] + _ROLE_BADGE_INSET
+        y = n.y - origin[1] + _ROLE_BADGE_INSET + i * (ROLE_BADGE_H + _ROLE_BADGE_INSET)
+        out.append(
+            f'        <mxCell id="{ATTACHMENT_PREFIX}{n.id}-{i}" value="{_xml_escape(tag)}" '
+            f'style="{_style_attr(style)}" vertex="1" parent="{parent}">\n'
+            f'          <mxGeometry x="{x:g}" y="{y:g}" width="{w}" height="{ROLE_BADGE_H}" '
+            'as="geometry" />\n'
+            "        </mxCell>\n"
+        )
+    return "".join(out)
 
 
 def _title_provider(title: str) -> str | None:
@@ -3473,6 +3512,7 @@ def _assemble_document(
             parts.append(_render_node(n, "1"))
             parts.append(overlay_ring_cell(n))
             parts.append(role_badge_cell(n))
+            parts.append(attachment_cells(n))
         else:
             host_id, hx, hy = hb
             rel = replace(n, x=n.x - hx, y=n.y - hy)
@@ -3480,6 +3520,7 @@ def _assemble_document(
             # 1.13.0: the overlay's visible shape channel (a ring cell).
             parts.append(overlay_ring_cell(n, host_id, (hx, hy)))
             parts.append(role_badge_cell(n, host_id, (hx, hy)))
+            parts.append(attachment_cells(n, host_id, (hx, hy)))
     parts.append("\n")
 
     # Size each text box from its content plus uniform padding so no line is
@@ -3775,6 +3816,7 @@ __all__ = [
     "emphasis_suffix",
     "overlay_legend_lines",
     "overlay_ring_cell",
+    "attachment_cells",
     "role_badge_cell",
     "document_flow_index",
     "flow_companion_section",
