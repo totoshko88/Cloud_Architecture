@@ -77,11 +77,11 @@ def _verbatim_renderer(style: str):
     and markers. (We therefore pass ``overlay=None`` on the reconstructed
     :class:`Node`, so ``build_diagram`` does not re-append an overlay suffix the
     style already carries.)"""
-    from rule_engine.diagram_layout import ICON_SIZE
+    from rule_engine.diagram_layout import ICON_SIZE, _style_attr, _xml_escape
 
     def render(node: Node, parent_id: str) -> str:
         return (
-            f'        <mxCell id="{node.id}" value="{node.label}" style="{style}" '
+            f'        <mxCell id="{node.id}" value="{_xml_escape(node.label)}" style="{_style_attr(style)}" '
             f'vertex="1" parent="{parent_id}">\n'
             f'          <mxGeometry x="{node.x}" y="{node.y}" '
             f'width="{ICON_SIZE}" height="{ICON_SIZE}" as="geometry" />\n'
