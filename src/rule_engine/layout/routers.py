@@ -2499,6 +2499,59 @@ def route_container_edge(src: Box, tgt: Box, exit_pt: Contact, entry_pt: Contact
     return [(ex, ny)]
 
 
+def container_edge_crosses_node(pts: list[Point], obstacles: list[Box]) -> bool:
+    """True when the polyline ``pts`` passes through any box in ``obstacles``."""
+    return any(
+        segment_crosses_box(p, q, b) for p, q in zip(pts, pts[1:], strict=False) for b in obstacles
+    )
+
+
+def detour_container_edge(
+    src: Box,
+    tgt: Box,
+    src_parent: Box | None,
+    tgt_parent: Box | None,
+    obstacles: list[Box],
+) -> tuple[Contact, Contact, list[Point]] | None:
+    """A contract-legal route for a container edge that avoids ``obstacles`` (1.22.0).
+
+    The default face-to-face route (:func:`container_edge_contacts`) runs a
+    straight or one-corner line between the two boxes, which cuts straight
+    through any node drawn between them (a regional service next to the source
+    VPC) and so reads as starting at the enclosing region's face. This detour
+    leaves the source on its **bottom** face, runs along the lane in the margin
+    between the source and its enclosing container, then enters the target's
+    **left** face from the lane in the margin left of the target. Both lanes sit
+    inside the enclosing containers' own padding, so no node is touched.
+
+    Returns ``(exit, entry, interior waypoints)``, or ``None`` when the target
+    is not to the right of the source, the margins are too thin for a lane, or
+    the detour crosses an obstacle itself (the caller keeps the default)."""
+    if tgt.x <= src.right:
+        return None
+    lane_y = (
+        _snap((src.bottom + src_parent.bottom) / 2.0)
+        if src_parent is not None and src_parent.bottom - src.bottom >= 2 * GRID
+        else None
+    )
+    # The entry lane sits two grid steps left of the target face: one step clear of
+    # the enclosing container's border, with a two-step arrow approach.
+    lane_x = (
+        tgt.x - 2 * GRID if tgt_parent is not None and tgt.x - tgt_parent.x >= 3 * GRID else None
+    )
+    if lane_y is None or lane_x is None or not src.bottom < lane_y:
+        return None
+    exit_pt, entry_pt = (0.5, 1.0), (0.0, 0.5)
+    ex, _ = _contact_point(src, exit_pt)
+    _, ny = _contact_point(tgt, entry_pt)
+    pts = [(ex, lane_y), (lane_x, lane_y), (lane_x, ny)]
+    if lane_x <= ex or container_edge_crosses_node(
+        [_contact_point(src, exit_pt), *pts, _contact_point(tgt, entry_pt)], obstacles
+    ):
+        return None
+    return exit_pt, entry_pt, pts
+
+
 # -- small shared router utilities ------------------------------------------
 
 

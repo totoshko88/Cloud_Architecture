@@ -449,8 +449,13 @@ def is_overlay_ring(cell_id: str) -> bool:
 #: never a node, a text box, a Boundary container or a service vertex.
 ROLE_BADGE_PREFIX = "rolebadge-"
 
+#: Id prefix of an "attached to" tag cell (``Node.attachments``, 1.22.0, FB-117):
+#: a small tag on a node's corner naming a policy or service attached to it
+#: (WAF on an ALB). A decoration like the ring and the role badge.
+ATTACHMENT_PREFIX = "attach-"
+
 #: Every node-decoration id prefix every parser skips.
-NODE_DECORATION_PREFIXES = (OVERLAY_RING_PREFIX, ROLE_BADGE_PREFIX)
+NODE_DECORATION_PREFIXES = (OVERLAY_RING_PREFIX, ROLE_BADGE_PREFIX, ATTACHMENT_PREFIX)
 
 
 def is_node_decoration(cell_id: str) -> bool:

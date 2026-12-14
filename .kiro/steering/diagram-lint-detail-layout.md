@@ -59,6 +59,9 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
 
 - **`container-style-unrecognised` (ERROR)** — *Parse-enforced.* A box recoloured by a style override can lose every container signature (id prefix, `kind=<k>`, AWS group icon, dashed borderless), so it parses as a node and its members as top-level nodes. The rule reports each non-container vertex that owns a labelled child by `parent=`. An OCI glyph group (unlabelled children) and a text cell are exempt; a member with an empty label is not counted. `build_diagram` prevents it by adding `kind=<container kind>` (from `Boundary.container_kind`, else from `Boundary.kind`) to an overridden style that would not be recognised; recognised styles are emitted unchanged.
 - **`node-connectivity` (WARNING)** — *Topology-enforced from the parsed model.*
+  **1.22.0 (FB-65):** an edge whose endpoint is a Boundary container attaches every
+  node drawn inside that container (geometric containment, as `graph-islands`),
+  so a node in a peered VPC is no longer reported as isolated.
   A role-bearing node drawn with **zero incident edges** tells the reader nothing
   about how it participates; when most of the nodes float, the picture has stopped
   being an architecture and become an inventory listing. This was the headline
