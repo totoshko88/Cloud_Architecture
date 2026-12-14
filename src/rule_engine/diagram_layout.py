@@ -773,6 +773,14 @@ def emphasis_suffix(item: Node | Boundary) -> str:
     return out
 
 
+def _with_edge_mode_lines(
+    body: tuple[str, ...], edges: Sequence[Edge], derived: bool
+) -> tuple[str, ...]:
+    """1.22.0: add the standard Legend line of each edge mode / control style used,
+    only when the Legend is derived (an explicit list is the caller's own)."""
+    return (*body, *edge_mode_legend_lines(edges)) if derived else body
+
+
 def edge_mode_legend_lines(edges: Sequence[Edge]) -> tuple[str, ...]:
     """The standard Legend lines for the edge modes and the control style the
     ``edges`` use (1.22.0), in first-use order; ``()`` when none is used."""
@@ -3764,10 +3772,7 @@ def _assemble_document(
         else _drop_undrawn_boundary_lines(legend_lines, boundaries)
     )
     legend_body = _with_callout_line(legend_body, has_callouts)
-    if legend_lines is None:
-        # 1.22.0: an edge mode / control style the caller used gets its standard
-        # Legend line when the Legend is derived (explicit lists are the caller's).
-        legend_body = (*legend_body, *edge_mode_legend_lines(routed))
+    legend_body = _with_edge_mode_lines(legend_body, routed, legend_lines is None)
     flow_lines = _with_flow_header(flow_lines, flow_steps)
     if flow_steps == "document":
         # 1.13.0: document mode never drops the Flow silently. The Flow slot

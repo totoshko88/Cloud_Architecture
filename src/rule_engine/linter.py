@@ -2939,7 +2939,9 @@ def _check_edge_mode_legend(a: Artifact):
     missing = [t for t in a.edge_mode_terms if t.casefold() not in words]
     if not missing:
         return False
-    return RuleHit(offenders=tuple(sorted(missing)), reason="undocumented:" + ",".join(sorted(missing)))
+    return RuleHit(
+        offenders=tuple(sorted(missing)), reason="undocumented:" + ",".join(sorted(missing))
+    )
 
 
 def _check_graph_islands(a: Artifact):
