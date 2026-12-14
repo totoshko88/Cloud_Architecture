@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from rule_engine.diagram_layout import Edge, Node, build_diagram, edge_cell
@@ -63,9 +63,15 @@ def _build(flags: list[dict]) -> str:
 
 
 def _edge_cells(xml: str) -> dict[str, str]:
-    """``{edge id: full cell text}`` (style, value and geometry ``x``)."""
+    """``{edge id: full cell text}`` (style, value and geometry ``x``).
+
+    ``x="0"`` is dropped: draw.io draws a label with no ``x`` and one at ``x="0"``
+    at the same point (the route midpoint), and the geometry reader records both
+    as "no pinned position". The marker slide can write ``x="0"`` (a pin whose
+    slide ended on the midpoint); a relayout re-emits it as no ``x``.
+    """
     return {
-        m.group(1): m.group(0)
+        m.group(1): m.group(0).replace(' x="0" relative=', " relative=")
         for m in re.finditer(r'<mxCell id="(e\d)"[^>]*edge="1".*?</mxCell>', xml, re.S)
     }
 
@@ -128,6 +134,13 @@ _flag_sets = st.fixed_dictionaries(
 )
 
 
+@example(
+    flags=[
+        {"dashed": False, "unconfirmed": False, "peering": False, "label_pos": 0.85},
+        {"dashed": False, "unconfirmed": False, "peering": False, "label_pos": None},
+        {"dashed": False, "unconfirmed": False, "peering": False, "label_pos": 0.4},
+    ]
+)
 @given(st.lists(_flag_sets, min_size=3, max_size=3))
 def test_property_relayout_roundtrip_keeps_edge_fields(flags):
     built = _build(flags)

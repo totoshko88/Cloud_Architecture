@@ -31,7 +31,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from rule_engine.collector import collect
-from rule_engine.constants import DIAGRAM_ROLE_TYPES, NEUTRAL_RESOURCE_TYPES, RESOURCE_TYPES
+from rule_engine.constants import (
+    DIAGRAM_ROLE_TYPES,
+    DRAW_ROLES,
+    NEUTRAL_RESOURCE_TYPES,
+    RESOURCE_TYPES,
+)
 from rule_engine.normalizer import TYPE_MAPPING, resolve_resource_type
 from rule_engine.reconcile import (
     SnapshotReadError,
@@ -41,6 +46,8 @@ from rule_engine.reconcile import (
 )
 
 _VALID_ROLES = frozenset(RESOURCE_TYPES)
+# role_of may also return an extended drawing role (e.g. bedrock_kb); derive from the registry.
+_ANY_ROLE = frozenset(DRAW_ROLES)
 
 
 # --------------------------------------------------------------------------- #
@@ -194,7 +201,7 @@ def test_property_known_alias_maps_to_its_role(data: st.DataObject, provider: st
     alias, expected = data.draw(_known_native_type(provider))
     result = role_of({"native_type": alias}, provider)
     assert result == expected
-    assert result in _VALID_ROLES
+    assert result in _ANY_ROLE
     # Deterministic: a second call on the same input gives the same answer.
     assert role_of({"native_type": alias}, provider) == result
 
@@ -212,8 +219,8 @@ def test_property_unresolvable_type_is_none_not_a_role(junk: str, provider: str)
     result = role_of({"native_type": junk}, provider)
     # Either it happened to match a real alias (a valid role) or it is None —
     # never anything outside the role vocabulary, and never raised.
-    assert result is None or result in _VALID_ROLES
-    if resolve_resource_type(junk, provider) is None and junk not in _VALID_ROLES:
+    assert result is None or result in _ANY_ROLE
+    if resolve_resource_type(junk, provider) is None and junk not in _ANY_ROLE:
         assert result is None
 
 
@@ -225,25 +232,52 @@ def test_property_unresolvable_type_is_none_not_a_role(junk: str, provider: str)
 def _write_snapshot(tmp_path):
     """Write a real Snapshot via the Collector; return its folder Path."""
     storage = [
-        {"native_type": "aws::s3::bucket", "id": "b1", "name": "b1",
-         "boundary": "111122223333", "region": "us-east-1", "tags": {}},
-        {"native_type": "AWS::EFS::FileSystem", "id": "fs1", "name": "fs1",
-         "boundary": "111122223333", "region": "us-east-1", "tags": {}},
+        {
+            "native_type": "aws::s3::bucket",
+            "id": "b1",
+            "name": "b1",
+            "boundary": "111122223333",
+            "region": "us-east-1",
+            "tags": {},
+        },
+        {
+            "native_type": "AWS::EFS::FileSystem",
+            "id": "fs1",
+            "name": "fs1",
+            "boundary": "111122223333",
+            "region": "us-east-1",
+            "tags": {},
+        },
     ]
     compute = [
-        {"native_type": "AWS::EC2::Instance", "id": "i-1", "name": "i-1",
-         "boundary": "111122223333", "region": "us-east-1", "tags": {}},
+        {
+            "native_type": "AWS::EC2::Instance",
+            "id": "i-1",
+            "name": "i-1",
+            "boundary": "111122223333",
+            "region": "us-east-1",
+            "tags": {},
+        },
         # An unresolvable type — recorded, but must not become an omission.
-        {"native_type": "AWS::Glacier::Vault", "id": "v-1", "name": "v-1",
-         "boundary": "111122223333", "region": "us-east-1", "tags": {}},
+        {
+            "native_type": "AWS::Glacier::Vault",
+            "id": "v-1",
+            "name": "v-1",
+            "boundary": "111122223333",
+            "region": "us-east-1",
+            "tags": {},
+        },
     ]
     enumerators = [
         {"service": "storage", "verb": "list_buckets", "fn": lambda **_: storage},
         {"service": "compute", "verb": "describe_instances", "fn": lambda **_: compute},
     ]
     result = collect(
-        "aws", "111122223333", "us-east-1",
-        output_root=str(tmp_path), enumerators=enumerators,
+        "aws",
+        "111122223333",
+        "us-east-1",
+        output_root=str(tmp_path),
+        enumerators=enumerators,
     )
     from pathlib import Path
 
