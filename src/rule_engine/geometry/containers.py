@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from rule_engine import text_metrics as _tm
+from rule_engine.constants import CROSS_CUTTING_CONTAINER_KINDS
 from rule_engine.constants import NEUTRAL_CONTAINER_KINDS as _NEUTRAL_KINDS
 from rule_engine.constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
 from rule_engine.diagram_layout import CONTAINER_PAD
@@ -328,12 +329,21 @@ def check_container_overlap(geo: DiagramGeometry) -> list[tuple[str, str]]:
         )
 
     boxes = list(geo.containers.values())
+    # 1.22.0: a cross-cutting box (an Auto Scaling group spanning AZ boxes) is
+    # declared with ``kind=auto_scaling_group`` and may overlap its siblings.
+    cross = {
+        cid
+        for cid, st in geo.container_styles.items()
+        if _style_tokens(st).get("kind") in CROSS_CUTTING_CONTAINER_KINDS
+    }
     out: list[tuple[str, str]] = []
     for i in range(len(boxes)):
         for j in range(i + 1, len(boxes)):
             a, b = boxes[i], boxes[j]
             if _contains(a, b) or _contains(b, a):
                 continue  # proper nesting, not a sibling overlap
+            if a.id in cross or b.id in cross:
+                continue
             if a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom:
                 out.append(tuple(sorted((a.id, b.id))))  # type: ignore[arg-type]
     return sorted(set(out))

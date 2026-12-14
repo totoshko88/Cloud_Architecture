@@ -858,3 +858,20 @@ containers:
     icon_id: aws.edge_lane
     brand_hex: "#232F3E"
     style: "rounded=0;dashed=1;dashPattern=1 4;fillColor=none;strokeColor=#879196;fontColor=#5A6C86;verticalAlign=top;align=left;spacingLeft=10;fontStyle=2;html=1;whiteSpace=wrap;fontSize=12"
+  # 1.22.0 (FB-22): Auto Scaling group - official group icon, dashed orange. A
+  # CROSS-CUTTING box: it may span AZ boxes (`container-overlap` skips it).
+  # Caption darkened from #ED7100 (2.9:1) for 4.5:1 on white.
+  auto_scaling_group:
+    icon_id: mxgraph.aws4.group_auto_scaling_group
+    brand_hex: "#232F3E"
+    style: "shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_auto_scaling_group;grStroke=1;fillColor=none;strokeColor=#ED7100;dashed=1;verticalAlign=top;align=left;spacingLeft=30;fontColor=#B34F00;fontSize=12;html=1"
+  # 1.22.0 (FB-32): AWS Organizations root and organizational unit. AWS ships no
+  # group icon for them, so dashed rectangles in the Management & Governance pink.
+  org_root:
+    icon_id: aws.org_root
+    brand_hex: "#232F3E"
+    style: "rounded=0;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;strokeWidth=2;fillColor=none;strokeColor=#E7157B;fontColor=#B3105F;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=12"
+  org_unit:
+    icon_id: aws.org_unit
+    brand_hex: "#232F3E"
+    style: "rounded=0;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=none;strokeColor=#E7157B;fontColor=#B3105F;verticalAlign=top;align=left;spacingLeft=10;fontStyle=0;fontSize=12"

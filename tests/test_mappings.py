@@ -69,6 +69,12 @@ CONTAINER_KINDS = frozenset(
         # 1.13.0: AWS peer account / external cloud sibling boundaries.
         "peer_account",
         "external_cloud",
+        # 1.22.0 grouping kinds.
+        "auto_scaling_group",
+        "org_root",
+        "org_unit",
+        "management_group",
+        "resource_group",
         # 1.13.0 item 15d: neutral edge lane (caption-only leaf band).
         "edge_lane",
         # 1.19.0 (FB-08): outer AWS Cloud group (aws only).
