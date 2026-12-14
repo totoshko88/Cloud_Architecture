@@ -102,12 +102,10 @@ def _page_warnings(page: Page, refs_by_cell: dict[str, list[Any]]) -> list[dict[
     ]
 
 
-def _verify_page(
-    page: Page, sources: IconSources
-) -> tuple[list[dict[str, str]], int, list[dict[str, str]]]:
+def _verify_page(page: Page, sources: IconSources) -> tuple[list[dict[str, str]], int]:
     """Verify one parsed :class:`Page`.
 
-    Returns ``(references, service_vertex_count, warnings)``. Every service vertex is
+    Returns ``(references, service_vertex_count)``. Every service vertex is
     accounted for: a vertex whose refs all resolve/skip contributes those
     reference rows; a vertex with no *verifiable* reference contributes one
     ``unverified`` row carrying its cell id (R4.2).
@@ -153,7 +151,7 @@ def _verify_page(
                     + (f" ({unverified_detail})" if unverified_detail else ""),
                 }
             )
-    return references, len(vertices), _page_warnings(page, refs_by_cell)
+    return references, len(vertices)
 
 
 def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, object]:
@@ -182,9 +180,9 @@ def verify_drawio(path: str, workspace_root: str | None = None) -> dict[str, obj
     warnings: list[dict[str, str]] = []
     service_vertex_count = 0
     for page in pages:
-        page_refs, page_vertices, page_warnings = _verify_page(page, sources)
+        page_refs, page_vertices = _verify_page(page, sources)
         references.extend(page_refs)
-        warnings.extend(page_warnings)
+        warnings.extend(_page_warnings(page, extract_refs(page)))
         service_vertex_count += page_vertices
 
     resolved = sum(1 for r in references if r["status"] == RESOLVED)
