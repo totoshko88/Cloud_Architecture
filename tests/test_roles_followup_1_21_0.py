@@ -129,11 +129,16 @@ _RESOURCE_ICONS_AND_STRUCTURE = {
     "s3_bucket", "s3_bucket_with_objects",
 }  # fmt: skip
 #: AWS services with a glyph that no spec can place through ``rule-engine-draw`` or the schema
-#: yet. Whether they become drawable is an open decision (research/44), not an accident.
+#: yet, each deferred for a stated reason (1.23.0 PR4 promoted the other nine, see
+#: tests/test_roles_batch1_1_23_0.py):
+#: acm / network_firewall / direct_connect / neptune: need a scope and placement decision
+#: (certificate is configuration of another service; firewall / DX are VPC-edge devices);
+#: aurora / fargate: the project has no alias convention (Fargate is credited to ``ecs`` by
+#: glyph only), so promoting them would invent one; batch, organizations: lane and scope open
+#: (organization-level services need an organization boundary).
 _SERVICES_NOT_YET_DRAWABLE = {
-    "acm", "athena", "aurora", "batch", "cognito", "config", "direct_connect", "eventbridge",
-    "fargate", "glue", "guardduty", "kinesis", "neptune", "network_firewall", "organizations",
-    "sagemaker", "ssm",
+    "acm", "aurora", "batch", "direct_connect", "fargate", "neptune", "network_firewall",
+    "organizations",
 }  # fmt: skip
 
 

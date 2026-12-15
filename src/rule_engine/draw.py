@@ -183,6 +183,16 @@ LANE_OF: dict[str, str] = {
     "mediaconvert": "workers",  # transcoding is a worker stage
     "polly": "workers",  # text to speech is a worker stage
     "trusted_advisor": "platform",
+    # 1.23.0 PR4 (roles batch 1).
+    "athena": "data",
+    "cognito": "edge",
+    "eventbridge": "async",
+    "glue": "workers",
+    "kinesis": "async",
+    "sagemaker": "platform",
+    "guardduty": "platform",
+    "config": "platform",
+    "ssm": "platform",
 }
 
 

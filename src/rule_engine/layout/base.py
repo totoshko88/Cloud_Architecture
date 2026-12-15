@@ -180,6 +180,15 @@ ROLE_SCOPE: dict[str, str] = {
     "devops_agent": "regional",
     "ops_agent": "regional",
     "appconfig": "regional",
+    # 1.23.0 PR4 (roles batch 1): regional managed services. sagemaker is left out (VPC mode).
+    "athena": "regional",
+    "cognito": "regional",
+    "eventbridge": "regional",
+    "glue": "regional",
+    "kinesis": "regional",
+    "guardduty": "regional",
+    "config": "regional",
+    "ssm": "regional",
     # global / edge
     "cdn": "global",
     "dns": "global",

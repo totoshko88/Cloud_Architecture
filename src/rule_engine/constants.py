@@ -164,6 +164,17 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     # 1.22.0 neutral roles.
     "container_runtime",
     "command",
+    # 1.23.0 PR4 (roles batch 1): AWS services that had a glyph and a roles.yaml row but no
+    # schema type or lane. ``sagemaker`` has no ``ROLE_SCOPE`` row (endpoints may be VPC-attached).
+    "athena",
+    "cognito",
+    "eventbridge",
+    "glue",
+    "kinesis",
+    "sagemaker",
+    "guardduty",
+    "config",
+    "ssm",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and
