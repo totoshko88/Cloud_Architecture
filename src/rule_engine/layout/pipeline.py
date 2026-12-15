@@ -424,6 +424,8 @@ def _overflow_valve_contacts(
     #     scoped to genuine over-connected right faces, so a node with <=2 right
     #     edges is byte-unchanged. Both faces are contract-legal (exit right OR
     #     bottom; enter left), so edge-direction is unaffected.
+    if spec.face_capacity > MAX_SIDE_EXITS:
+        return  # 1.22.0 opt-in: the face keeps its contacts (face_capacity)
     right_by_src: dict[str, list[str]] = {}
     for edge in spec.edges:
         rx, ry = exits[edge.id]
@@ -574,7 +576,7 @@ def _spread_exit_bands(
         else:
             eids_sorted = sorted(eids, key=mk)
         group = [(eid, exits[eid]) for eid in eids_sorted]
-        for eid, pt in spread_contacts(group):
+        for eid, pt in spread_contacts(group, spec.face_capacity):
             exits[eid] = pt
 
 
@@ -701,7 +703,9 @@ def _global_contacts(
     #     entries left <-> top), farthest other endpoint first. Only a face that
     #     would have raised is touched, so every layout that succeeded before is
     #     byte-unchanged; the error survives only when both faces are full.
-    spill_over_connected_faces(list(spec.edges), placed, exits, entries)
+    spill_over_connected_faces(
+        list(spec.edges), placed, exits, entries, capacity=spec.face_capacity
+    )
 
     # 2. Spread same-side exits per source in EDGE-MARKER order: the first edge
     #    (lowest marker) keeps the face centre, the 2nd/3rd shift to the quarters
@@ -744,7 +748,7 @@ def _global_contacts(
         else:
             eids_sorted = sorted(eids, key=_mk)
         group = [(eid, entries[eid]) for eid in eids_sorted]
-        for eid, pt in spread_entries(group):
+        for eid, pt in spread_entries(group, spec.face_capacity):
             entries[eid] = pt
 
     # 2b3. Rule H-bottom (v1.5.1): a BOTTOM-face fan-out branch that turns toward
@@ -1501,8 +1505,11 @@ def _layout_once(
                 # diagram (never inside the solver loop, whose nested layout()
                 # calls take the ``_placement=False`` path below).
                 return _with_postcheck(
-                    _with_scope_membership(
-                        _order_and_place(spec, lambda s: _solve_placement(s, strict=strict)),
+                    _with_over_connected(
+                        _with_scope_membership(
+                            _order_and_place(spec, lambda s: _solve_placement(s, strict=strict)),
+                            strict=strict,
+                        ),
                         strict=strict,
                     )
                 )
@@ -1551,6 +1558,29 @@ def scope_membership_warnings(placed: PlacedDiagram) -> tuple[str, ...]:
             ):
                 out.append(f"scope-membership: {n.id} inside {c.id} but not declared a member")
     return tuple(out)
+
+
+def _with_over_connected(placed: PlacedDiagram, *, strict: bool = False) -> PlacedDiagram:
+    """Append ``over-connected:<node>:<face>`` for each face above 3 contacts.
+
+    Only when ``spec.face_capacity`` is raised (1.22.0 opt-in) and the layout is
+    non-strict; otherwise a no-op, same object."""
+    if strict or placed.spec.face_capacity <= MAX_SIDE_EXITS:
+        return placed
+    counts: dict[tuple[str, str], int] = {}
+    for pe in placed.edges:
+        e = pe.spec
+        for node, pt, face_of in (
+            (e.source, pe.exit, _exit_side),
+            (e.target, pe.entry, _entry_face),
+        ):
+            counts[(node, face_of(pt))] = counts.get((node, face_of(pt)), 0) + 1
+    extra = tuple(
+        f"over-connected:{n}:{f}" for (n, f), c in sorted(counts.items()) if c > MAX_SIDE_EXITS
+    )
+    if not extra:
+        return placed
+    return replace(placed, layout_warnings=tuple(placed.layout_warnings) + extra)
 
 
 def _with_scope_membership(placed: PlacedDiagram, *, strict: bool = False) -> PlacedDiagram:

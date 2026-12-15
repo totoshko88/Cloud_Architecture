@@ -468,6 +468,14 @@ class DiagramSpec:
     #: ``placed_callouts(placed)`` yields the cells for ``build_diagram``. ``()``
     #: (default) is byte-identical.
     callouts: tuple[CalloutSpec, ...] = ()
+    #: 1.22.0 (FB-21/47/84, opt-in): contacts one node face may carry. ``3``
+    #: (default) is the long-standing cap: a fourth contact spills onto the
+    #: adjacent face or raises. A larger value (4 or 5) keeps the surplus on the
+    #: face at evenly spaced bands (>= 0.2 apart) and, in a non-strict layout,
+    #: reports every face above 3 as ``over-connected:<node>:<face>`` in
+    #: ``layout_warnings``. ``exit-thirds`` still warns on the lint side. Not a
+    #: coordinate.
+    face_capacity: int = 3
 
 
 # ---------------------------------------------------------------------------
