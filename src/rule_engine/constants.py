@@ -159,6 +159,11 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "workstation",
     "application",
     "state_file",
+    # 1.23.0 (FB-76, FB-79): neutral container and command roles, only where a pack glyph
+    # exists (AWS Containers resource glyph, AWS CLI glyph). No ``ROLE_SCOPE`` entry, like the
+    # 1.22.0 neutral roles.
+    "container_runtime",
+    "command",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and

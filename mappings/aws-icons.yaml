@@ -695,6 +695,17 @@ resources:
     brand_hex: "#232F3E"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Document_48_Light.svg"
 
+  container_runtime:                    # neutral container (1.23.0, Containers resource glyph)
+    icon_id: aws.res.container_1
+    icon_provenance: resource
+    brand_hex: "#ED7100"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Resource-Icons_07312026/Res_Containers/Res_Amazon-Elastic-Container-Service_Container-1_48.svg"
+  command:                    # neutral command (1.23.0, Developer Tools CLI glyph)
+    icon_id: aws.command_line_interface
+    icon_provenance: service
+    brand_hex: "#C925D1"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Developer-Tools/48/Arch_AWS-Command-Line-Interface_48.svg"
+
   appconfig:                # AWS AppConfig (service, Management & Governance)
     icon_id: aws.appconfig
     icon_provenance: service

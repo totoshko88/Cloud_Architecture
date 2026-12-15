@@ -63,7 +63,9 @@
             "server",
             "workstation",
             "application",
-            "state_file"
+            "state_file",
+            "container_runtime",
+            "command"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }

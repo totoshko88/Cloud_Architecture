@@ -178,6 +178,8 @@ LANE_OF: dict[str, str] = {
     "workstation": "actors",  # a person's machine, outside the cloud (FB-81)
     "application": "workers",  # neutral application glyph (FB-86)
     "state_file": "data",  # tfstate, lock and similar files (FB-76)
+    "container_runtime": "workers",  # a container or its runtime is a worker stage (FB-79)
+    "command": "workers",  # a CLI command or script step (FB-76)
     "mediaconvert": "workers",  # transcoding is a worker stage
     "polly": "workers",  # text to speech is a worker stage
     "trusted_advisor": "platform",

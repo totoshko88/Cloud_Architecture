@@ -475,6 +475,13 @@ roles:
     aws: "Generic Application"
   state_file:
     aws: "Document"
+  # 1.23.0 (FB-76, FB-79): a container runtime and a command, only where the packs already
+  # ship a glyph. Kubernetes, Azure and GCP packs ship none, so those profiles stay unmapped.
+  container_runtime:
+    aws: "Container 1"
+    oci: "container"
+  command:
+    aws: "Command Line Interface"
   appconfig:
     aws: "AppConfig"
   # AWS Glue — Analytics (purple)
