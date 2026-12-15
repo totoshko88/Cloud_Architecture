@@ -250,3 +250,23 @@ def test_new_roles_use_existing_pack_files_and_no_other_profile() -> None:
     for provider in ("azure", "gcp"):
         for role in ("container_runtime", "command"):
             assert INDEX["roles"][role][provider]["source"] == "unresolved"
+
+
+# --- build-icon-sets --check ---------------------------------------------------------
+
+
+def test_check_fails_on_a_stale_manifest_even_when_packs_are_missing(tmp_path: Path) -> None:
+    from rule_engine import build_icon_sets_cli as bics
+
+    (tmp_path / MANIFEST_FILE).write_text("{}\n", encoding="utf-8")
+    rc = bics.main(
+        [
+            "--check",
+            "--allow-missing",
+            "--asset-root",
+            str(tmp_path / "no-packs"),
+            "--out",
+            str(tmp_path / "icon-index.json"),
+        ]
+    )
+    assert rc == bics.EXIT_FAIL

@@ -374,6 +374,35 @@ def _load_fetch_assets():
     return mod
 
 
+def _manifest_step(*, check: bool, manifests_dir: Path) -> int | None:
+    """Write (or, with ``check``, verify) ``icon-packs.json``; a failing exit code, else ``None``.
+
+    The manifest is derived from ``asset-sources.yaml`` alone, so a missing download cannot
+    hide a stale one.
+
+    shortcut: a workspace with its own ``--out`` / ``--manifests-dir`` that predates the
+    manifest is not failed for lacking it; only the bundled mappings dir must carry the file.
+    """
+    path = manifests_dir / MANIFEST_FILE
+    manifest = build_manifest(_ASSET_SOURCES)
+    text = manifest_to_json(manifest)
+    if not check:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"Wrote {_shown(path)} — {len(manifest['packs'])} packs.")
+        return None
+    if not (path.is_file() or manifests_dir == _MAPPINGS_DIR):
+        return None
+    if (path.read_text(encoding="utf-8") if path.is_file() else "") != text:
+        print(
+            f"rule-engine-build-icon-sets: committed {MANIFEST_FILE} is STALE — "
+            "re-run `rule-engine-build-icon-sets` and commit the result.",
+            file=sys.stderr,
+        )
+        return EXIT_FAIL
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rule-engine-build-icon-sets",
@@ -488,27 +517,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ):
             print(f"rule-engine-build-icon-sets: WARNING: {warning}", file=sys.stderr)
 
-    # 0c) The pack manifest (1.23.0, FB-54) is derived from asset-sources.yaml alone, so it
-    #     is written or checked before any pack is needed: a missing download cannot hide a
-    #     stale manifest.
-    manifest_path = manifests_dir / MANIFEST_FILE
-    manifest = build_manifest(_ASSET_SOURCES)
-    manifest_text = manifest_to_json(manifest)
-    if args.check:
-        current_manifest = (
-            manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else ""
-        )
-        if current_manifest != manifest_text:
-            print(
-                f"rule-engine-build-icon-sets: committed {MANIFEST_FILE} is STALE — "
-                "re-run `rule-engine-build-icon-sets` and commit the result.",
-                file=sys.stderr,
-            )
-            return EXIT_FAIL
-    else:
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        manifest_path.write_text(manifest_text, encoding="utf-8")
-        print(f"Wrote {_shown(manifest_path)} — {len(manifest['packs'])} packs.")
+    # 0c) The pack manifest (1.23.0, FB-54) needs no unpacked pack: write or check it now.
+    manifest_rc = _manifest_step(check=args.check, manifests_dir=manifests_dir)
+    if manifest_rc is not None:
+        return manifest_rc
 
     # 1) Fetch the official packs (unless indexing pre-fetched ones or --check).
     if not args.no_fetch and not args.check:
