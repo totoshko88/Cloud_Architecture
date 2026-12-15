@@ -69,10 +69,14 @@ def test_east_column_is_right_of_account_and_clears_legend():
 
 def test_side_needs_external_and_a_known_value():
     spec = _spec(["S"])
-    bad = replace(spec, nodes=tuple(replace(n, external=False) if n.id == "x0" else n for n in spec.nodes))
+    bad = replace(
+        spec, nodes=tuple(replace(n, external=False) if n.id == "x0" else n for n in spec.nodes)
+    )
     with pytest.raises(SpecError):
         layout(bad, strict=False)
-    bad = replace(spec, nodes=tuple(replace(n, external_side="W") if n.id == "x0" else n for n in spec.nodes))
+    bad = replace(
+        spec, nodes=tuple(replace(n, external_side="W") if n.id == "x0" else n for n in spec.nodes)
+    )
     with pytest.raises(SpecError):
         layout(bad, strict=False)
 
@@ -131,8 +135,12 @@ def test_band_wrap_short_captions_match_fixed():
     ids = ["b0", "b1", "b2", "b3"]
     spec = _band_spec(ids, groups=(("g", tuple(ids)),))
     a = layout(spec, strict=False)
-    b = layout(replace(spec, band_wrap="caption", node_labels=tuple((i, "s3") for i in ids)), strict=False)
-    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {k: (v.x, v.y) for k, v in b.nodes.items()}
+    b = layout(
+        replace(spec, band_wrap="caption", node_labels=tuple((i, "s3") for i in ids)), strict=False
+    )
+    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {
+        k: (v.x, v.y) for k, v in b.nodes.items()
+    }
 
 
 # --- grouped summary companion lists members ----------------------------------

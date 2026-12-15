@@ -304,6 +304,27 @@ _LEAF_PARENT_KINDS: frozenset = frozenset(
 )
 
 
+def _validate_band_wrap(spec: DiagramSpec) -> None:
+    if spec.band_wrap not in ("fixed", "caption"):
+        raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
+
+
+def _validate_external_side(node, spec: DiagramSpec) -> None:
+    """1.22.0 (FB-HM6-3): ``external_side`` is N/S/E, external, north-south only."""
+    side = getattr(node, "external_side", None)
+    if side is None:
+        return
+    if side not in ("N", "S", "E"):
+        raise SpecError(
+            f"node {node.id!r} declares unknown external_side {side!r}; "
+            "external_side must be one of 'N', 'S', 'E'"
+        )
+    if not node.external:
+        raise SpecError(f"node {node.id!r} sets external_side but is not external=True")
+    if spec.axis != "north-south":
+        raise SpecError(f"node {node.id!r} sets external_side, which needs a north-south diagram")
+
+
 def _validate_spec(spec: DiagramSpec) -> None:
     """Validate a declaration on entry; raise :class:`SpecError` naming the fault.
 
@@ -321,8 +342,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # service-row node that sits in the VPC directly, above the AZ boxes, and so
     # must NOT be wrapped by any AZ box). The account envelope is never a valid
     # membership — nodes live in a region band, never loose in the account.
-    if spec.band_wrap not in ("fixed", "caption"):
-        raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
+    _validate_band_wrap(spec)
     if not 3 <= spec.face_capacity <= 5:
         raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
     container_by_id = {c.id: c for c in spec.containers}
@@ -419,20 +439,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
                 "'right', 'up', 'left'"
             )
 
-        # 1.22.0 (FB-HM6-3): opt-in external side.
-        _side = getattr(node, "external_side", None)
-        if _side is not None:
-            if _side not in ("N", "S", "E"):
-                raise SpecError(
-                    f"node {node.id!r} declares unknown external_side {_side!r}; "
-                    "external_side must be one of 'N', 'S', 'E'"
-                )
-            if not node.external:
-                raise SpecError(f"node {node.id!r} sets external_side but is not external=True")
-            if spec.axis != "north-south":
-                raise SpecError(
-                    f"node {node.id!r} sets external_side, which needs a north-south diagram"
-                )
+        _validate_external_side(node, spec)
 
         # Declared container membership must name a real, leaf, region-matching
         # container (fail-honest — coordinate-free membership, Req 1.3).
@@ -1767,7 +1774,9 @@ def _place_south_bands(
             # wrap fires, exactly as before. The width-cols wrap still applies
             # WITHIN a band_row, so a row wider than the budget wraps too.
             this_band_row = slot_of[nid][0]
-            if (prev_band_row is not None and this_band_row != prev_band_row) or col >= cols_per_row:
+            if (
+                prev_band_row is not None and this_band_row != prev_band_row
+            ) or col >= cols_per_row:
                 row += 1
                 col = 0
             prev_band_row = this_band_row

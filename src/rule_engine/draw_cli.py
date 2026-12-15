@@ -935,7 +935,9 @@ def generate(
     companion_text = build_companion(provider, diagram_type, basename, assumptions=_assumptions)
     # 1.22.0: a grouped summary lists the members of each group node.
     if _groups:
-        companion_text = companion_text.rstrip("\n") + "\n\n" + group_members_markdown(_groups) + "\n"
+        companion_text = (
+            companion_text.rstrip("\n") + "\n\n" + group_members_markdown(_groups) + "\n"
+        )
     # 1.11.0 WS5: record applied assumptions as a structured companion section.
     # Appended only when non-empty, so a fully-specified spec leaves the
     # companion byte-identical.

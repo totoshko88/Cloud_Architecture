@@ -961,7 +961,7 @@ def apply_external_sides(spec: DiagramSpec) -> DiagramSpec:
         return spec
     nodes = tuple(
         replace(n, lane=_SIDE_LANE[n.external_side])
-        if getattr(n, "external_side", None) in _SIDE_LANE
+        if n.external_side in _SIDE_LANE and n.external_side is not None
         else n
         for n in spec.nodes
     )
