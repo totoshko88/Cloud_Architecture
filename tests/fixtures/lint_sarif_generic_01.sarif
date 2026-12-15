@@ -383,7 +383,7 @@
               "id": "edge-mode-legend",
               "name": "edge-mode-legend",
               "shortDescription": {
-                "text": "An edge mode (Edge.mode pull / return / loop) or the dotted control style (1.22.0) is used and no Legend or Flow line names it (undocumented:<terms>)."
+                "text": "An edge mode (Edge.mode pull / return / loop) or the dotted control style is used and no Legend or Flow line names it (undocumented:<terms>)."
               }
             },
             {
@@ -703,7 +703,7 @@
               "id": "node-marker",
               "name": "node-marker",
               "shortDescription": {
-                "text": "A node or container marker (1.22.0) is over 4 characters, duplicated, or explained by no Flow or Legend line."
+                "text": "A node or container marker is over 4 characters, duplicated, or explained by no Flow or Legend line."
               }
             },
             {
