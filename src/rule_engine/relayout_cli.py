@@ -156,6 +156,7 @@ def _edge_flags(style: str, edge) -> dict:
         "unconfirmed": unconfirmed,
         "control": control,
         "mode": mode,
+        "trunk": next((t[len("trunk=") :] for t in sorted(tokens) if t.startswith("trunk=")), ""),
         "label_pos": None if lp is None else min(1.0, max(0.0, (lp + 1.0) / 2.0)),
     }
 
@@ -345,8 +346,10 @@ def relayout_text(text: str, path: str = "<relayout>") -> str:
         legend_lines=legend_lines or None,
         page_w=page_w,
         page_h=page_h,
-        # the points are a previous engine run's routes, not hand pins (phase 3)
-        pinned_ids=(),
+        # the points are a previous engine run's routes, not hand pins (phase 3);
+        # a trunk comb (1.23.0) keeps its bus, so its edges are named as pins
+        pinned_ids=tuple(e.id for e in edges if e.trunk),
+        respect_pins=True if any(e.trunk for e in edges) else None,
     )
 
 

@@ -939,8 +939,18 @@ class Edge:
     #: ``unconfirmed``. Written as ``edgekind=control``; needs a Legend line naming
     #: ``control`` (``edge-mode-legend``). ``False`` emits nothing.
     control: bool = False
+    #: 1.23.0 (FB-21, 37, 43, 84, 105; opt-in): id of a TRUNK group. Edges that
+    #: share this id and one endpoint (one source: fan-out; one target: fan-in)
+    #: are one bus: a single shared segment at the hub's face centre, then
+    #: orthogonal branches. The shared contact is intended, so ``exit-thirds`` /
+    #: ``entry-thirds`` count the group once. Written as the ``trunk=<id>`` style
+    #: token; ``[A-Za-z0-9_]+`` only. :func:`comb_edges` builds a group for a
+    #: hand-pinned diagram. ``""`` (default) emits nothing: byte-identical.
+    trunk: str = ""
 
     def __post_init__(self) -> None:
+        if self.trunk and not re.fullmatch(r"[A-Za-z0-9_]+", self.trunk):
+            raise ValueError(f"Edge {self.id!r}: trunk id must match [A-Za-z0-9_]+")
         if self.label_pos is not None and not 0.0 <= self.label_pos <= 1.0:
             raise ValueError(
                 f"Edge {self.id!r}: label_pos must be within 0..1, got {self.label_pos}"
@@ -997,6 +1007,168 @@ def peering_legs(
             peering=False,
         ),
     ]
+
+
+#: Caption band under an icon, treated as part of a node's footprint when a
+#: trunk branch is checked against obstacles.
+_TRUNK_CAPTION_BAND = 30
+
+_Rect = tuple[float, float, float, float]  # x, y, w, h
+
+
+def _seg_hits_rect(p: tuple[float, float], q: tuple[float, float], r: _Rect) -> bool:
+    """An axis-aligned segment ``p``-``q`` enters ``r`` (2px inset, so touching is fine)."""
+    x0, y0 = min(p[0], q[0]), min(p[1], q[1])
+    x1, y1 = max(p[0], q[0]), max(p[1], q[1])
+    rx0, ry0, rx1, ry1 = r[0] + 2, r[1] + 2, r[0] + r[2] - 2, r[1] + r[3] - 2
+    return x0 < rx1 and x1 > rx0 and y0 < ry1 and y1 > ry0
+
+
+def _comb_h(
+    hub: _Rect, others: Sequence[_Rect], fan_in: bool, pad: float
+) -> list[tuple[tuple[float, float], tuple[float, float], list[tuple[float, float]]]] | str:
+    """:func:`comb_routes` for the left-to-right frame; ``pad`` extends every
+    SOURCE's right edge (the caption under a bottom exit, in the transposed frame)."""
+    hx, hy, hw, hh = hub
+    cy = hy + hh / 2
+    if fan_in:
+        bus = math.floor(hx / GRID) * GRID - STAIR_STEP
+        if any(o[0] + o[2] + pad > bus - STAIR_STEP for o in others):
+            return "no-room"
+    else:
+        bus = math.ceil((hx + hw + pad) / GRID) * GRID + STAIR_STEP
+        if any(o[0] < bus + STAIR_STEP for o in others):
+            return "no-room"
+    out: list[tuple[tuple[float, float], tuple[float, float], list[tuple[float, float]]]] = []
+    for o in others:
+        oy = o[1] + o[3] / 2
+        if fan_in:
+            start, end = (o[0] + o[2], oy), (hx, cy)
+            pts: list[tuple[float, float]] = [] if abs(oy - cy) < 1 else [(bus, oy), (bus, cy)]
+        else:
+            start, end = (hx + hw, cy), (o[0], oy)
+            pts = [] if abs(oy - cy) < 1 else [(bus, cy), (bus, oy)]
+        out.append((start, end, pts))
+    return out
+
+
+def comb_routes(
+    hub: _Rect,
+    others: Sequence[_Rect],
+    *,
+    fan_in: bool = False,
+    vertical: bool = False,
+    obstacles: Sequence[_Rect] = (),
+) -> list[tuple[tuple[float, float], tuple[float, float], list[tuple[float, float]]]] | str:
+    """Geometry of one trunk (1.23.0): ``[(exit, entry, points), ...]`` per ``others``.
+
+    Fan-out (default): every edge leaves the hub's right-face centre, runs the one
+    shared straight trunk to a bus ``STAIR_STEP`` right of the hub, rises or drops
+    along the bus to its target's row and enters that target's left-face centre.
+    Fan-in is the mirror: each source leaves its own right-face centre, runs to a
+    bus ``STAIR_STEP`` left of the hub and the shared trunk enters the hub's
+    left-face centre. ``vertical=True`` turns the same comb a quarter turn (bottom
+    exit, top entry, a horizontal bus), the shape of a north-south diagram; the
+    trunk and the branches then start under a source's caption, so the bus is
+    placed below it. Rectangles are ``(x, y, w, h)`` icon boxes; ``obstacles``
+    (icon boxes, each grown by the caption band) must not be crossed by any leg.
+    Returns a reason string instead when the trunk cannot be drawn: ``no-room``
+    (an endpoint is not clear of the bus on its side) or ``blocked:<index>`` (a
+    leg crosses ``obstacles[index]``). Limits: one trunk per hub face, a straight
+    trunk, orthogonal branches only."""
+
+    def flip(r: _Rect) -> _Rect:
+        return (r[1], r[0], r[3], r[2])
+
+    def flip_pt(p: tuple[float, float]) -> tuple[float, float]:
+        return (p[1], p[0])
+
+    if vertical:
+        found = _comb_h(flip(hub), [flip(o) for o in others], fan_in, _TRUNK_CAPTION_BAND)
+        if isinstance(found, str):
+            return found
+        routes = [(flip_pt(a), flip_pt(b), [flip_pt(p) for p in pts]) for a, b, pts in found]
+    else:
+        found = _comb_h(hub, others, fan_in, 0)
+        if isinstance(found, str):
+            return found
+        routes = found
+
+    def grown(r: _Rect) -> _Rect:
+        return (r[0], r[1], r[2], r[3] + _TRUNK_CAPTION_BAND)
+
+    for i, (start, end, pts) in enumerate(routes):
+        path = [start, *pts, end]
+        # The other branches' endpoints are obstacles too, except this edge's own.
+        checks = [(f"blocked:{k}", grown(r)) for k, r in enumerate(obstacles)]
+        checks += [(f"blocked:branch{j}", grown(o)) for j, o in enumerate(others) if j != i]
+        for reason, box in checks:
+            if any(_seg_hits_rect(a, b, box) for a, b in zip(path, path[1:], strict=False)):
+                return reason
+    return routes
+
+
+def comb_edges(
+    trunk: str,
+    hub: Node,
+    others: Sequence[Node],
+    markers: Sequence[str],
+    *,
+    fan_in: bool = False,
+    vertical: bool = False,
+    ids: Sequence[str] | None = None,
+    obstacles: Sequence[Node] = (),
+    dashed: bool = False,
+) -> list[Edge]:
+    """The edges of one trunk group (a comb) for a HAND-PINNED build (1.23.0).
+
+    ``hub`` fans out to ``others`` (or, ``fan_in=True``, ``others`` fan in to
+    ``hub``); ``vertical=True`` draws the comb top to bottom. Each edge carries ``trunk=<trunk>``, its own ``markers`` entry, and
+    the contacts and waypoints :func:`comb_routes` computes from the node
+    positions, so the group shares one trunk with no 20/40/60 px contact spread.
+    A nested bus is two calls where a branch target of the first is the hub of
+    the second. ``ids`` defaults to ``<trunk>-<n>``. ``obstacles`` are the other
+    nodes the legs must clear. Raises ``ValueError`` naming the reason when the
+    group cannot be drawn (see :func:`comb_routes`); pass the result to
+    ``build_diagram(edges=...)`` with ``pinned_ids`` naming the edge ids."""
+    if len(markers) != len(others):
+        raise ValueError("comb_edges: markers must match others one to one")
+    if len(others) < 2:
+        raise ValueError("comb_edges: a trunk needs at least two branches")
+    if ids is not None and len(ids) != len(others):
+        raise ValueError("comb_edges: ids must match others one to one")
+
+    def rect(n: Node) -> _Rect:
+        return (n.x, n.y, ICON_SIZE, ICON_SIZE)
+
+    skip = {hub.id, *(o.id for o in others)}
+    result = comb_routes(
+        rect(hub),
+        [rect(o) for o in others],
+        fan_in=fan_in,
+        vertical=vertical,
+        obstacles=[rect(n) for n in obstacles if n.id not in skip],
+    )
+    if isinstance(result, str):
+        raise ValueError(f"comb_edges: trunk {trunk!r} cannot be drawn ({result})")
+    out: list[Edge] = []
+    for i, (other, (start, end, pts)) in enumerate(zip(others, result, strict=True)):
+        src, dst = (other, hub) if fan_in else (hub, other)
+        s_box, d_box = rect(src), rect(dst)
+        out.append(
+            Edge(
+                id=ids[i] if ids is not None else f"{trunk}-{i + 1}",
+                source=src.id,
+                target=dst.id,
+                marker=markers[i],
+                dashed=dashed,
+                exit=((start[0] - s_box[0]) / ICON_SIZE, (start[1] - s_box[1]) / ICON_SIZE),
+                entry=((end[0] - d_box[0]) / ICON_SIZE, (end[1] - d_box[1]) / ICON_SIZE),
+                points=tuple(pts),
+                trunk=trunk,
+            )
+        )
+    return out
 
 
 @dataclass
@@ -2455,6 +2627,8 @@ def edge_cell(
         unconfirmed_tok += "dashPattern=1 3;edgekind=control;"
     if e.mode:
         unconfirmed_tok += f"edgemode={e.mode};"
+    if e.trunk:
+        unconfirmed_tok += f"trunk={e.trunk};"
     ex, ey = e.exit
     nx, ny = e.entry
     if e.peering:
@@ -4039,6 +4213,8 @@ def _cover_page(text: str, page_w: int, page_h: int) -> str:
 
 
 __all__ = [
+    "comb_edges",
+    "comb_routes",
     "ICON_SIZE",
     "GRID",
     "COL_STEP",
