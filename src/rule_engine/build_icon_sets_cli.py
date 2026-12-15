@@ -47,6 +47,7 @@ from rule_engine import mapping_tree
 from rule_engine.asset_index import build_icon_index, icon_index_to_json
 from rule_engine.constants import resolve_bundled_dir
 from rule_engine.icon_refs import oci_glyph_digest
+from rule_engine.pack_manifest import MANIFEST_FILE, build_manifest, manifest_to_json
 
 # The repo root: this file is src/rule_engine/build_icon_sets_cli.py -> ... -> root.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -486,6 +487,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             mapping_tree.workspace_root() / "mappings", _MAPPINGS_DIR
         ):
             print(f"rule-engine-build-icon-sets: WARNING: {warning}", file=sys.stderr)
+
+    # 0c) The pack manifest (1.23.0, FB-54) is derived from asset-sources.yaml alone, so it
+    #     is written or checked before any pack is needed: a missing download cannot hide a
+    #     stale manifest.
+    manifest_path = manifests_dir / MANIFEST_FILE
+    manifest = build_manifest(_ASSET_SOURCES)
+    manifest_text = manifest_to_json(manifest)
+    if args.check:
+        current_manifest = (
+            manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else ""
+        )
+        if current_manifest != manifest_text:
+            print(
+                f"rule-engine-build-icon-sets: committed {MANIFEST_FILE} is STALE — "
+                "re-run `rule-engine-build-icon-sets` and commit the result.",
+                file=sys.stderr,
+            )
+            return EXIT_FAIL
+    else:
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+        print(f"Wrote {_shown(manifest_path)} — {len(manifest['packs'])} packs.")
 
     # 1) Fetch the official packs (unless indexing pre-fetched ones or --check).
     if not args.no_fetch and not args.check:
