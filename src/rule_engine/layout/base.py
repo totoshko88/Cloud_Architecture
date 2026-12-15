@@ -343,6 +343,8 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # must NOT be wrapped by any AZ box). The account envelope is never a valid
     # membership — nodes live in a region band, never loose in the account.
     _validate_band_wrap(spec)
+    if spec.actor_gap not in ("fixed", "tight"):
+        raise SpecError(f"actor_gap must be 'fixed' or 'tight', got {spec.actor_gap!r}")
     if not 3 <= spec.face_capacity <= 5:
         raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
     if any(getattr(e, "trunk", "") for e in spec.edges):

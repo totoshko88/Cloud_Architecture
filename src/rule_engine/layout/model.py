@@ -503,6 +503,14 @@ class DiagramSpec:
     #: many such columns as fit the same pixel budget, so a long name no longer
     #: runs under its neighbour. Not a coordinate.
     band_wrap: str = "fixed"
+    #: 1.23.0 (FB-HM-11, opt-in): the gap between a North-South external actor
+    #: row and the account below it. ``"fixed"`` (default) keeps the lane-index
+    #: spacing, which leaves an empty band when the lanes between ``actors`` and
+    #: the first in-account lane are unoccupied. ``"tight"`` moves the account
+    #: (and everything inside it) up to two pads below the actors' captions;
+    #: only when every actor-row node is ``external`` and every other node and
+    #: container sits inside the account. Not a coordinate.
+    actor_gap: str = "fixed"
 
 
 # ---------------------------------------------------------------------------
