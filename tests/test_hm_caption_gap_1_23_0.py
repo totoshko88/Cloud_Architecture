@@ -105,7 +105,7 @@ def _gap_spec(actors: int) -> DiagramSpec:
     )
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=100, deadline=None)
 @given(
     actors=st.integers(min_value=1, max_value=3),
     actor_y=st.integers(min_value=0, max_value=20).map(lambda k: 40 + 10 * k),
