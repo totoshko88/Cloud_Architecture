@@ -42,7 +42,7 @@ from typing import Any, cast
 
 from rule_engine.engine_assets import locate_asset, sniff_mime
 from rule_engine.plan_context import fresh_scoped
-from rule_engine.text_metrics import font_px_of, furniture_char_w, scaled
+from rule_engine.text_metrics import char_w, font_px_of, furniture_char_w, scaled
 
 # ---------------------------------------------------------------------------
 # Canonical layout geometry (AWS reference). Do not fork these per provider.
@@ -220,6 +220,18 @@ class Skin:
     #: legacy style and the legacy 5.6px/char, 16px/line box sizing; any other
     #: value scales the style token and both estimates with it.
     font_px: float = 12.0
+    #: Slide-class font model (1.22.0, opt-in; FB-26/58/87, see
+    #: :func:`rule_engine.slide.slide_skin`). ``None`` keeps the 12px / 16px
+    #: legacy styles byte for byte.
+    #: Title cell font (px); the cell height follows it.
+    title_px: float | None = None
+    #: Font (px) of a numbered edge marker, and of any other edge text label.
+    marker_px: float | None = None
+    edge_text_px: float | None = None
+    #: Size Flow / Legend boxes with the conservative caption advance
+    #: (:func:`~rule_engine.text_metrics.char_w`) instead of the tight 5.6px
+    #: furniture estimate, so a wrapped line never overflows its box (FB-99).
+    measured_text: bool = False
 
     def furniture_stroke_hex(self) -> str:
         """The resolved stroke colour token for a furniture box style."""
@@ -1045,16 +1057,55 @@ class Callout:
     y: int
     w: int = 200
     h: int = 60
+    #: 1.22.0 (opt-in; FB-35, FB-44, FB-58): word-wrap the text to ``w`` with the
+    #: conservative caption advance at ``font_px`` and set the height from the
+    #: wrapped line count (``h`` is then a minimum). ``font_px`` ``None`` = 12.
+    auto_size: bool = False
+    font_px: float | None = None
+
+
+def _wrap_words(line: str, per_line: int) -> list[str]:
+    """Greedy word wrap of one line to ``per_line`` characters (a word longer
+    than that stays whole on its own line)."""
+    out: list[str] = []
+    cur = ""
+    for word in line.split():
+        if cur and len(cur) + 1 + len(word) > per_line:
+            out.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    return [*out, cur] if cur or not out else out
+
+
+def measure_callout(c: Callout) -> tuple[list[str], int]:
+    """The wrapped lines and the box height of an ``auto_size`` callout.
+
+    Text width is ``w`` minus the two ``spacing`` pads; the advance is
+    :func:`~rule_engine.text_metrics.char_w` and the leading
+    ``scaled(16, font_px)``, the same model the Flow / Legend boxes use for a
+    measured slide. A callout without ``auto_size`` keeps its lines and ``h``."""
+    lines = c.text.split("\n")
+    if not c.auto_size:
+        return lines, c.h
+    px = c.font_px if c.font_px else float(MIN_FONT_SIZE)
+    per_line = max(1, int((c.w - 2 * GRID) / char_w(px)))
+    wrapped = [w for ln in lines for w in _wrap_words(ln, per_line)]
+    height = math.ceil(len(wrapped) * scaled(16, px)) + 2 * GRID
+    return wrapped, max(c.h, height)
 
 
 def callout_cell(c: Callout) -> str:
     """Render a :class:`Callout` as a padded ``overlay=callout`` text cell."""
-    value = "&#10;".join(_xml_escape(line) for line in c.text.split("\n"))
+    lines, height = measure_callout(c)
+    value = "&#10;".join(_xml_escape(line) for line in lines)
     style = _TEXT_STYLE + ";overlay=callout"
+    if c.auto_size and c.font_px:
+        style = style.replace(f"fontSize={MIN_FONT_SIZE};", f"fontSize={c.font_px:g};", 1)
     return (
         f'        <mxCell id="{c.id}" value="{value}" style="{_style_attr(style)}" '
         f'vertex="1" parent="1">\n'
-        f'          <mxGeometry x="{c.x}" y="{c.y}" width="{c.w}" height="{c.h}" '
+        f'          <mxGeometry x="{c.x}" y="{c.y}" width="{c.w}" height="{height}" '
         'as="geometry" />\n'
         "        </mxCell>\n"
     )
@@ -1069,7 +1120,7 @@ IconRenderer = Callable[[Node, str], str]
 # ---------------------------------------------------------------------------
 
 
-def builtin_icon(shape_style: str) -> IconRenderer:
+def builtin_icon(shape_style: str, wrap_caption: bool = True) -> IconRenderer:
     """Renderer for a built-in draw.io stencil node (AWS ``mxgraph.aws4.*``).
 
     Azure and GCP resolve to **file-path image shapes** (see :func:`image_icon`)
@@ -1089,7 +1140,14 @@ def builtin_icon(shape_style: str) -> IconRenderer:
     the draw.io editor and adds the ``iconRef=<path>`` companion — identical
     treatment to :func:`image_icon`. A genuine ``mxgraph.*`` stencil style carries
     no ``image=assets/vendor`` token and is emitted unchanged.
+
+    ``wrap_caption=False`` (1.22.0, opt-in; FB-109) drops a ``whiteSpace=wrap``
+    token from ``shape_style`` so the caption is not wrapped at the 78px icon
+    width, the same caption model :func:`image_icon` has. The default keeps the
+    style verbatim.
     """
+    if not wrap_caption:
+        shape_style = ";".join(t for t in shape_style.split(";") if t != "whiteSpace=wrap")
 
     def render(node: Node, parent_id: str) -> str:
         style = _embed_asset_style(f"{shape_style};{_LABEL_STYLE}{overlay_suffix(node)}")
@@ -1561,15 +1619,25 @@ class OciStencilIcon:
 # ---------------------------------------------------------------------------
 
 
-def title_cell(text: str, x: int = 40, y: int = 20, w: int = 900, hidden: bool = False) -> str:
+def title_cell(
+    text: str,
+    x: int = 40,
+    y: int = 20,
+    w: int = 900,
+    hidden: bool = False,
+    font_px: float | None = None,
+) -> str:
     # ``hidden`` (1.20.0, slide ``title: metadata``): ``visible="0"`` keeps the
     # title in the file for ``title-versioned`` but draws and measures nothing.
     vis = ' visible="0"' if hidden else ""
+    # ``font_px`` (1.22.0, slide ``title_px``): a larger title grows its cell.
+    size = 16 if font_px is None else f"{font_px:g}"
+    height = 30 if font_px is None else max(30, math.ceil(font_px * 1.8 / GRID) * GRID)
     return (
         f'        <mxCell id="title" value="{_xml_escape(text)}" '
         'style="text;html=1;strokeColor=none;fillColor=none;align=left;'
-        f'verticalAlign=middle;fontSize=16;fontStyle=1" vertex="1"{vis} parent="1">\n'
-        f'          <mxGeometry x="{x}" y="{y}" width="{w}" height="30" as="geometry" />\n'
+        f'verticalAlign=middle;fontSize={size};fontStyle=1" vertex="1"{vis} parent="1">\n'
+        f'          <mxGeometry x="{x}" y="{y}" width="{w}" height="{height}" as="geometry" />\n'
         "        </mxCell>\n"
     )
 
@@ -2355,6 +2423,16 @@ def _geom_x(label_pos: float) -> str:
     return "0.0001" if text in ("0", "-0") else text
 
 
+def _edge_font_px(e: Edge, skin: Skin | None) -> float:
+    """12 unless the skin carries a slide font: a numeric marker uses
+    ``marker_px``, any other edge label ``edge_text_px``."""
+    if skin is None:
+        return 12
+    is_marker = bool(re.fullmatch(r"[\d\s,/&+-]*", str(e.marker or "")))
+    px = skin.marker_px if is_marker else skin.edge_text_px
+    return 12 if px is None else px
+
+
 def edge_cell(
     e: Edge, parent: str = "1", origin: tuple[float, float] = (0, 0), skin: Skin | None = None
 ) -> str:
@@ -2401,7 +2479,7 @@ def edge_cell(
         f"strokeWidth={EDGE_STROKE_WIDTH};{dash}{unconfirmed_tok}{stroke}"
         f"exitX={ex};exitY={ey};exitDx=0;exitDy=0;exitPerimeter=0;"
         f"entryX={nx};entryY={ny};entryDx=0;entryDy=0;"
-        "fontSize=12;fontStyle=1"
+        f"fontSize={_edge_font_px(e, skin):g};fontStyle=1"
     )
     # G23 (1.11.0): a peering edge keeps its symmetric dashed no-arrow STYLE but
     # prints NO on-canvas word. Theme 16 drew the marker text ("peering") on the
@@ -3623,7 +3701,13 @@ def _assemble_document(
         '        <mxCell id="0" />\n'
         '        <mxCell id="1" parent="0" />\n\n'
     )
-    parts.append(title_cell(title, hidden=title_mode == "metadata"))
+    parts.append(
+        title_cell(
+            title,
+            hidden=title_mode == "metadata",
+            font_px=skin.title_px if skin is not None else None,
+        )
+    )
     parts.append("\n")
     # R3 (1.11.0, ENG-R3): the light-grey logical-group boxes (WS2) are purely
     # DECORATIVE context frames (``fillColor=none``). Emit them at the very BACK
@@ -3705,10 +3789,13 @@ def _assemble_document(
     # block (diagram-standards → Legend/Flow furniture). ~5.6px per 12px glyph +
     # 2× the grid-step inner padding, rounded up to the grid.
     furniture_px = skin.font_px if skin is not None else 12.0
+    # 1.22.0 (slide, opt-in): measure wrapped text with the conservative caption
+    # advance (7.0px / 12px) rather than the tight 5.6px appearance estimate.
+    adv = char_w if skin is not None and skin.measured_text else furniture_char_w
 
     #: usable characters per line at a given box width (glyph ~5.6px + padding).
     def _chars_per_line(width: int) -> int:
-        return max(1, int((width - 2 * GRID) / furniture_char_w(furniture_px)))
+        return max(1, int((width - 2 * GRID) / adv(furniture_px)))
 
     def _text_h(lines: Sequence[str], width: int | None = None) -> int:
         # One 12px line ~= 16px of leading, plus one grid step of padding top and
@@ -3726,7 +3813,7 @@ def _assemble_document(
         # ~5.6px per 12px glyph (measured against the reference) + one grid step
         # of inner padding each side; rounded up to the grid. Tight to content so
         # the box is only as wide as its longest line, not oversized.
-        raw = int(longest * furniture_char_w(furniture_px)) + 2 * GRID
+        raw = int(longest * adv(furniture_px)) + 2 * GRID
         return int(-(-raw // GRID) * GRID)  # round up to a grid multiple
 
     def _flow_split(lines: Sequence[str], n: int) -> list[list[str]]:
@@ -3966,6 +4053,7 @@ __all__ = [
     "peering_legs",
     "Callout",
     "callout_cell",
+    "measure_callout",
     "container_style",
     "builtin_icon",
     "embed_oci_stencil",
