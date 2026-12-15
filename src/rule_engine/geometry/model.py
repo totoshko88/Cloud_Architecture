@@ -129,6 +129,8 @@ class EdgeGeom:
     #: 1.22.0: the ``edgemode=<mode>`` token (``pull`` / ``return`` / ``loop``)
     #: or ``""``. A moded edge is exempt from ``edge-direction`` and ``back-edges``.
     mode: str = ""
+    #: 1.23.0: the ``trunk=<id>`` token (a fan-out / fan-in bus group) or ``""``.
+    trunk: str = ""
 
     def exit_point(self, box: Box) -> tuple[float, float] | None:
         """Absolute exit contact on ``box``, or ``None`` when either fraction is unpinned."""
@@ -362,6 +364,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 label_pos=label_pos,
                 font_px=font_px_of(st),
                 mode=_style_token(st, "edgemode") or "",
+                trunk=_style_token(st, "trunk") or "",
             )
         )
 

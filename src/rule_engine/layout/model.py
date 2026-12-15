@@ -222,6 +222,12 @@ class EdgeSpec:
     #: geometric classifier never calls an in-region hop ``cross-region`` just
     #: because it is long (1.10.3). Not a coordinate.
     same_region: bool | None = None
+    #: 1.23.0 (FB-21, 37, 43, 84, 105; opt-in): id of a TRUNK group. Edges with
+    #: one id and one shared endpoint (same source: fan-out; same target: fan-in)
+    #: are drawn as one bus by :mod:`rule_engine.layout.trunk`, after the normal
+    #: layout. Carried to ``diagram_layout.Edge.trunk``. ``[A-Za-z0-9_]+``; ``""``
+    #: (default) is byte-identical. Not a coordinate.
+    trunk: str = ""
 
 
 @dataclass(frozen=True)

@@ -155,6 +155,7 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[
     # Group each declared exit by (source, side); record the band coordinate.
     sides: dict[tuple[str, str], list[float]] = {}
     raw: dict[tuple[str, str], list[tuple[float | None, float | None]]] = {}
+    trunks_seen: set[tuple[str, str, str]] = set()
     for e in geo.edges:
         ex, ey = e.exit
         if ex is None and ey is None:
@@ -171,6 +172,12 @@ def check_exit_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple[
             # (check_edge_direction owns that); the fan-out rule only judges the
             # sanctioned right/bottom/top faces, so it is not re-flagged here.
             continue
+        if e.trunk:
+            # 1.23.0: the edges of one trunk group share this contact on purpose;
+            # the group counts once per (node, side).
+            if (e.source, side, e.trunk) in trunks_seen:
+                continue
+            trunks_seen.add((e.source, side, e.trunk))
         sides.setdefault((e.source, side), []).append(coord)
         raw.setdefault((e.source, side), []).append(
             (round(ex, 3) if ex is not None else None, round(ey, 3) if ey is not None else None)
@@ -225,6 +232,7 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple
     Edges that float their entry (no explicit point) are ignored."""
     faces: dict[tuple[str, str], list[float]] = {}
     raw: dict[tuple[str, str], list[tuple[float | None, float | None]]] = {}
+    trunks_seen: set[tuple[str, str, str]] = set()
     for e in geo.edges:
         nx, ny = e.entry
         if nx is None and ny is None:
@@ -238,6 +246,10 @@ def check_entry_thirds(geo: DiagramGeometry, min_sep: float = 0.2) -> list[tuple
             # (check_edge_direction owns that); the arrival-crowding rule only
             # judges the sanctioned left/top faces.
             continue
+        if e.trunk:
+            if (e.target, face, e.trunk) in trunks_seen:
+                continue
+            trunks_seen.add((e.target, face, e.trunk))
         faces.setdefault((e.target, face), []).append(coord)
         raw.setdefault((e.target, face), []).append(
             (round(nx, 3) if nx is not None else None, round(ny, 3) if ny is not None else None)
@@ -906,6 +918,9 @@ def check_corridor_sharing(geo: DiagramGeometry, grid: int = GRID) -> list[tuple
     for i in range(len(ids)):
         for j in range(i + 1, len(ids)):
             a, b = ids[i], ids[j]
+            # 1.23.0: two branches of one trunk group run the shared bus on purpose.
+            if _edge_by_id[a].trunk and _edge_by_id[a].trunk == _edge_by_id[b].trunk:
+                continue
             # A CHAIN through one node (the target of one edge is the source of
             # the other, e.g. app→db and db→db') naturally touches that node's
             # opposite faces at its centre row — that shared contact point is the

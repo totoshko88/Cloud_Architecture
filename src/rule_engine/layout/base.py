@@ -345,6 +345,10 @@ def _validate_spec(spec: DiagramSpec) -> None:
     _validate_band_wrap(spec)
     if not 3 <= spec.face_capacity <= 5:
         raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
+    if any(getattr(e, "trunk", "") for e in spec.edges):
+        from .trunk import validate_trunks
+
+        validate_trunks(spec)
     container_by_id = {c.id: c for c in spec.containers}
     membership_ids = {c.id for c in spec.containers if c.kind != "account"}
     # A node's AZ tier band (its declared AZ's ordinal within its VPC) is part of

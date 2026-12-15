@@ -1170,7 +1170,8 @@ def _edges_from_relationships(
         label = rel.get("label")
         marker = str(label) if label is not None and str(label) != "" else str(n + 1)
         n += 1
-        edges.append(EdgeSpec(id=f"e{n}", source=source, target=target, marker=marker))
+        trunk = str(rel.get("trunk") or "")
+        edges.append(EdgeSpec(id=f"e{n}", source=source, target=target, marker=marker, trunk=trunk))
     return tuple(edges)
 
 

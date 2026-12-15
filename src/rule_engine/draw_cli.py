@@ -477,6 +477,7 @@ def _edges_from(placed: PlacedDiagram, style: str = "icon") -> list[Edge]:
             peering=pe.spec.peering,
             mode=pe.spec.mode,
             control=pe.spec.control,
+            trunk=pe.spec.trunk,
             exit=pe.exit,
             entry=pe.entry,
             points=tuple((int(x), int(y)) for x, y in pe.points),
@@ -597,8 +598,11 @@ def build_drawio(
         # in, never to one it merely overlaps.
         membership=membership_of(placed),
         # Every edge here is layout()-routed, none hand-pinned: no false
-        # "rerouted hand-pinned edges" warning (1.13.0 integration).
-        pinned_ids=(),
+        # "rerouted hand-pinned edges" warning (1.13.0 integration). A trunk
+        # comb (1.23.0) is the exception: its shared bus must survive the
+        # finishing passes, so those edges are named as pins.
+        pinned_ids=tuple(e.id for e in edges if e.trunk),
+        respect_pins=True if any(e.trunk for e in edges) else None,
     )
 
 

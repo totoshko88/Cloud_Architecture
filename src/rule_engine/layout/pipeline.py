@@ -1278,6 +1278,28 @@ def layout(
     _placement: bool = True,
     band_order: str | None = None,
 ) -> PlacedDiagram:
+    """Lay ``spec`` out (:func:`_layout_core`), then draw its trunk groups.
+
+    1.23.0: ``EdgeSpec.trunk`` groups are routed as a comb on the finished
+    layout (:mod:`rule_engine.layout.trunk`); a spec with no trunk edge returns
+    the core result untouched. The inner ``_placement=False`` candidates are
+    never post-processed."""
+    placed = _layout_core(spec, legacy, strict=strict, _placement=_placement, band_order=band_order)
+    if _placement and any(getattr(e, "trunk", "") for e in spec.edges):
+        from .trunk import apply_trunks
+
+        return apply_trunks(placed)
+    return placed
+
+
+def _layout_core(
+    spec: DiagramSpec,
+    legacy: bool = False,
+    *,
+    strict: bool = False,
+    _placement: bool = True,
+    band_order: str | None = None,
+) -> PlacedDiagram:
     """Turn a coordinate-free ``spec`` into a placed, repaired diagram (Req 9).
 
     ``band_order="auto"`` (or ``spec.band_order == "auto"``; the keyword wins)
