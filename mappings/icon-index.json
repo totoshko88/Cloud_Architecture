@@ -642,6 +642,32 @@
         "source": "stencil"
       }
     },
+    "command": {
+      "aws": {
+        "display_name": "AWS Command Line Interface",
+        "note": "resolved 'Command Line Interface'",
+        "ref": "assets/vendor/aws-icons/Architecture-Service-Icons_07312026/Arch_Developer-Tools/32/Arch_AWS-Command-Line-Interface_32.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      }
+    },
     "compute": {
       "aws": {
         "display_name": "Amazon EC2",
@@ -769,6 +795,32 @@
         "display_name": "Container Registry",
         "note": "resolved 'container-registry'",
         "ref": "assets/vendor/oci-stencils/stencils.json#container-registry",
+        "source": "stencil"
+      }
+    },
+    "container_runtime": {
+      "aws": {
+        "display_name": "Amazon Elastic Container Service Container 1",
+        "note": "resolved 'Container 1'",
+        "ref": "assets/vendor/aws-icons/Resource-Icons_07312026/Res_Containers/Res_Amazon-Elastic-Container-Service_Container-1_48.svg",
+        "source": "product"
+      },
+      "azure": {
+        "display_name": "",
+        "note": "no query declared",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "gcp": {
+        "display_name": "",
+        "note": "no gcp product or category match",
+        "ref": "",
+        "source": "unresolved"
+      },
+      "oci": {
+        "display_name": "Container",
+        "note": "resolved 'container'",
+        "ref": "assets/vendor/oci-stencils/stencils.json#container",
         "source": "stencil"
       }
     },

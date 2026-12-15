@@ -1,0 +1,75 @@
+{
+  "packs": {
+    "aws": {
+      "license": "AWS Architecture Icons terms; not redistributed",
+      "pack": "AWS Architecture Icons",
+      "released": "2026-07-31",
+      "sha256": "d2d166c453526471749d520e0db022c459abef759d2946cf2dd1d1c992dc6526",
+      "size": 13988918,
+      "unpack_to": "aws-icons",
+      "url": "https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip",
+      "version": "07312026"
+    },
+    "azure": {
+      "license": "Microsoft icon terms; not redistributed",
+      "pack": "Azure Public Service Icons",
+      "released": "unknown",
+      "sha256": "921594ccd1bf3d9c0a1bd7b6d924e050551a59342f2b353bb74bdcf761c35141",
+      "size": 1033184,
+      "unpack_to": "azure-icons",
+      "url": "https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V24.zip",
+      "version": "V24"
+    },
+    "gcp_category": {
+      "license": "Google Cloud icon terms; not redistributed",
+      "pack": "GCP Category Icons",
+      "released": "unknown",
+      "sha256": "e5bc3abd3527dc2500e9bff7f15870783e2c764129c49b7cd4c1b4e105345002",
+      "size": 795968,
+      "unpack_to": "gcp-category",
+      "url": "https://services.google.com/fh/files/misc/category-icons.zip",
+      "version": "unversioned"
+    },
+    "gcp_core": {
+      "license": "Google Cloud icon terms; not redistributed",
+      "pack": "GCP Core Product Icons",
+      "released": "unknown",
+      "sha256": "6531a10f58bc599c24d9a455d81dd757c1a03c3c43da9cddf639b859c1c1eece",
+      "size": 318678,
+      "unpack_to": "gcp-core",
+      "url": "https://services.google.com/fh/files/misc/core-products-icons.zip",
+      "version": "unversioned"
+    },
+    "kubernetes": {
+      "license": "Apache-2.0 / CC-BY-4.0",
+      "pack": "Kubernetes Icons Set (kubernetes/community)",
+      "released": "unknown",
+      "sha256": "655f7cc7d1824c32db96bdad3fce3d47eefce9ba6d52ded037a629919f99f12f",
+      "size": 45225969,
+      "unpack_to": "k8s-icons",
+      "url": "https://codeload.github.com/kubernetes/community/tar.gz/53c338ecba4a2a9240f6654cca1d6a9dac25c785",
+      "version": "53c338ecba4a2a9240f6654cca1d6a9dac25c785"
+    },
+    "oci": {
+      "license": "Oracle icon terms; not redistributed",
+      "pack": "OCI Style Guide for draw.io",
+      "released": "unknown",
+      "sha256": "8e20646de88b6197f7b2ce941219fdb61e88b2b6276e3e7b5e0ce046445174e8",
+      "size": 6997183,
+      "unpack_to": "oci-style",
+      "url": "https://docs.oracle.com/iaas/Content/Resources/Assets/OCI-Style-Guide-for-Drawio.zip",
+      "version": "v24.2"
+    },
+    "opensource": {
+      "license": "CC0 pack; each mark stays its brand trademark",
+      "pack": "Simple Icons (brand SVG silhouettes)",
+      "released": "unknown",
+      "sha256": "95eff7ec9779578c91f9816cb82431bc7cce18375046845ec73c9876cf16c3bd",
+      "size": 6540389,
+      "unpack_to": "opensource-raw",
+      "url": "https://registry.npmjs.org/simple-icons/-/simple-icons-13.0.0.tgz",
+      "version": "13.0.0"
+    }
+  },
+  "version": 1
+}

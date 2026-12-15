@@ -1,0 +1,38 @@
+# Closest-icon table (1.23.0, FB-55): services whose own icon the official pack does not ship,
+# and the existing glyph a diagram draws instead. Read by `icon-honesty` (lint) and
+# `rule-engine-verify-icon`, which report a node that carries `icon` and whose label names one
+# of `services` as `closest-icon` (a stand-in) or `legacy-icon` (a pre-rename glyph that no
+# current pack ships), so a substitution is never read as the service's own icon.
+#
+# Fields: provider; icon = a fragment of the drawn reference (path or azure2 id); services =
+# label phrases (casefolded, whole words, punctuation ignored); exact = the service the glyph
+# does not depict; status = closest | legacy; role = the mapping role that draws this glyph
+# (checked against mappings/<provider>-icons.yaml by tests/test_icon_closest_1_23_0.py).
+# The table never changes what is drawn. Nothing here adds an asset.
+version: 1
+closest:
+  gcp:
+    - {role: cdn, icon: "Networking-512-color-rgb.svg", services: ["cloud cdn", "cdn"], exact: "Cloud CDN", status: closest}
+    - {role: lb, icon: "Networking-512-color-rgb.svg", services: ["cloud load balancing", "load balancer"], exact: "Cloud Load Balancing", status: closest}
+    - {role: dns, icon: "Networking-512-color-rgb.svg", services: ["cloud dns", "dns"], exact: "Cloud DNS", status: closest}
+    - {role: vpn_gateway, icon: "Networking-512-color-rgb.svg", services: ["cloud vpn", "vpn"], exact: "Cloud VPN", status: closest}
+    - {role: direct_connect, icon: "Networking-512-color-rgb.svg", services: ["cloud interconnect", "interconnect"], exact: "Cloud Interconnect", status: closest}
+    - {role: transit_gateway, icon: "Networking-512-color-rgb.svg", services: ["network connectivity center"], exact: "Network Connectivity Center", status: closest}
+    - {role: waf, icon: "SecurityIdentity-512-color.svg", services: ["cloud armor", "waf"], exact: "Cloud Armor", status: closest}
+    - {role: iam, icon: "SecurityIdentity-512-color.svg", services: ["cloud iam", "iam"], exact: "Cloud IAM", status: closest}
+    - {role: network_firewall, icon: "SecurityIdentity-512-color.svg", services: ["cloud firewall", "firewall"], exact: "Cloud Firewall", status: closest}
+    - {role: secrets_store, icon: "SecurityIdentity-512-color.svg", services: ["secret manager"], exact: "Secret Manager", status: closest}
+    - {role: message_queue, icon: "IntegrationServices-512-color.svg", services: ["pub sub", "pubsub"], exact: "Pub/Sub", status: closest}
+    - {role: serverless_fn, icon: "ServerlessComputing-512-color.svg", services: ["cloud functions", "cloud run"], exact: "Cloud Functions", status: closest}
+    - {role: compute_instance, icon: "Compute-512-color.svg", services: ["compute engine"], exact: "Compute Engine", status: closest}
+    - {role: cache, icon: "Databases-512-color.svg", services: ["memorystore"], exact: "Memorystore", status: closest}
+    - {role: ecr, icon: "Containers-512-color.svg", services: ["artifact registry"], exact: "Artifact Registry", status: closest}
+    - {role: cloudwatch, icon: "Observability-512-color.svg", services: ["cloud monitoring", "cloud logging"], exact: "Cloud Monitoring", status: closest}
+    - {role: file_system, icon: "Storage-512-color.svg", services: ["filestore"], exact: "Filestore", status: closest}
+  azure:
+    # The azure2 file keeps the pre-Entra name. Pack V24 ships no Entra ID glyph, so there is
+    # no current icon to move the `iam` role to; the table records the legacy glyph instead.
+    - {role: iam, icon: "azure2/identity/Azure_Active_Directory.svg", services: ["entra id", "azure ad", "azure active directory", "microsoft entra id"], exact: "Microsoft Entra ID", status: legacy}
+    # Services with no glyph of their own (FB-55); the stand-in is an existing azure2 file.
+    - {icon: "azure2/other/Template_Specs.svg", services: ["azure resource manager", "arm template", "arm", "bicep"], exact: "Azure Resource Manager", status: closest}
+    - {icon: "azure2/management_governance/Recovery_Services_Vaults.svg", services: ["azure site recovery", "site recovery"], exact: "Azure Site Recovery", status: closest}

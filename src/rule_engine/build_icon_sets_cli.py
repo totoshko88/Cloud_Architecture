@@ -47,6 +47,7 @@ from rule_engine import mapping_tree
 from rule_engine.asset_index import build_icon_index, icon_index_to_json
 from rule_engine.constants import resolve_bundled_dir
 from rule_engine.icon_refs import oci_glyph_digest
+from rule_engine.pack_manifest import MANIFEST_FILE, build_manifest, manifest_to_json
 
 # The repo root: this file is src/rule_engine/build_icon_sets_cli.py -> ... -> root.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -373,6 +374,35 @@ def _load_fetch_assets():
     return mod
 
 
+def _manifest_step(*, check: bool, manifests_dir: Path) -> int | None:
+    """Write (or, with ``check``, verify) ``icon-packs.json``; a failing exit code, else ``None``.
+
+    The manifest is derived from ``asset-sources.yaml`` alone, so a missing download cannot
+    hide a stale one.
+
+    shortcut: a workspace with its own ``--out`` / ``--manifests-dir`` that predates the
+    manifest is not failed for lacking it; only the bundled mappings dir must carry the file.
+    """
+    path = manifests_dir / MANIFEST_FILE
+    manifest = build_manifest(_ASSET_SOURCES)
+    text = manifest_to_json(manifest)
+    if not check:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"Wrote {_shown(path)} — {len(manifest['packs'])} packs.")
+        return None
+    if not (path.is_file() or manifests_dir == _MAPPINGS_DIR):
+        return None
+    if (path.read_text(encoding="utf-8") if path.is_file() else "") != text:
+        print(
+            f"rule-engine-build-icon-sets: committed {MANIFEST_FILE} is STALE — "
+            "re-run `rule-engine-build-icon-sets` and commit the result.",
+            file=sys.stderr,
+        )
+        return EXIT_FAIL
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rule-engine-build-icon-sets",
@@ -486,6 +516,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             mapping_tree.workspace_root() / "mappings", _MAPPINGS_DIR
         ):
             print(f"rule-engine-build-icon-sets: WARNING: {warning}", file=sys.stderr)
+
+    # 0c) The pack manifest (1.23.0, FB-54) needs no unpacked pack: write or check it now.
+    manifest_rc = _manifest_step(check=args.check, manifests_dir=manifests_dir)
+    if manifest_rc is not None:
+        return manifest_rc
 
     # 1) Fetch the official packs (unless indexing pre-fetched ones or --check).
     if not args.no_fetch and not args.check:
