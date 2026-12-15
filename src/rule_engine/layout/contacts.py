@@ -348,11 +348,25 @@ _FACE_CENTRE: dict[str, Contact] = {
 }
 
 
+def _bands(n: int) -> list[float]:
+    """Band coordinates for ``n`` contacts on one face, in assignment order.
+
+    ``n <= 3`` is the long-standing ladder (first edge centred). ``n > 3`` (only
+    with ``DiagramSpec.face_capacity`` raised) is ``n`` evenly spaced bands,
+    ``(i + 0.5) / n``, at least 0.2 apart for ``n <= 5``."""
+    if n == 2:
+        return [0.5, _LOWER_QUARTER]
+    if n == 3:
+        return [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
+    return [round((i + 0.5) / n, 4) for i in range(n)]
+
+
 def spill_over_connected_faces(
     edges: list,
     placed: dict[str, Box],
     exits: dict[str, Contact],
     entries: dict[str, Contact],
+    capacity: int = MAX_SIDE_EXITS,
 ) -> None:
     """Move the surplus of an over-connected face onto its adjacent legal face.
 
@@ -386,16 +400,16 @@ def spill_over_connected_faces(
         for e in edges:
             groups.setdefault((getattr(e, end), face_of(contacts[e.id])), []).append(e.id)
         for (node_id, face), eids in sorted(groups.items()):
-            surplus = len(eids) - MAX_SIDE_EXITS
+            surplus = len(eids) - capacity
             if surplus <= 0 or face not in spill_to:
                 continue
             other = spill_to[face]
-            room = MAX_SIDE_EXITS - len(groups.get((node_id, other), []))
+            room = capacity - len(groups.get((node_id, other), []))
             if room < surplus:
                 raise OverConnectedError(
                     f"node {node_id!r} has {len(eids)} edges on its {face!r} face "
                     f"and its adjacent {other!r} face has room for {max(room, 0)} "
-                    f"(max {MAX_SIDE_EXITS} each); split or re-lane the diagram"
+                    f"(max {capacity} each); split or re-lane the diagram"
                 )
             moved = sorted(eids, key=lambda eid: (-_distance(eid), eid))[:surplus]
             for eid in moved:
@@ -404,7 +418,7 @@ def spill_over_connected_faces(
             groups.setdefault((node_id, other), []).extend(moved)
 
 
-def spread_entries(edges_on_face: list) -> list:
+def spread_entries(edges_on_face: list, capacity: int = MAX_SIDE_EXITS) -> list:
     """Spread several arrivals on ONE target face to distinct band coordinates.
 
     Mirror of :func:`spread_contacts` for the entry side: the FIRST edge (marker
@@ -417,20 +431,20 @@ def spread_entries(edges_on_face: list) -> list:
     if len(edges_on_face) == 1:
         eid, pt = edges_on_face[0]
         return [(eid, _with_entry_band(pt, face, 0.5))]
-    if len(edges_on_face) > MAX_SIDE_EXITS:
+    if len(edges_on_face) > capacity:
         raise OverConnectedError(
             f"node has {len(edges_on_face)} edges on its {face!r} entry face "
-            f"(max {MAX_SIDE_EXITS}); split or re-lane the diagram"
+            f"(max {capacity}); split or re-lane the diagram"
         )
     n = len(edges_on_face)
-    bands = [0.5, _LOWER_QUARTER] if n == 2 else [0.5, _UPPER_QUARTER, _LOWER_QUARTER]
+    bands = _bands(n)
     return [
         (eid, _with_entry_band(pt, face, band))
         for (eid, pt), band in zip(edges_on_face, bands, strict=False)
     ]
 
 
-def spread_contacts(edges_on_side: list) -> list:
+def spread_contacts(edges_on_side: list, capacity: int = MAX_SIDE_EXITS) -> list:
     """Spread several same-side exits to distinct band coordinates (Req 5.3, 5.4).
 
     ``edges_on_side`` is a list of ``(edge_id, exit_pt)`` pairs that all leave
@@ -458,17 +472,17 @@ def spread_contacts(edges_on_side: list) -> list:
         # A single edge on a side always keeps the CENTRE (never a quarter).
         eid, pt = edges_on_side[0]
         return [(eid, _with_band(pt, side, 0.5))]
-    if len(edges_on_side) > MAX_SIDE_EXITS:
+    if len(edges_on_side) > capacity:
         raise OverConnectedError(
             f"node has {len(edges_on_side)} edges on its {side!r} side "
-            f"(max {MAX_SIDE_EXITS}); split or re-lane the diagram"
+            f"(max {capacity}); split or re-lane the diagram"
         )
 
     n = len(edges_on_side)
     # The first edge (marker order) keeps the centre; the rest take the quarters.
     # n==2 → [0.5, 0.75]; n==3 → [0.5, 0.25, 0.75]. Every pair is ≥ 0.25 apart
     # (>= MERGE_THRESHOLD), and the first is always exactly centred.
-    bands = [0.5, _LOWER_QUARTER] if n == 2 else [0.5, _UPPER_QUARTER, _LOWER_QUARTER]  # n == 3
+    bands = _bands(n)
 
     return [
         (eid, _with_band(pt, side, band))

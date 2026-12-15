@@ -321,6 +321,8 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # service-row node that sits in the VPC directly, above the AZ boxes, and so
     # must NOT be wrapped by any AZ box). The account envelope is never a valid
     # membership — nodes live in a region band, never loose in the account.
+    if not 3 <= spec.face_capacity <= 5:
+        raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
     container_by_id = {c.id: c for c in spec.containers}
     membership_ids = {c.id for c in spec.containers if c.kind != "account"}
     # A node's AZ tier band (its declared AZ's ordinal within its VPC) is part of
