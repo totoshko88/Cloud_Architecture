@@ -153,6 +153,15 @@ class NodeSpec:
     #: corner (``diagram_layout.Node.markers``). Coordinate-free; ``()``
     #: (default) is byte-identical to every pre-1.22.0 spec.
     markers: tuple[str, ...] = ()
+    #: 1.22.0 (FB-HM6-3, opt-in): which side of the account an ``external``
+    #: node is drawn on in a north-south diagram: ``"N"`` (a row above, the
+    #: ``actors`` lane), ``"S"`` (a row below the account, the ``on-premises``
+    #: lane, always cleared below the account) or ``"E"`` (a column right of
+    #: the account, stacked by ``slot``). ``layout()`` sets the lane for ``N`` /
+    #: ``S`` / ``E`` itself, so the declared ``lane`` is replaced. Needs
+    #: ``external=True``. ``None`` (default) keeps the lane as declared and is
+    #: byte-identical. Not a coordinate.
+    external_side: str | None = None
 
 
 @dataclass(frozen=True)
@@ -476,6 +485,13 @@ class DiagramSpec:
     #: ``layout_warnings``. ``exit-thirds`` still warns on the lint side. Not a
     #: coordinate.
     face_capacity: int = 3
+    #: 1.22.0 (opt-in): how a south band wraps its rows. ``"fixed"`` (default)
+    #: keeps the 220px column and the column budget of the VPC. ``"caption"``
+    #: widens the column pitch to the widest caption in the band (from
+    #: :attr:`node_labels`, 7.0px/char plus one pad each side) and wraps after as
+    #: many such columns as fit the same pixel budget, so a long name no longer
+    #: runs under its neighbour. Not a coordinate.
+    band_wrap: str = "fixed"
 
 
 # ---------------------------------------------------------------------------

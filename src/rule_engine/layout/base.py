@@ -321,6 +321,8 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # service-row node that sits in the VPC directly, above the AZ boxes, and so
     # must NOT be wrapped by any AZ box). The account envelope is never a valid
     # membership — nodes live in a region band, never loose in the account.
+    if spec.band_wrap not in ("fixed", "caption"):
+        raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
     if not 3 <= spec.face_capacity <= 5:
         raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
     container_by_id = {c.id: c for c in spec.containers}
@@ -416,6 +418,21 @@ def _validate_spec(spec: DiagramSpec) -> None:
                 f"{node.exit_face!r}; exit_face must be one of "
                 "'right', 'up', 'left'"
             )
+
+        # 1.22.0 (FB-HM6-3): opt-in external side.
+        _side = getattr(node, "external_side", None)
+        if _side is not None:
+            if _side not in ("N", "S", "E"):
+                raise SpecError(
+                    f"node {node.id!r} declares unknown external_side {_side!r}; "
+                    "external_side must be one of 'N', 'S', 'E'"
+                )
+            if not node.external:
+                raise SpecError(f"node {node.id!r} sets external_side but is not external=True")
+            if spec.axis != "north-south":
+                raise SpecError(
+                    f"node {node.id!r} sets external_side, which needs a north-south diagram"
+                )
 
         # Declared container membership must name a real, leaf, region-matching
         # container (fail-honest — coordinate-free membership, Req 1.3).
@@ -1718,6 +1735,20 @@ def _place_south_bands(
             return (group_first_row[gi], 0, gi, slot_of[nid][0], crank, slot_of[nid])
 
         ordered = sorted(ids, key=_order_key)
+        pitch = col_step()
+        cols_per_row = width_cols
+        if getattr(spec, "band_wrap", "fixed") == "caption":
+            # 1.22.0 (opt-in): widen the pitch to the widest caption of this
+            # band and keep the pixel budget of the fixed layout, so a long name
+            # does not run under its neighbour. shortcut: one pitch per band
+            # call, not per row; upgrade when rows differ a lot in caption width.
+            from ..text_metrics import CAPTION_CHAR_W
+
+            labels = dict(getattr(spec, "node_labels", ()) or ())
+            widest = max((len(labels.get(i, "")) for i in ids), default=0)
+            need = _grid_ceil(widest * CAPTION_CHAR_W + 2 * GRID)
+            pitch = max(pitch, need)
+            cols_per_row = max(1, (width_cols * col_step()) // pitch)
         col = 0
         row = 0
         bottom = y0
@@ -1736,11 +1767,11 @@ def _place_south_bands(
             # wrap fires, exactly as before. The width-cols wrap still applies
             # WITHIN a band_row, so a row wider than the budget wraps too.
             this_band_row = slot_of[nid][0]
-            if (prev_band_row is not None and this_band_row != prev_band_row) or col >= width_cols:
+            if (prev_band_row is not None and this_band_row != prev_band_row) or col >= cols_per_row:
                 row += 1
                 col = 0
             prev_band_row = this_band_row
-            x = base_x + col * col_step()
+            x = base_x + col * pitch
             y = y0 + row * (row_step() + LABEL_BAND)
             band_xy[nid] = (x, y)
             bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)

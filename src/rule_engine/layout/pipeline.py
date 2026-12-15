@@ -82,6 +82,7 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
     from .corridors import CorridorAllocator
     from .model import Contact, DiagramSpec, PlacedDiagram, PlacedEdge
     from .place import (
+        apply_external_sides,
         centre_block_in_vpc,  # noqa: F401
         lift_subject_over_external_lane,  # noqa: F401
         place_and_size,
@@ -143,6 +144,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
     from layout.corridors import CorridorAllocator  # type: ignore[no-redef]
     from layout.model import Contact, DiagramSpec, PlacedDiagram, PlacedEdge  # type: ignore[no-redef]
     from layout.place import (  # type: ignore[no-redef]
+        apply_external_sides,
         place_and_size,
     )
     from layout.repair import (  # type: ignore[no-redef]
@@ -1420,6 +1422,7 @@ def _layout_once(
     re-entering the placement loop, keeping the ``layout`` / ``solve_placement``
     load- and call-time graph acyclic.
     """
+    spec = apply_external_sides(spec)
     # G23 (1.11.0): peering-as-resource materialization. AFTER validation,
     # BEFORE placement, and GUARDED by the explicit ``spec.peering_as_node``
     # switch — so a spec that does not opt in is byte-identical (the transform is
