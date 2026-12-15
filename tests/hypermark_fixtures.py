@@ -96,8 +96,12 @@ def cicd_spec(*, minimal: bool = False, flow: tuple[str, ...] | None = None) -> 
     )
 
 
-def build_xml(spec: DiagramSpec, *, flow_lines: tuple[str, ...] | None = None) -> str:
-    """Lay ``spec`` out (non-strict) and build the document the way a project builder does."""
+def build_xml(
+    spec: DiagramSpec, *, flow_lines: tuple[str, ...] | None = None, **build_kw: object
+) -> str:
+    """Lay ``spec`` out (non-strict) and build the document the way a project builder does.
+
+    ``build_kw`` is passed on to :func:`build_diagram` (for example ``corner_exits``)."""
     placed = layout(spec, strict=False)
     boundaries = [
         Boundary(
@@ -151,6 +155,7 @@ def build_xml(spec: DiagramSpec, *, flow_lines: tuple[str, ...] | None = None) -
         page_w=max(right, placed.legend_x + placed.legend_w) + 60,
         page_h=bottom + 60,
         pinned_ids=(),
+        **build_kw,  # type: ignore[arg-type]
     )
 
 

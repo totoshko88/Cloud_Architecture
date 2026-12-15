@@ -1049,6 +1049,58 @@ def lift_on_prem_row_below_account(
     return out
 
 
+def close_actor_gap(
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
+    pad: int = CONTAINER_PAD,
+) -> tuple[dict[str, Box], dict[str, Box]]:
+    """Move the account up to two pads below a North-South actor row (FB-HM-11).
+
+    Opt-in with ``DiagramSpec.actor_gap="tight"``. On a North-South diagram the
+    in-account tiers sit at their absolute lane rows, so with the lanes between
+    ``actors`` and the first in-account lane empty the account starts one or
+    more row steps below the actors' captions, and the band between holds only
+    parallel verticals. This translates every non-actor node and every
+    container up by the same grid multiple, so the account's top border sits
+    ``2 * pad`` below the lowest actor caption (one free lane for a horizontal
+    run). Applied only when the actor row is all ``external`` nodes in no
+    container (lint does not judge an external node's vertical spill), every
+    container is the account or inside it, and every other node is inside the
+    account. Otherwise, and by default, nothing moves."""
+    if getattr(spec, "actor_gap", "fixed") != "tight" or spec.axis != "north-south":
+        return placed, containers
+    acct_id = next(
+        (c.id for c in spec.containers if c.kind == "account" and c.id in containers), None
+    )
+    if acct_id is None:
+        return placed, containers
+    acct = containers[acct_id]
+    actors = [n for n in spec.nodes if n.lane == "actors" and n.container is None]
+    if not actors or not all(n.external and n.id in placed for n in actors):
+        return placed, containers
+    actor_ids = {n.id for n in actors}
+    if not all(_inside_box(b, acct) for cid, b in containers.items()):
+        return placed, containers
+    if not all(_inside_box(b, acct) for nid, b in placed.items() if nid not in actor_ids):
+        return placed, containers
+    caption_bottom = max(placed[i].y + placed[i].h + LABEL_BAND for i in actor_ids)
+    dy = int((acct.y - _grid_ceil(caption_bottom + 2 * pad)) // GRID) * GRID
+    if dy <= 0:
+        return placed, containers
+    out = {nid: (b if nid in actor_ids else _translate(b, 0, -dy)) for nid, b in placed.items()}
+    return out, {cid: _translate(b, 0, -dy) for cid, b in containers.items()}
+
+
+def _inside_box(b: Box, outer: Box) -> bool:
+    return (
+        outer.x <= b.x
+        and outer.y <= b.y
+        and b.x + b.w <= outer.x + outer.w
+        and b.y + b.h <= outer.y + outer.h
+    )
+
+
 def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     """``place → size (+ caption fit) → Theme 44 lift → external-band
     compaction → in-VPC centring``: the placement stage every layout path shares
@@ -1058,6 +1110,7 @@ def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     placed, containers = lift_subject_over_external_lane(placed, containers, spec)
     placed, containers = compact_external_bands(placed, containers, spec)
     placed = lift_on_prem_row_below_account(placed, containers, spec)
+    placed, containers = close_actor_gap(placed, containers, spec)
     placed = place_external_sides(placed, containers, spec)
     placed = centre_block_in_vpc(placed, containers, spec)
     return placed, containers
