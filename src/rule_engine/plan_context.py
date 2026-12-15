@@ -66,6 +66,10 @@ class PlanContext:
     #: the module default (``caption_routing._MAX_GROWTH``). Set by
     #: ``build_diagram(max_container_growth=...)`` around one plan.
     max_growth: int | None = None
+    #: 1.23.0 (FB-HM-6, opt-in): run the corner-exit / caption-wrap fallback
+    #: for an overloaded source face (``caption_routing._CORNER_EXIT_FALLBACK``)
+    #: in this plan. Set by ``build_diagram(corner_exits=True)``.
+    corner_exits: bool = False
     #: ``crossing_repair._ranked`` memo, or ``None`` outside a memoised run.
     rank_memo: dict[tuple, tuple[Any, list]] | None = None
     #: ``caption_routing._admissible`` results of this run, keyed by the content

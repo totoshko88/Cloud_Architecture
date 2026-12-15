@@ -3075,6 +3075,7 @@ def build_diagram(
     pinned_ids: Iterable[str] | None = None,
     growth_report: list[str] | None = None,
     max_container_growth: int | None = None,
+    corner_exits: bool = False,
     overlay_labels: Mapping[str, str] | None = None,
     emphasis_labels: Mapping[str, str] | None = None,
     marker_report: list[str] | None = None,
@@ -3162,6 +3163,13 @@ def build_diagram(
     only takes routes that fit inside the containers. A caller-supplied
     ``caption_plan`` growing past the bound adds ``growth-over-limit:<id>``.
     Neither parameter changes the output when left at its default.
+    ``corner_exits`` (1.23.0, FB-HM-6, opt-in): on a source whose right face is
+    full, so a branch must leave the bottom through the node's own caption, let
+    the caption-safe pass move that exit to a bottom corner outside the caption
+    text, wrapping a hyphenated caption onto two lines when that frees one
+    (``caption_routing._CORNER_EXIT_FALLBACK``, off by default since 1.11.0).
+    Pair it with ``DiagramSpec.face_capacity`` 4 or 5. ``False`` (default) is
+    byte-identical.
     ``marker_report`` (1.19.0, opt-in): when a list is given, one line
     ``marker-moved:<edge>:<requested>-><final>`` (both ``0..1``) is appended for
     each edge whose explicit ``Edge.label_pos`` the marker de-collision pass had
@@ -3302,6 +3310,8 @@ def build_diagram(
             extra: dict[str, Any] = (
                 {} if max_container_growth is None else {"max_growth": max_container_growth}
             )
+            if corner_exits:
+                extra["corner_exits"] = True
             attempts = [
                 lambda: (
                     _plan_from_text(text, frozen, **extra)
@@ -3516,19 +3526,24 @@ def _plan_from_text(
     frozen: AbstractSet[str] = frozenset(),
     passes: Sequence[str] = _FINISH_PASSES,
     max_growth: int | None = None,
+    corner_exits: bool = False,
 ):
-    """:func:`_plan_core` with the container growth bound applied (1.19.0)."""
-    if max_growth is None:
+    """:func:`_plan_core` with the container growth bound (1.19.0) and the
+    corner-exit opt-in (1.23.0) applied."""
+    if max_growth is None and not corner_exits:
         return _plan_core(text, frozen, passes)
-    from rule_engine.plan_context import ensure_scope
+    from rule_engine.plan_context import ensure_scope, plan_scope
 
-    with ensure_scope() as ctx:
-        prev = ctx.max_growth
+    # A corner-exit plan runs in its own context, so no memo of a plan without
+    # the fallback (an enclosing layout() scope) is reused for it.
+    with plan_scope() if corner_exits else ensure_scope() as ctx:
+        prev, prev_corner = ctx.max_growth, ctx.corner_exits
         ctx.max_growth = max_growth
+        ctx.corner_exits = corner_exits
         try:
             return _plan_core(text, frozen, passes)
         finally:
-            ctx.max_growth = prev
+            ctx.max_growth, ctx.corner_exits = prev, prev_corner
 
 
 def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):

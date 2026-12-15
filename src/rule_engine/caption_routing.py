@@ -238,7 +238,13 @@ def _overloaded_cap() -> int | None:
     while the corner-exit fallback is off (the default, R1: such a face keeps
     its masked residual); unbounded when the fallback is on, since the corner
     exit and the caption wrap can then fix it."""
-    return None if _CORNER_EXIT_FALLBACK else _OVERLOADED_BUDGET
+    return None if _corner_exits_on() else _OVERLOADED_BUDGET
+
+
+def _corner_exits_on() -> bool:
+    """The corner-exit fallback: the module switch, or the opt-in of the
+    current plan (1.23.0, FB-HM-6, ``build_diagram(corner_exits=True)``)."""
+    return _CORNER_EXIT_FALLBACK or current().corner_exits
 
 
 @contextmanager
@@ -1744,7 +1750,7 @@ def _find_move(work: DiagramGeometry, e: EdgeGeom, base: _Score) -> Move | None:
                 break
         current().corridor_start = 2 * GRID
     strikes_text = e.id in {x for x, _ in check_edge_strikes_own_text(work)}
-    if found is None and _CORNER_EXIT_FALLBACK and _overloaded(work, e) and strikes_text:
+    if found is None and _corner_exits_on() and _overloaded(work, e) and strikes_text:
         found = ok(_best_single(work, e, base, True)) or ok(_best_joint(work, e, base, True, 2))
     # 1.13.0 phase 3 (item 10): a post-solver Variant A fix-up for a LONE
     # straight bottom drop that strikes its own caption (03 e10 lambda->bedrock
