@@ -947,6 +947,66 @@ def compact_external_bands(
     return out_n, out_c
 
 
+_SIDE_LANE = {"N": "actors", "S": "on-premises", "E": "on-premises"}
+
+
+def apply_external_sides(spec: DiagramSpec) -> DiagramSpec:
+    """Set the lane of every node that declares ``external_side`` (1.22.0).
+
+    ``N`` -> ``actors`` (a row above the account), ``S`` and ``E`` ->
+    ``on-premises`` (below the account; ``E`` is then moved to a column by
+    :func:`place_external_sides`). Idempotent; the identity for a spec with no
+    ``external_side``."""
+    if not any(getattr(n, "external_side", None) in _SIDE_LANE for n in spec.nodes):
+        return spec
+    nodes = tuple(
+        replace(n, lane=_SIDE_LANE[n.external_side])
+        if n.external_side in _SIDE_LANE and n.external_side is not None
+        else n
+        for n in spec.nodes
+    )
+    return replace(spec, nodes=nodes)
+
+
+def place_external_sides(
+    placed: dict[str, Box],
+    containers: dict[str, Box],
+    spec: DiagramSpec,
+    pad: int = CONTAINER_PAD,
+) -> dict[str, Box]:
+    """Move ``external_side`` nodes clear of the account (1.22.0, FB-HM6-3).
+
+    ``S``: the whole south row moves, offsets kept, to one pad below the account
+    (the 1.21.0 on-premises lift, but without needing a south band). ``E``: the
+    nodes stack in one column one pad right of the account, from the account top,
+    one row step apart, ordered by ``slot``. ``N`` is the plain ``actors`` row.
+    Inert when no node declares a side or the spec has no account box."""
+    sided = [n for n in spec.nodes if getattr(n, "external_side", None) in ("S", "E")]
+    if not sided or spec.axis != "north-south":
+        return placed
+    acct_id = next(
+        (c.id for c in spec.containers if c.kind == "account" and c.id in containers), None
+    )
+    if acct_id is None:
+        return placed
+    acct = containers[acct_id]
+    out = dict(placed)
+    south = [n.id for n in sided if n.external_side == "S" and n.id in out]
+    if south:
+        dy = _snap(acct.y + acct.h + pad - min(out[i].y for i in south))
+        for i in south:
+            out[i] = _translate(out[i], 0, dy)
+    east = sorted(
+        (n for n in sided if n.external_side == "E" and n.id in out),
+        key=lambda n: (n.slot, n.id),
+    )
+    col_x = _snap(acct.x + acct.w + pad)
+    for k, n in enumerate(east):
+        b = out[n.id]
+        out[n.id] = replace(b, x=col_x, y=_snap(acct.y + k * ROW_STEP))
+    return out
+
+
 def lift_on_prem_row_below_account(
     placed: dict[str, Box],
     containers: dict[str, Box],
@@ -998,6 +1058,7 @@ def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     placed, containers = lift_subject_over_external_lane(placed, containers, spec)
     placed, containers = compact_external_bands(placed, containers, spec)
     placed = lift_on_prem_row_below_account(placed, containers, spec)
+    placed = place_external_sides(placed, containers, spec)
     placed = centre_block_in_vpc(placed, containers, spec)
     return placed, containers
 

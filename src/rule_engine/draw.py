@@ -716,6 +716,10 @@ def _grouped_summary_spec(
         title=f"{provider} {diagram_type} — {boundary_id} / {region}",
         container_captions=captions,
         node_labels=tuple(labels),
+        group_members=tuple(
+            (gid, tuple(_resource_identity(res) for res, _ in members))
+            for gid, _lane, _family, members in groups
+        ),
     )
 
 

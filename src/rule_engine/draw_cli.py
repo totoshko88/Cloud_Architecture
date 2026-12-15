@@ -506,6 +506,13 @@ def _account_label(provider: str, boundary_id: str) -> str:
     return f"{provider} {boundary_id}"
 
 
+def group_members_markdown(groups: Sequence[tuple[str, Sequence[str]]]) -> str:
+    """``## Group members``: one bullet per group node of a grouped summary."""
+    lines = ["## Group members", ""]
+    lines += [f"- `{gid}`: {', '.join(members)}" for gid, members in groups]
+    return "\n".join(lines)
+
+
 def build_drawio(
     snapshot_dir: Any,
     provider: str,
@@ -516,8 +523,12 @@ def build_drawio(
     assumption_sink: list | None = None,
     style: str = "icon",
     topology: Mapping[str, Any] | None = None,
+    group_sink: list | None = None,
 ) -> str:
     """Build the ``.drawio`` text for a Snapshot (spec → layout → build_diagram).
+
+    ``group_sink`` (1.22.0) receives the ``(group id, members)`` pairs of a
+    grouped summary, for the companion's member list.
 
     Deterministic and offline: the spec is a stable-sort function of the
     Snapshot, the skin is read from committed mappings, and the title carries a
@@ -537,6 +548,8 @@ def build_drawio(
     # 1.10.7: hand the engine the labels this skin will draw, so the Flow/Legend
     # clears a long slug caption that overhangs the rightmost icon.
     spec = dataclasses.replace(spec, node_labels=tuple(_labels_of(spec).items()))
+    if group_sink is not None:
+        group_sink.extend(spec.group_members)
     # 1.11.0 WS5: surface the spec's assumptions before drawing. Read-only.
     _assumptions = clarify_gate(spec, assume, sink=assumption_sink)
     if _assumptions and assume == "auto":
@@ -906,6 +919,7 @@ def generate(
     basename = out_basename.name
 
     _assumptions: list = []
+    _groups: list = []
     drawio_text = build_drawio(
         snapshot_dir,
         provider,
@@ -916,8 +930,14 @@ def generate(
         assumption_sink=_assumptions,
         style=style,
         topology=topology,
+        group_sink=_groups,
     )
     companion_text = build_companion(provider, diagram_type, basename, assumptions=_assumptions)
+    # 1.22.0: a grouped summary lists the members of each group node.
+    if _groups:
+        companion_text = (
+            companion_text.rstrip("\n") + "\n\n" + group_members_markdown(_groups) + "\n"
+        )
     # 1.11.0 WS5: record applied assumptions as a structured companion section.
     # Appended only when non-empty, so a fully-specified spec leaves the
     # companion byte-identical.
