@@ -133,3 +133,30 @@ def test_band_wrap_short_captions_match_fixed():
     a = layout(spec, strict=False)
     b = layout(replace(spec, band_wrap="caption", node_labels=tuple((i, "s3") for i in ids)), strict=False)
     assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {k: (v.x, v.y) for k, v in b.nodes.items()}
+
+
+# --- grouped summary companion lists members ----------------------------------
+
+
+def test_grouped_summary_companion_lists_group_members(tmp_path):
+    from rule_engine.draw import spec_from_snapshot
+    from rule_engine.draw_cli import generate
+    from tests.test_draw_grouped_summary import _snapshot
+
+    snap = _snapshot(tmp_path / "s", 2)
+    spec = spec_from_snapshot(snap, "aws", "summary")
+    assert sum(len(m) for _g, m in spec.group_members) == 28
+    out = generate(snap, "aws", "summary", tmp_path / "o" / "x", None, export=False)
+    text = open(out["companion"], encoding="utf-8").read()
+    assert "## Group members" in text
+    for gid, members in spec.group_members:
+        assert f"`{gid}`" in text and members[0] in text
+
+
+def test_plain_summary_companion_has_no_group_section(tmp_path):
+    from rule_engine.draw_cli import generate
+    from tests.test_draw_grouped_summary import _snapshot
+
+    snap = _snapshot(tmp_path / "s", 1, roles=["object_store", "lb"])
+    out = generate(snap, "aws", "summary", tmp_path / "o" / "x", None, export=False)
+    assert "Group members" not in open(out["companion"], encoding="utf-8").read()

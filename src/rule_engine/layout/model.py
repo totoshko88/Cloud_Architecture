@@ -323,6 +323,11 @@ class DiagramSpec:
     #: text given to ``diagram_layout.Node(label=…)``, e.g.
     #: ``node_labels=tuple({"users": "Quick users"}.items())``.
     node_labels: tuple[tuple[str, str], ...] = ()
+    #: 1.22.0: ``(group node id, member identities)`` of a grouped summary
+    #: (``rule-engine-draw --type summary`` over more than 12 resources), so the
+    #: companion can list what each group stands for. Presentation only: layout
+    #: reads nothing from it. ``()`` for every other spec.
+    group_members: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: Optional **per-spec grid-spacing override** (Theme 36). The lane/slot grid
     #: steps are canonical module constants — ``COL_STEP`` (220) along the
     #: secondary axis, ``ROW_STEP`` (160) along the primary, ``SUB_STEP`` (80) for
