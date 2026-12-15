@@ -85,6 +85,7 @@ from rule_engine.constants import (
     resolve_bundled_dir,
 )
 from rule_engine.drawio_model import Cell, Page
+from rule_engine.icon_closest import STATUS_LEGACY, closest_match
 
 __all__ = [
     "IconRef",
@@ -99,6 +100,8 @@ __all__ = [
     "resolve",
     "oci_glyph_digest",
     "honesty_findings",
+    "HONESTY_CLOSEST",
+    "HONESTY_LEGACY",
     "icon_vendor",
     "PROJECT_ICON_PREFIX",
 ]
@@ -677,6 +680,8 @@ def resolve(ref: IconRef, sources: IconSources) -> tuple[str, str]:
 
 HONESTY_GENERIC_FALLBACK = "generic-fallback"
 HONESTY_VENDOR_MISMATCH = "vendor-mismatch"
+HONESTY_CLOSEST = "closest-icon"
+HONESTY_LEGACY = "legacy-icon"
 
 _PROVIDER_TITLES = frozenset({"aws", "azure", "gcp", "oci"})
 _LABEL_VENDOR_RE = re.compile(r"\b(aws|amazon|azure|gcp|oci)\b", re.IGNORECASE)
@@ -721,6 +726,9 @@ def honesty_findings(
       so the engine substituted a generic box for a vendor icon.
     * ``vendor-mismatch``: the node's label names exactly one vendor and the icon
       belongs to another (an Azure glyph on a node labelled "AWS Lambda").
+    * ``closest-icon`` / ``legacy-icon`` (1.23.0, FB-55): the label names a service listed in
+      ``mappings/icon-closest.yaml`` and the node carries the stand-in glyph the table names
+      (a category icon, or a pre-rename glyph), not an icon of the service itself.
 
     Advisory by design (FB-69, FB-89): a project may choose a closest icon on
     purpose, so callers report these as WARNINGs.
@@ -757,6 +765,21 @@ def honesty_findings(
                     f"label names {next(iter(named))} but the icon is {'/'.join(sorted(drawn))}",
                 )
             )
+            continue
+        for ref in refs:
+            entry = closest_match(ref.reference, label)
+            if entry is not None:
+                legacy = entry.status == STATUS_LEGACY
+                out.append(
+                    (
+                        cell_id,
+                        HONESTY_LEGACY if legacy else HONESTY_CLOSEST,
+                        f"{entry.exact} has no "
+                        + ("current icon in the pack" if legacy else "icon of its own")
+                        + f"; drawn with the {entry.provider} glyph {entry.icon}",
+                    )
+                )
+                break
     return out
 
 
