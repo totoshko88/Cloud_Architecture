@@ -15,7 +15,15 @@ from rule_engine.linter import RULE_CAPTION_ICON_MATCH, RULE_STEP_TARGET_DRAWN, 
 from tests.test_service_semantics_1_23_0 import artifact, build
 
 CAPTIONS = ["Amazon SQS", "Lambda", "ALB-az1", "S3 bucket", "RDS", "Route 53", "Orders API", "x"]
-ROLES = ["message_queue", "serverless_fn", "lb", "object_store", "managed_sql", "dns", "application"]
+ROLES = [
+    "message_queue",
+    "serverless_fn",
+    "lb",
+    "object_store",
+    "managed_sql",
+    "dns",
+    "application",
+]
 STEPS = ["1. Route 53 resolves", "2. SQS delivers to Lambda", "3. The user waits", "4. S3 stores"]
 RULES = (RULE_CAPTION_ICON_MATCH, RULE_STEP_TARGET_DRAWN)
 

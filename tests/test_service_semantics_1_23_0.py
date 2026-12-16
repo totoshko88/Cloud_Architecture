@@ -49,7 +49,7 @@ def build(
     for i, (nid, label, role) in enumerate(nodes):
         cells.append(
             f"<mxCell id={quoteattr(nid)} value={quoteattr(label)} "
-            f"style={quoteattr(_style(role, provider))} vertex=\"1\" parent=\"1\">"
+            f'style={quoteattr(_style(role, provider))} vertex="1" parent="1">'
             f'<mxGeometry x="{100 + 220 * i}" y="100" width="78" height="78" as="geometry"/></mxCell>'
         )
     for i in range(len(nodes) - 1):
@@ -61,7 +61,7 @@ def build(
     if flow is not None:
         text = "Flow\n" + "\n".join(flow)
         cells.append(
-            f"<mxCell id=\"flow\" value={quoteattr(text)} style=\"text;html=0;whiteSpace=wrap\" "
+            f'<mxCell id="flow" value={quoteattr(text)} style="text;html=0;whiteSpace=wrap" '
             'vertex="1" parent="1"><mxGeometry x="900" y="100" width="300" height="200" '
             'as="geometry"/></mxCell>'
         )
@@ -144,7 +144,12 @@ def test_alias_data_is_consistent_with_roles() -> None:
 def test_derived_names_come_from_role_queries() -> None:
     names = {t.name for t in service_names.service_terms()}
     # `Simple Storage Service` (aws), `Storage Accounts` (azure) and the oci slug are queries
-    for expected in ("simple storage service", "storage accounts", "object storage", "cdn profiles"):
+    for expected in (
+        "simple storage service",
+        "storage accounts",
+        "object storage",
+        "cdn profiles",
+    ):
         assert expected in names
 
 
