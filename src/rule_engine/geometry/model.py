@@ -171,6 +171,9 @@ class DiagramGeometry:
     text_boxes: dict[str, Box] = field(default_factory=dict)
     #: Text-cell id -> its first line (the box heading, e.g. ``Flow``/``Legend``).
     text_headings: dict[str, str] = field(default_factory=dict)
+    #: 1.23.0: text cells carrying ``kiroObstacle=1`` (an opt-in callout) that
+    #: edges must keep clear of, like a Flow / Legend box.
+    text_obstacles: set[str] = field(default_factory=set)
     #: Annotation-block id -> its box (1.13.0, feedback G). An annotation block is
     #: a ``text;``-styled labelled rectangle carrying the ``kiroAnnotation=1``
     #: style token — a NON-service labelled block (e.g. "Bedrock Guardrails",
@@ -306,6 +309,8 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 ax, ay = absolute_origin(page, cid)
                 geo.text_boxes[cid] = Box(cid, ax, ay, float(g.w), float(g.h))
                 geo.text_headings[cid] = cell.lines[0] if cell.lines else ""
+                if cell.style_map.get("kiroObstacle") == "1":
+                    geo.text_obstacles.add(cid)
                 # 1.13.0 (feedback G): a text cell carrying the annotation marker
                 # is a labelled NON-service block that may terminate an edge. It
                 # stays a text cell (so node-count / verify-icon skip it) but is

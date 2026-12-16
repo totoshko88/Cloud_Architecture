@@ -150,6 +150,7 @@ from rule_engine.geometry.edges import (
     check_edge_crosses_container,
     check_edge_crosses_label,
     check_edge_crosses_legend,
+    check_edge_crosses_obstacle,
     check_edge_crosses_title,
     check_edge_direction,
     check_edge_escapes_container,

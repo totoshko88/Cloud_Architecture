@@ -83,6 +83,7 @@ from rule_engine.geometry import (
     check_detour_hook,
     check_edge_crosses_container_label,
     check_edge_crosses_label,
+    check_edge_crosses_obstacle,
     check_edge_crosses_own_label,
     check_edge_strikes_own_text,
     check_legend_placement,
@@ -595,7 +596,15 @@ def _corridor_xs(geo: DiagramGeometry, e: EdgeGeom) -> list[float]:
     cap = _caption(geo, e.source)
     lo = max(s.right + current().corridor_start, (cap.right + GRID) if cap else 0.0)
     x0 = _ceil_grid(lo)
-    return [x0 + k * GRID for k in range(_CORRIDOR_STEPS + 1)]
+    xs = [x0 + k * GRID for k in range(_CORRIDOR_STEPS + 1)]
+    # 1.23.0: a column just past each opt-in obstacle callout right of the
+    # source, so a route can go round a note wider than the corridor reach.
+    # Empty ``text_obstacles`` (every default diagram) adds nothing.
+    for cid in sorted(geo.text_obstacles):
+        b = geo.text_boxes.get(cid)
+        if b is not None and b.right + 3 * GRID > x0:
+            xs.extend(_ceil_grid(b.right + 3 * GRID) + k * GRID for k in range(3))
+    return sorted(set(xs)) if geo.text_obstacles else xs
 
 
 Shape = tuple[Point, tuple[float, float], Point, tuple[float, float], list[Point]]
@@ -843,9 +852,12 @@ def _ctx(geo: DiagramGeometry, e: EdgeGeom, skip: Iterable[str], corner: bool) -
     skip = set(skip)
     # Text boxes grown one grid step: ``edge-crosses-legend`` also flags a run
     # within one step of the Flow/Legend box.
+    # 1.23.0: an opt-in obstacle callout keeps a wider halo (two grid steps,
+    # inset 2), so an admitted route clears the lint's inclusive one-step halo.
     texts = [
-        Box(b.id, b.x - GRID, b.y - GRID, b.w + 2 * GRID, b.h + 2 * GRID)
+        Box(b.id, b.x - h, b.y - h, b.w + 2 * h, b.h + 2 * h)
         for b in geo.text_boxes.values()
+        for h in ((2 * GRID if b.id in geo.text_obstacles else GRID),)
     ]
     obstacles = list(geo.nodes.values()) + texts
     captions = {nid: c for nid in sorted(geo.nodes) if (c := _caption(geo, nid)) is not None}
@@ -1872,7 +1884,11 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, Diagra
     text_dx = 0.0
     order = {e.id: (-i if reverse else i) for i, e in enumerate(geo.edges)}
     for _ in range(_MAX_PASSES):
-        cut = sorted({eid for eid, _ in check_edge_crosses_own_label(work)}, key=order.__getitem__)
+        cut = sorted(
+            {eid for eid, _ in check_edge_crosses_own_label(work)}
+            | {eid for eid, _ in check_edge_crosses_obstacle(work)},
+            key=order.__getitem__,
+        )
         if not cut:
             break
         progressed = False
@@ -1882,7 +1898,9 @@ def _plan_once(geo: DiagramGeometry, reverse: bool) -> tuple[CaptionPlan, Diagra
             e = next(o for o in work.edges if o.id == eid)
             if e.source not in work.nodes or e.target not in work.nodes:
                 continue
-            if eid not in {x for x, _ in check_edge_crosses_own_label(work)}:
+            if eid not in {x for x, _ in check_edge_crosses_own_label(work)} | {
+                x for x, _ in check_edge_crosses_obstacle(work)
+            }:
                 continue  # cleared by an earlier joint move
             base = _score(work)
             found = _find_move(work, e, base)
@@ -1963,7 +1981,7 @@ def plan_caption_safe_geo(
 
 def _plan_caption_safe_geo(geo: DiagramGeometry) -> tuple[CaptionPlan, DiagramGeometry]:
     current().collinear_cap = len(collinear_edge_pairs(geo))
-    if not check_edge_crosses_own_label(geo):
+    if not check_edge_crosses_own_label(geo) and not check_edge_crosses_obstacle(geo):
         return CaptionPlan({}, {}, 0.0), geo
 
     def rank(w: DiagramGeometry) -> tuple:

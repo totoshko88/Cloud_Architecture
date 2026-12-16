@@ -106,12 +106,14 @@ def slide_fonts(spec: SlideSpec, model_width_px: float) -> SlideFonts:
     return SlideFonts(label, label, furniture, furniture, furniture)
 
 
-def slide_skin(fonts: SlideFonts, base: Any = None) -> Any:
+def slide_skin(fonts: SlideFonts, base: Any = None, captions: bool = False) -> Any:
     """A :class:`~rule_engine.diagram_layout.Skin` carrying ``fonts``.
 
     ``base`` (an existing Skin) keeps its colour and badge choices. The skin
     also turns on ``measured_text`` so Flow / Legend heights are measured with
-    the conservative caption advance."""
+    the conservative caption advance. ``captions=True`` (1.23.0, opt-in) also
+    sets node caption fonts to ``fonts.label_px`` (``Skin.label_px``); the
+    default keeps node captions at their renderer's 12px."""
     from dataclasses import replace
 
     from rule_engine.diagram_layout import DEFAULT_SKIN
@@ -123,6 +125,7 @@ def slide_skin(fonts: SlideFonts, base: Any = None) -> Any:
         marker_px=fonts.marker_px,
         edge_text_px=fonts.edge_text_px,
         measured_text=True,
+        label_px=fonts.label_px if captions else None,
     )
 
 

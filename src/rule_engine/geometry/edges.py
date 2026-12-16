@@ -1436,7 +1436,25 @@ def check_edge_crosses_legend(geo: DiagramGeometry) -> list[tuple[str, str]]:
         (cid, b)
         for cid, b in sorted(geo.text_boxes.items())
         if geo.text_headings.get(cid, "").strip().lower() in LEGEND_HEADINGS
+        or cid in geo.text_obstacles
     ]
+    return _edges_through_boxes(geo, furniture)
+
+
+def check_edge_crosses_obstacle(geo: DiagramGeometry) -> list[tuple[str, str]]:
+    """``(edge_id, callout_id)`` for routes through an opt-in obstacle callout
+    (1.23.0, ``kiroObstacle=1``): the obstacle subset of
+    :func:`check_edge_crosses_legend`, which the caption planner uses to pick the
+    edges it must re-route."""
+    return _edges_through_boxes(
+        geo,
+        [(cid, geo.text_boxes[cid]) for cid in sorted(geo.text_obstacles & set(geo.text_boxes))],
+    )
+
+
+def _edges_through_boxes(
+    geo: DiagramGeometry, furniture: list[tuple[str, Box]]
+) -> list[tuple[str, str]]:
     if not furniture:
         return []
     out: list[tuple[str, str]] = []

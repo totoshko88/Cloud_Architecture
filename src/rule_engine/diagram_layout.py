@@ -232,6 +232,11 @@ class Skin:
     #: (:func:`~rule_engine.text_metrics.char_w`) instead of the tight 5.6px
     #: furniture estimate, so a wrapped line never overflows its box (FB-99).
     measured_text: bool = False
+    #: Node caption font (px), 1.23.0 slide font model. ``None`` keeps each
+    #: renderer's own ``fontSize`` (12) byte for byte. The geometry reads the
+    #: caption size from the style, so caption checks see the larger text; the
+    #: layout's caption band is NOT resized (author the spacing for it).
+    label_px: float | None = None
 
     def furniture_stroke_hex(self) -> str:
         """The resolved stroke colour token for a furniture box style."""
@@ -1234,6 +1239,11 @@ class Callout:
     #: wrapped line count (``h`` is then a minimum). ``font_px`` ``None`` = 12.
     auto_size: bool = False
     font_px: float | None = None
+    #: 1.23.0 (opt-in): the box is a routing obstacle. The cell carries
+    #: ``kiroObstacle=1``, is present while the finishing passes run, and
+    #: ``edge-crosses-legend`` judges edges against it like a Flow / Legend box.
+    #: ``False`` (default) is byte-identical (the cell is added after routing).
+    obstacle: bool = False
 
 
 def _wrap_words(line: str, per_line: int) -> list[str]:
@@ -1272,6 +1282,8 @@ def callout_cell(c: Callout) -> str:
     lines, height = measure_callout(c)
     value = "&#10;".join(_xml_escape(line) for line in lines)
     style = _TEXT_STYLE + ";overlay=callout"
+    if c.obstacle:
+        style += ";kiroObstacle=1"
     if c.auto_size and c.font_px:
         style = style.replace(f"fontSize={MIN_FONT_SIZE};", f"fontSize={c.font_px:g};", 1)
     return (
@@ -3265,6 +3277,9 @@ def build_diagram(
         "flow_xy": flow_xy,
         "legend_xy": legend_xy,
         "has_callouts": bool(callouts),
+        # 1.23.0: obstacle callouts are part of the assembled document so the
+        # finishing passes route around them; the rest are added after routing.
+        "obstacle_cells": "".join(callout_cell(c) for c in callouts if c.obstacle),
     }
     pinned = (
         frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
@@ -3394,8 +3409,9 @@ def build_diagram(
     # annotation, not a node, so it is injected after routing/finishing (it is
     # never a routing obstacle) and before the page cover, right before
     # </root>. ``callouts=()`` (default) is byte-identical.
-    if callouts:
-        cells = "".join(callout_cell(c) for c in callouts)
+    late = [c for c in callouts if not c.obstacle]
+    if late:
+        cells = "".join(callout_cell(c) for c in late)
         text = text.replace("      </root>", cells + "      </root>", 1)
 
     text, slid = marker_hygiene_text(pin_long_marker_anchors_text(text))
@@ -3667,6 +3683,28 @@ def _apply_wraps(plan, nodes: Sequence[Node]) -> list[Node]:
     return out
 
 
+def _caption_font(out: str, nid: str, skin: Skin | None) -> str:
+    """``out`` with node ``nid``'s caption ``fontSize`` set to ``skin.label_px``
+    (1.23.0, slide font model). ``label_px`` ``None`` (every default skin)
+    returns ``out`` unchanged."""
+    px = skin.label_px if skin is not None else None
+    if px is None:
+        return out
+    pat = re.compile(
+        r'(<mxCell\b[^>]*?\bid="' + re.escape(nid) + r'"[^>]*?\bstyle=")([^"]*)(")', re.S
+    )
+
+    def fix(m: re.Match[str]) -> str:
+        style = m.group(2)
+        if re.search(r"(^|;)fontSize=[0-9.]+", style):
+            style = re.sub(r"(^|;)fontSize=[0-9.]+", rf"\g<1>fontSize={px:g}", style, count=1)
+        else:
+            style = style.rstrip(";") + f";fontSize={px:g}"
+        return m.group(1) + style + m.group(3)
+
+    return pat.sub(fix, out, count=1)
+
+
 def _render_node(n: Node, parent_id: str) -> str:
     """``n``'s cell XML. A multi-line caption (a wrapped label) is written with
     ``&#10;`` line breaks: a raw newline inside an XML attribute value is
@@ -3874,6 +3912,7 @@ def _assemble_document(
     flow_xy: tuple[int, int] | None = None,
     legend_xy: tuple[int, int] | None = None,
     has_callouts: bool = False,
+    obstacle_cells: str = "",
 ) -> str:
     """Emit the ``.drawio`` document for already-routed edges (no hygiene)."""
     nodes = _overlay_labelled(nodes)
@@ -3954,7 +3993,7 @@ def _assemble_document(
     for n in nodes:
         hb = _host.get(n.id)
         if hb is None:
-            parts.append(_render_node(n, "1"))
+            parts.append(_caption_font(_render_node(n, "1"), n.id, skin))
             parts.append(overlay_ring_cell(n))
             parts.append(role_badge_cell(n))
             parts.append(attachment_cells(n))
@@ -3962,7 +4001,7 @@ def _assemble_document(
         else:
             host_id, hx, hy = hb
             rel = replace(n, x=n.x - hx, y=n.y - hy)
-            parts.append(_render_node(rel, host_id))
+            parts.append(_caption_font(_render_node(rel, host_id), n.id, skin))
             # 1.13.0: the overlay's visible shape channel (a ring cell).
             parts.append(overlay_ring_cell(n, host_id, (hx, hy)))
             parts.append(role_badge_cell(n, host_id, (hx, hy)))
@@ -4184,6 +4223,7 @@ def _assemble_document(
             )
             leg_x, leg_y = legend_xy if legend_xy else (legend_x, legend_y)
             parts.append(text_cell("legend", legend_body, leg_x, leg_y, box_w, legend_h, skin=skin))
+    parts.append(obstacle_cells)  # "" unless an obstacle callout is drawn
     parts.append("      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n")
     return "".join(parts)
 

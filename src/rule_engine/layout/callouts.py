@@ -15,7 +15,16 @@ container and node footprint, so no route has a reason to enter it, and
 obstacles inside the routing solver: reserving a slot beside an anchor in the
 node grid would resize containers (a 200 px note does not fit the 142 px gap
 between two columns) and move routed geometry, which is the M design this
-release does not take. Only ``side="right"`` is supported.
+release does not take.
+
+**``side="below"`` (1.23.0).** The note sits centred under its anchor, one grid
+step below a container's bottom or below a node's caption band, pushed down only
+as far as needed to clear an earlier ``below`` note it would overlap. It lies
+inside the diagram body, so it can be in an edge's way: set
+``CalloutSpec.obstacle=True`` (``placed_callouts`` copies it to
+:attr:`~rule_engine.diagram_layout.Callout.obstacle`) and the finishing passes
+keep every route off it. Placement does not move nodes or resize containers: a
+note that would land on a node is the author's to relocate.
 
 A spec with no callouts is untouched (``()`` default, byte-identical).
 """
@@ -36,7 +45,8 @@ _GRID = 10
 _PAD = 30
 _LEAD = 16
 _INNER = 20
-CALLOUT_SIDES = ("right",)
+_CAPTION_BAND = 30
+CALLOUT_SIDES = ("right", "below")
 
 
 def _height(text: str, w: int = CALLOUT_W) -> int:
@@ -58,7 +68,7 @@ def validate_callouts(spec: DiagramSpec, anchors: set[str]) -> list[str]:
         if c.anchor not in anchors:
             out.append(f"callout {c.id!r} anchors to unknown node or container {c.anchor!r}")
         if c.side not in CALLOUT_SIDES:
-            out.append(f"callout {c.id!r} has side {c.side!r}; only 'right' is supported")
+            out.append(f"callout {c.id!r} has side {c.side!r}; use 'right' or 'below'")
     return out
 
 
@@ -80,11 +90,25 @@ def callout_boxes(
         right = legend_clear_right(dataclasses.replace(spec, callouts=()), nodes, containers)
     x = int(math.ceil((right + _PAD) / _GRID) * _GRID)
     todo = sorted(
-        (c for c in spec.callouts if c.anchor in anchors),
+        (c for c in spec.callouts if c.anchor in anchors and c.side != "below"),
         key=lambda c: (anchors[c.anchor].y, c.id),
     )
     out: dict[str, Box] = {}
     bottom = -1e9
+    below = sorted(
+        (c for c in spec.callouts if c.anchor in anchors and c.side == "below"),
+        key=lambda c: (anchors[c.anchor].bottom, anchors[c.anchor].x, c.id),
+    )
+    for c in below:
+        a = anchors[c.anchor]
+        h = _height(c.text)
+        bx = int(round((a.x + a.w / 2 - CALLOUT_W / 2) / _GRID) * _GRID)
+        by = a.bottom + (_CAPTION_BAND if c.anchor in nodes else 0) + _GRID
+        by = int(math.ceil(by / _GRID) * _GRID)
+        for prev in list(out.values()):  # stack under an earlier note it overlaps
+            if bx < prev.right and prev.x < bx + CALLOUT_W and by < prev.bottom and prev.y < by + h:
+                by = int(math.ceil((prev.bottom + _GRID) / _GRID) * _GRID)
+        out[c.id] = Box(c.id, bx, by, CALLOUT_W, h)
     for c in todo:
         h = _height(c.text)
         y = int(max(anchors[c.anchor].y, bottom + _GRID))
@@ -102,8 +126,17 @@ def placed_callouts(placed: PlacedDiagram) -> list:
 
     boxes = callout_boxes(placed.spec, placed.nodes, placed.containers)
     texts = {c.id: c.text for c in placed.spec.callouts}
+    obstacle = {c.id: c.obstacle for c in placed.spec.callouts}
     return [
-        Callout(id=i, text=texts[i], x=int(b.x), y=int(b.y), w=int(b.w), h=int(b.h))
+        Callout(
+            id=i,
+            text=texts[i],
+            x=int(b.x),
+            y=int(b.y),
+            w=int(b.w),
+            h=int(b.h),
+            obstacle=obstacle[i],
+        )
         for i, b in boxes.items()
     ]
 
