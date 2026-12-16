@@ -218,6 +218,9 @@ RULE_OVERLAY_RENDERED = "overlay-rendered"
 RULE_INDISTINGUISHABLE_ROLE_GLYPHS = "indistinguishable-role-glyphs"
 # icon-honesty (1.22.0, FB-69 / FB-89): a generic fallback or a foreign-vendor icon.
 RULE_ICON_HONESTY = "icon-honesty"
+# caption-icon-match / step-target-drawn (1.23.0, FB-112 / FB-124): caption and Flow prose vs drawn roles.
+RULE_CAPTION_ICON_MATCH = "caption-icon-match"
+RULE_STEP_TARGET_DRAWN = "step-target-drawn"
 RULE_CONTAINER_OVERLAP = "container-overlap"
 RULE_EDGE_DIRECTION = "edge-direction"
 RULE_TEXT_PADDING = "text-padding"
@@ -3404,6 +3407,70 @@ def _check_icon_honesty(a: Artifact):
     )
 
 
+def _check_caption_icon_match(a: Artifact):
+    """caption-icon-match: a node whose caption names a service its icon does not draw
+    (WARNING, both classes; 1.23.0, FB-112). The caption must be one known service name
+    (``mappings/service-aliases.yaml``) and the icon must resolve to roles; the rule is silent
+    when either side is unknown, and for a node ``icon-honesty`` already reports (a stand-in
+    glyph from ``icon-closest.yaml``). offenders = the cell ids; reason
+    ``<id>:icon-is:<roles>,caption-names:<roles>`` per node, joined by ``;``."""
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.node_cells:
+        return False
+    from rule_engine.service_names import caption_roles
+
+    roles_by_cell = _node_roles_by_icon(a, _container_style_providers(a))
+    reported = {str(x).split(":", 1)[0] for x in a.icon_honesty or ()}
+    offenders: list[str] = []
+    reasons: list[str] = []
+    for cid, label, _parent in a.node_cells:
+        drawn = roles_by_cell.get(cid)
+        if not drawn or cid in reported:
+            continue
+        named = caption_roles(label)
+        if named and not drawn & named:
+            offenders.append(cid)
+            reasons.append(
+                f"{cid}:icon-is:{'|'.join(sorted(drawn)[:4])},"
+                f"caption-names:{'|'.join(sorted(named)[:4])}"
+            )
+    if not offenders:
+        return False
+    return RuleHit(offenders=tuple(offenders), reason=";".join(reasons))
+
+
+def _check_step_target_drawn(a: Artifact):
+    """step-target-drawn: a Flow step names a service (``mappings/service-aliases.yaml``) of
+    which the diagram draws no node (WARNING, both classes; 1.23.0, FB-124). A node counts by
+    its icon's roles or by the roles its caption names. The reverse of ``flow-step-undrawn``
+    (a step with no edge); a context-only step says ``(not drawn)``. Silent when no node
+    resolves to a role. offenders = ``step-<N>``; reason ``step-<N>:<term>`` joined by ``;``."""
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.flow_legend_lines or not a.node_cells:
+        return False
+    from rule_engine.service_names import caption_roles, step_terms
+
+    pool: set[str] = set()
+    for roles in _node_roles_by_icon(a, _container_style_providers(a)).values():
+        pool |= roles
+    for _cid, label, _parent in a.node_cells:
+        pool |= caption_roles(label)
+    if not pool:
+        return False
+    offenders: list[str] = []
+    reasons: list[str] = []
+    for line in list(a.flow_legend_lines)[1:]:
+        text = str(line)
+        steps = flow_step_numbers(text)
+        if not steps or NOT_DRAWN_TOKEN in text.lower():
+            continue
+        absent = [name for name, roles in step_terms(text) if not roles & pool]
+        if absent:
+            offenders.append(f"step-{min(steps)}")
+            reasons.extend(f"step-{min(steps)}:{name}" for name in absent)
+    if not offenders:
+        return False
+    return RuleHit(offenders=tuple(offenders), reason=";".join(reasons))
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -4071,6 +4138,8 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_indistinguishable_role_glyphs,
     ),
     (RuleSpec(RULE_ICON_HONESTY, Severity.WARNING), _check_icon_honesty),
+    (RuleSpec(RULE_CAPTION_ICON_MATCH, Severity.WARNING), _check_caption_icon_match),
+    (RuleSpec(RULE_STEP_TARGET_DRAWN, Severity.WARNING), _check_step_target_drawn),
     # honest-gates 1.7.0 (task 10.2). ``source-format`` is an ERROR: draw.io is
     # the only publishable diagram source (D1). ``edge-endpoint`` is WARNING for
     # flow, ERROR for landscape (a dense as-built must resolve every endpoint).
@@ -4405,7 +4474,9 @@ __all__ = [
     "RULE_OVERLAY_LEGEND_COVERAGE",
     "RULE_OVERLAY_RENDERED",
     "RULE_INDISTINGUISHABLE_ROLE_GLYPHS",
+    "RULE_CAPTION_ICON_MATCH",
     "RULE_ICON_HONESTY",
+    "RULE_STEP_TARGET_DRAWN",
     "RULE_CONTAINER_OVERLAP",
     "RULE_EDGE_DIRECTION",
     "RULE_TEXT_PADDING",
