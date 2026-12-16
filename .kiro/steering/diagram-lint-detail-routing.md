@@ -334,3 +334,25 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
   a line to nowhere; the CLI records one status per edge from the parsed model.
   WARNING for `flow`; **raised to ERROR for `landscape`**, where a dense as-built
   must resolve every endpoint (R1.10).
+
+- **`parallel-edge-min-gap` (WARNING, 1.23.0)** — Scoped to `diagram_class: slide`
+  and `topology`; inert elsewhere, so no flow or landscape artifact changes.
+  Two edges that share no source and no target, and are not one `trunk`, run
+  parallel legs over more than 30 px of span and sit at least 20 px (two grid
+  steps; closer is `collinear-edges`) but less than the limit apart. The limit is
+  the model font that prints at `slide.min_pt` (`slide.font_px_for`, rounded up,
+  from the `content_bbox` width and `figure_width_in`), else 24 px. offenders =
+  every edge in a pair; reason `parallel-edge-min-gap:<pairs>:min-<gap>px<<limit>px`.
+  Pure geometry (`geometry.slide_readability.parallel_edge_gaps`).
+
+- **`marker-overlaps-edge-label` (WARNING, 1.23.0)** — Same scope. A marker disc
+  overlaps the text box (`text_label_boxes`) of an edge with a non-numeric label.
+  Markers are the `nodemarker-` / `boxmarker-` discs (`DiagramGeometry.decorations`,
+  absolute boxes of the decoration cells every other parser skips) and each
+  numbered flow marker (a 10 px disc on its anchor, never against its own edge).
+  offenders = marker id (`marker-<edge>` for a flow marker) and the edge.
+
+- **`badge-over-arrowhead` (WARNING, 1.23.0)** — Same scope. A `rolebadge-`,
+  `attach-`, `nodemarker-` or `boxmarker-` box intersects the last 12 px of an
+  edge route, where the arrowhead is drawn (`slide_readability.badge_over_arrowhead`).
+  offenders = decoration id and edge id; reason `badge-over-arrowhead:<n>`.

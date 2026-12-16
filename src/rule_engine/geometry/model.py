@@ -224,6 +224,11 @@ class DiagramGeometry:
     #: model, with no :class:`NodeSpec` in hand. Empty for a programmatic
     #: geometry, in which case a scope token / icon ref simply resolves to None.
     node_styles: dict[str, str] = field(default_factory=dict)
+    #: Decoration id (``rolebadge-`` / ``attach-`` / ``nodemarker-`` /
+    #: ``boxmarker-``) -> its absolute box (1.23.0 PR A4). Decorations are never
+    #: nodes; the box lets the slide readability rules ask whether an edge
+    #: label or arrowhead runs under one. Overlay rings are not recorded.
+    decorations: dict[str, Box] = field(default_factory=dict)
     #: The model grid step this geometry was built with (``page.grid_size`` in
     #: ``build_geometry``, else the module :data:`GRID` default). Carried so the
     #: grid-alignment check judges node origins against the *page's* declared
@@ -279,6 +284,11 @@ def build_geometry(page: Page) -> DiagramGeometry:
             # is not drawn and takes no canvas space (1.20.0).
             continue
         if (cid or "").startswith(_OVERLAY_RING_PREFIX):
+            if cell.geom and cell.geom.w and not (cid or "").startswith("overlayring-"):
+                dx, dy = absolute_origin(page, cid)
+                geo.decorations[cid] = Box(
+                    cid, dx, dy, float(cell.geom.w), float(cell.geom.h), font_px_of(cell.style)
+                )
             # 1.13.0: the overlay ring drawn around a standby / supporting /
             # unconfirmed node is that node's shape channel, not a node.
             continue

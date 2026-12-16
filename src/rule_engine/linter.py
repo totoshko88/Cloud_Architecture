@@ -207,6 +207,10 @@ RULE_SLIDE_WIDTH = "slide-width"
 RULE_SLIDE_ASPECT = "slide-aspect"
 RULE_SLIDE_MIN_PT = "slide-min-pt"
 RULE_SLIDE_CAPTION_WRAP = "slide-caption-wrap"
+# 1.23.0 PR A4: slide-scale readability, inert off the slide / topology classes.
+RULE_PARALLEL_EDGE_MIN_GAP = "parallel-edge-min-gap"
+RULE_MARKER_OVERLAPS_EDGE_LABEL = "marker-overlaps-edge-label"
+RULE_BADGE_OVER_ARROWHEAD = "badge-over-arrowhead"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
 # flow-steps-off-canvas (1.20.0, FB-HM-1): a short flow keeps its steps in the companion.
 RULE_FLOW_STEPS_OFF_CANVAS = "flow-steps-off-canvas"
@@ -3289,6 +3293,85 @@ def _check_slide_caption_wrap(a: Artifact):
     ]
 
 
+def _readability_geo(a: Artifact):
+    """``(geometry, slide spec or None)`` for a ``slide`` or ``topology``
+    diagram, else ``None`` (1.23.0 PR A4)."""
+    if not _is_diagram(a) or a.diagram_class not in (DIAGRAM_CLASS_SLIDE, DIAGRAM_CLASS_TOPOLOGY):
+        return None
+    geo = _geometry_of(a)
+    if geo is None:
+        return None
+    return geo, (a.slide if a.diagram_class == DIAGRAM_CLASS_SLIDE else None)
+
+
+def _check_parallel_edge_min_gap(a: Artifact):
+    """parallel-edge-min-gap: two unrelated edges run side by side closer than
+    one minimum-size text line over more than 30 px (WARNING; slide, topology).
+
+    The minimum gap is the model font that prints at ``slide.min_pt``
+    (``slide.font_px_for``) when the slide block names ``figure_width_in``, else
+    24 px. Gaps under two grid steps are ``collinear-edges``. offenders = the
+    two edge ids of each pair; reason ``parallel-edge-min-gap:<n>:min-<gap>px<<limit>px``."""
+    pair = _readability_geo(a)
+    if pair is None:
+        return False
+    import math
+
+    from rule_engine.geometry.routes import content_bbox
+    from rule_engine.geometry.slide_readability import PARALLEL_MIN_GAP, parallel_edge_gaps
+    from rule_engine.slide import font_px_for
+
+    geo, spec = pair
+    limit = PARALLEL_MIN_GAP
+    bb = content_bbox(geo)
+    if spec is not None and spec.figure_width_in is not None and bb is not None and bb.w > 0:
+        limit = float(math.ceil(font_px_for(spec.min_pt, bb.w, spec.figure_width_in)))
+    found = parallel_edge_gaps(geo, limit)
+    if not found:
+        return False
+    worst = min(g for _, _, g in found)
+    return RuleHit(
+        offenders=tuple(sorted({e for x, y, _ in found for e in (x, y)})),
+        reason=f"parallel-edge-min-gap:{len(found)}:min-{worst:g}px<{limit:g}px",
+    )
+
+
+def _check_marker_overlaps_edge_label(a: Artifact):
+    """marker-overlaps-edge-label: a marker disc (node / box marker, numbered
+    flow marker) overlaps another edge's text label (WARNING; slide, topology).
+    offenders = the marker id, then the edge; reason ``marker-overlaps-edge-label:<n>``."""
+    pair = _readability_geo(a)
+    if pair is None:
+        return False
+    from rule_engine.geometry.slide_readability import marker_label_overlaps
+
+    found = marker_label_overlaps(pair[0])
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(sorted({x for pr in found for x in pr})),
+        reason=f"marker-overlaps-edge-label:{len(found)}",
+    )
+
+
+def _check_badge_over_arrowhead(a: Artifact):
+    """badge-over-arrowhead: a badge, tag or marker disc sits on the last 12 px
+    of an edge route, where the arrowhead is drawn (WARNING; slide, topology).
+    offenders = the decoration id, then the edge; reason ``badge-over-arrowhead:<n>``."""
+    pair = _readability_geo(a)
+    if pair is None:
+        return False
+    from rule_engine.geometry.slide_readability import badge_over_arrowhead
+
+    found = badge_over_arrowhead(pair[0])
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(sorted({x for pr in found for x in pr})),
+        reason=f"badge-over-arrowhead:{len(found)}",
+    )
+
+
 def _check_orphan_landscape(a: Artifact) -> bool:
     """orphan-landscape: a landscape diagram has no valid flow-summary cross-link.
 
@@ -4132,6 +4215,12 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_SLIDE_ASPECT, Severity.WARNING), _check_slide_aspect),
     (RuleSpec(RULE_SLIDE_MIN_PT, Severity.WARNING), _check_slide_min_pt),
     (RuleSpec(RULE_SLIDE_CAPTION_WRAP, Severity.WARNING), _check_slide_caption_wrap),
+    (RuleSpec(RULE_PARALLEL_EDGE_MIN_GAP, Severity.WARNING), _check_parallel_edge_min_gap),
+    (
+        RuleSpec(RULE_MARKER_OVERLAPS_EDGE_LABEL, Severity.WARNING),
+        _check_marker_overlaps_edge_label,
+    ),
+    (RuleSpec(RULE_BADGE_OVER_ARROWHEAD, Severity.WARNING), _check_badge_over_arrowhead),
     (
         # 1.14.0 (RE-FB-001): an undocumented overlay is an ERROR — the reader
         # sees a marker the Legend does not explain.
