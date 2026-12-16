@@ -8,6 +8,7 @@ from typing import Any
 from rule_engine import text_metrics as _tm
 from rule_engine.geometry.captions import (
     caption_band,
+    caption_box,
     caption_lines,
     node_caption_box,
 )
@@ -443,7 +444,9 @@ def check_edge_crosses_label(
                 continue
             # The label band is the strip BELOW the icon (icon bottom .. +band).
             if labels.get(other):
-                band = node_caption_box(b, labels[other], label_band)
+                band = caption_box(geo, other, label_band) or node_caption_box(
+                    b, labels[other], label_band
+                )
             else:
                 # Icon-wide, but as tall as the real (possibly wrapped) caption.
                 band = Box(
@@ -491,7 +494,7 @@ def check_edge_strikes_own_text(geo: DiagramGeometry) -> list[tuple[str, str]]:
             label = geo.node_labels.get(nid, "")
             if nid not in geo.nodes or not caption_lines(label):
                 continue
-            txt = caption_text_box(geo.nodes[nid], label)
+            txt = caption_box(geo, nid, text_only=True) or caption_text_box(geo.nodes[nid], label)
             if any(
                 segment_crosses_box(p, q, txt, inset=0.0)
                 for p, q in zip(poly, poly[1:], strict=False)

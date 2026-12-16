@@ -75,6 +75,7 @@ from rule_engine.geometry import (
     Box,
     DiagramGeometry,
     EdgeGeom,
+    caption_box,
     caption_lines,
     caption_text_box,
     check_container_dead_space,
@@ -468,7 +469,7 @@ def _caption(geo: DiagramGeometry, nid: str) -> Box | None:
     label = geo.node_labels.get(nid, "")
     if nid not in geo.nodes or not caption_lines(label):
         return None
-    return node_caption_box(geo.nodes[nid], label)
+    return caption_box(geo, nid) or node_caption_box(geo.nodes[nid], label)
 
 
 def _text(geo: DiagramGeometry, nid: str) -> Box | None:
@@ -476,7 +477,7 @@ def _text(geo: DiagramGeometry, nid: str) -> Box | None:
     label = geo.node_labels.get(nid, "")
     if nid not in geo.nodes or not caption_lines(label):
         return None
-    t = caption_text_box(geo.nodes[nid], label)
+    t = caption_box(geo, nid, text_only=True) or caption_text_box(geo.nodes[nid], label)
     c = _TEXT_CLEARANCE
     return Box(t.id, t.x - c, t.y, t.w + 2 * c, t.h)
 

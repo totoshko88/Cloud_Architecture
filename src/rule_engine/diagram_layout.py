@@ -1917,8 +1917,9 @@ def _clear_container_captions(
         style = _boundary_style(b)
         box = Box(b.id, b.x, b.y, b.w, b.h)
         placement = caption_placement(style)
-        if placement == "rotated":
-            # A rotated caption runs up the left edge: no horizontal slot to shift.
+        if placement in ("rotated", "middle"):
+            # A rotated caption runs up an edge and a middle one sits mid-box:
+            # no top strip, no horizontal slot to shift.
             out.append(b)
             continue
         # A bottom caption hangs from the box bottom: judge the legs through that strip.
@@ -2553,6 +2554,24 @@ def _orthogonalised(
         )
         out.append(replace(e, exit=exit_frac, entry=entry_frac, points=tuple(pts)))
     return out
+
+
+def _pin_pull_lines(
+    before: Sequence[Edge], after: Sequence[Edge], pinned: AbstractSet[str]
+) -> list[str]:
+    """One ``pin-pulled:<id>:<n>`` line per pinned edge whose waypoints
+    :func:`_orthogonalised` moved (FB-27): the approach lane of an illegal or
+    unkept pin is pulled to the minimum approach (``STAIR_STEP``, 30px, from the
+    icon face, i.e. ``icon_top - 30`` for a top entry) and the waypoints are
+    aligned. ``n`` is the number of waypoints that changed."""
+    out: list[str] = []
+    for b, a in zip(before, after, strict=True):
+        if b.id not in pinned or not b.points or tuple(b.points) == tuple(a.points):
+            continue
+        moved = sum(p != q for p, q in zip(b.points, a.points, strict=False))
+        moved += abs(len(a.points) - len(b.points))
+        out.append(f"pin-pulled:{b.id}:{moved}")
+    return sorted(out)
 
 
 def _marker_value(marker: str, skin: Skin | None) -> str:
@@ -3300,6 +3319,8 @@ def build_diagram(
     )
     routed = _orthogonalised(edges, nodes, keep_legal=keep, step=approach_step or STAIR_STEP)
     seeds = sorted({e.id for e in edges if e.points} - pinned)
+    if reroute_report is not None:
+        reroute_report.extend(_pin_pull_lines(edges, routed, pinned))
     pin_routes = {e.id: e for e in routed if e.id in pinned and e.points}
     text = _assemble_document(routed=routed, **kwargs)
     # Variant A finishing (`_plan_from_text` = caption-safe + crossing-repair +
