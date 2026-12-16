@@ -65,7 +65,16 @@
             "application",
             "state_file",
             "container_runtime",
-            "command"
+            "command",
+            "athena",
+            "cognito",
+            "eventbridge",
+            "glue",
+            "kinesis",
+            "sagemaker",
+            "guardduty",
+            "config",
+            "ssm"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }
