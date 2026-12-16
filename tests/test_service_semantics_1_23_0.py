@@ -232,6 +232,15 @@ def test_negative_control_every_named_service_is_drawn(tmp_path: Path) -> None:
     assert not hits(tmp_path, xml, RULE_STEP_TARGET_DRAWN)
 
 
+def test_a_caption_that_contains_the_service_name_draws_it(tmp_path: Path) -> None:
+    xml = build(
+        [("a", "EventBridge schedules", "application"), ("b", "Lambda ETL", "application")],
+        flow=["1. EventBridge starts Lambda", "2. Route 53 answers"],
+    )
+    (found,) = hits(tmp_path, xml, RULE_STEP_TARGET_DRAWN)
+    assert found["reason"] == "step-2:route 53"
+
+
 def test_not_drawn_steps_and_prose_without_services_are_skipped(tmp_path: Path) -> None:
     xml = build(
         [("a", "Amazon SQS", "message_queue"), ("b", "Lambda", "serverless_fn")],

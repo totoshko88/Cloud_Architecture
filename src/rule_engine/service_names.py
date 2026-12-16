@@ -154,17 +154,18 @@ def caption_roles(label: str) -> frozenset[str]:
     return frozenset(found)
 
 
-def step_terms(text: str) -> tuple[tuple[str, frozenset[str]], ...]:
-    """``(name, roles)`` for each service name a Flow step mentions, longest names first.
+def step_terms(text: str, prose_only: bool = True) -> tuple[tuple[str, frozenset[str]], ...]:
+    """``(name, roles)`` for each service name ``text`` mentions, longest names first.
 
     Whole words only; a longer name hides the shorter names inside it ("load balancer" hides
-    "balancer"). Only names whose entry allows Flow prose (``step``, default true) count."""
+    "balancer"). With ``prose_only`` (a Flow step) only names whose entry allows Flow prose
+    (``step``, default true) count; a node caption is read with ``prose_only=False``."""
     vocab = _vocabulary()
     words = " " + " ".join(_words(text, vocab.vendor_prefixes)) + " "
     found: dict[str, frozenset[str]] = {}
     for name in sorted(vocab.names, key=lambda n: (-len(n), n)):
         roles, step = vocab.names[name]
-        if not step:
+        if prose_only and not step:
             continue
         for needle in (f" {name} ", f" {' '.join(_plural(tuple(name.split())))} "):
             if needle in words:

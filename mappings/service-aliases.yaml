@@ -66,7 +66,7 @@ aliases:
   - {roles: [nat_gateway], names: [nat gateway, nat]}
   - {roles: [internet_gateway, egress_only_igw], names: [internet gateway, igw, egress only internet gateway]}
   - {roles: [vpc_endpoint], names: [vpc endpoint, vpc endpoints, privatelink, private link, private endpoint, private service connect]}
-  - {roles: [vpc_peering], names: [vpc peering, peering connection, vnet peering]}
+  - {roles: [vpc_peering], names: [vpc peering, peering connection, vnet peering], step: false}
   - {roles: [transit_gateway], names: [transit gateway, tgw, virtual wan]}
   - {roles: [vpn_gateway], names: [vpn gateway, vpn, site to site vpn, cloud vpn], derive: false}
   - {roles: [direct_connect], names: [direct connect, expressroute, express route, cloud interconnect, fastconnect], derive: false}

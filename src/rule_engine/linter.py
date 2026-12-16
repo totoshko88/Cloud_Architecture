@@ -3453,6 +3453,8 @@ def _check_step_target_drawn(a: Artifact):
         pool |= roles
     for _cid, label, _parent in a.node_cells:
         pool |= caption_roles(label)
+        for _name, roles in step_terms(label, prose_only=False):
+            pool |= roles
     if not pool:
         return False
     offenders: list[str] = []
