@@ -44,6 +44,78 @@ def node_caption_box(box: Box, label: str, label_band: float = LABEL_BAND) -> Bo
     return Box(box.id, box.x + box.w / 2.0 - w / 2.0, box.bottom, w, h, box.font_px)
 
 
+def _num(style: str, key: str) -> float:
+    try:
+        return float(_style_value(style, key) or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def caption_box(
+    geo: DiagramGeometry,
+    nid: str,
+    label_band: float = LABEL_BAND,
+    *,
+    text_only: bool = False,
+) -> Box | None:
+    """The caption rectangle of node ``nid``, read from its own style (1.23.0).
+
+    One caption model for every lint and finishing check. A node whose style has
+    no label-position token (every builder node, every shipped fixture) gets
+    exactly :func:`node_caption_box`: below the icon, centred, never narrower
+    than the icon. The tokens read, only when ``verticalLabelPosition`` is set
+    (a bare ``spacingTop`` on an icon is not a caption offset, FB-120):
+
+    * ``verticalLabelPosition`` ``bottom`` (default) / ``top`` / ``middle``;
+    * ``labelPosition`` ``center`` (default) / ``left`` / ``right`` (beside the
+      icon);
+    * ``spacingTop`` / ``spacingBottom`` (the gap kept from the icon, below /
+      above), ``align`` (``center`` default, ``left`` / ``right`` anchor a
+      centred caption wider than the icon to that edge).
+
+    ``text_only`` drops the icon-width floor (the text's own extent, as
+    :func:`rule_engine.geometry.edges.caption_text_box`). ``None`` when ``nid``
+    is not a node of ``geo``.
+
+    shortcut: the text height is the caption band even for ``middle``, and a
+    ``left`` / ``right`` caption is not clipped to the page; upgrade if a
+    diagram needs it."""
+    box = geo.nodes.get(nid)
+    if box is None:
+        return None
+    label = geo.node_labels.get(nid, "")
+    style = geo.node_styles.get(nid, "") if geo.node_styles else ""
+    vlp = (_style_value(style, "verticalLabelPosition") or "").strip().lower()
+    lines = caption_lines(label)
+    longest = max((len(ln) for ln in lines), default=0)
+    text_w = longest * _tm.char_w(box.font_px)
+    h = caption_band(label, label_band, box.font_px)
+    if not vlp:
+        if text_only:
+            return Box(nid, box.x + box.w / 2.0 - text_w / 2.0, box.bottom, text_w, h, box.font_px)
+        return node_caption_box(box, label, label_band)
+    pos = (_style_value(style, "labelPosition") or "center").strip().lower()
+    align = (_style_value(style, "align") or "center").strip().lower()
+    w = text_w if text_only else max(box.w, text_w)
+    if pos == "left":
+        x = box.x - w
+    elif pos == "right":
+        x = box.right
+    elif align == "left" and w > box.w:
+        x = box.x
+    elif align == "right" and w > box.w:
+        x = box.right - w
+    else:
+        x = box.x + box.w / 2.0 - w / 2.0
+    if vlp == "top":
+        y = box.y - h - _num(style, "spacingBottom")
+    elif vlp == "middle":
+        y = box.y + (box.h - h) / 2.0
+    else:
+        y = box.bottom + _num(style, "spacingTop")
+    return Box(nid, x, y, w, h, box.font_px)
+
+
 def caption_band(label: str, label_band: float = LABEL_BAND, font_px: float = 12.0) -> float:
     """Height of a node's caption band: ``label_band`` for a one-line caption,
     plus :data:`CAPTION_LINE_H` for every further line (1.10.12 WS2: a caption
@@ -143,18 +215,28 @@ class RotatedCaptionBox(Box):
 
 def caption_placement(style: str | None) -> str:
     """Where a container's caption sits: ``"top"`` (draw.io default),
-    ``"bottom"`` (``verticalAlign=bottom``) or ``"rotated"`` (``horizontal=0``).
+    ``"bottom"`` (``verticalAlign=bottom``), ``"middle"``
+    (``verticalAlign=middle``, 1.23.0) or ``"rotated"`` (``horizontal=0``).
 
-    shortcut: ``verticalAlign=middle`` is treated as ``top``, and a rotated
-    caption is assumed on the left edge; upgrade if a course diagram needs them.
+    The side of a rotated caption is :func:`rotated_caption_side`.
     """
     if not style:
         return "top"
     if (_style_value(style, "horizontal") or "1").strip() == "0":
         return "rotated"
-    if (_style_value(style, "verticalAlign") or "top").strip().lower() == "bottom":
-        return "bottom"
+    va = (_style_value(style, "verticalAlign") or "top").strip().lower()
+    if va in ("bottom", "middle"):
+        return va
     return "top"
+
+
+def rotated_caption_side(style: str | None) -> str:
+    """``"left"`` or ``"right"``: the edge a ``horizontal=0`` caption runs along.
+
+    draw.io puts a rotated label at the left edge for ``verticalAlign=top``
+    (the default) and at the right edge for ``verticalAlign=bottom``."""
+    va = (_style_value(style or "", "verticalAlign") or "top").strip().lower()
+    return "right" if va == "bottom" else "left"
 
 
 def caption_text_extent(label: str, style: str, box: Box) -> tuple[float, float]:
@@ -268,10 +350,17 @@ def container_caption_geom(
         # The text runs up the left edge: a strip ``band`` wide, as long as the
         # caption text, centred on the box (``align`` is along the strip).
         text_len = min(c.h, label_w)
-        return RotatedCaptionBox(c.id, c.x, c.y + (c.h - text_len) / 2.0, band_h, text_len), None
+        rx = c.right - band_h if rotated_caption_side(style) == "right" else c.x
+        return RotatedCaptionBox(c.id, rx, c.y + (c.h - text_len) / 2.0, band_h, text_len), None
     if placement == "bottom":
         # Bottom-aligned caption: the band hangs from the container's bottom edge.
         box = Box(c.id, c.x, c.bottom - band_h, label_w, band_h)
+        extent = caption_text_extent(label, style, c) if style is not None else None
+        return box, extent
+    if placement == "middle":
+        # Vertically centred caption (``verticalAlign=middle``): a band across
+        # the middle of the box (1.23.0, FB-28).
+        box = Box(c.id, c.x, c.y + (c.h - band_h) / 2.0, label_w, band_h)
         extent = caption_text_extent(label, style, c) if style is not None else None
         return box, extent
     box = Box(c.id, c.x, c.y, label_w, band_h)  # top-left .. +N lines
@@ -336,7 +425,7 @@ def polyline_cuts_container_caption(
     # real style to locate the text, so it applies only to a parsed diagram.
     if extent is not None:
         tx0, tx1 = extent
-        # A bottom caption's strip hangs from the box bottom, not its top.
+        # A bottom / middle caption's strip is at the label's own y, not the top.
         strip = c if label.y == c.y else Box(c.id, c.x, label.y, c.w, label.h)
         return any(
             tx0 - _CAPTION_CLEARANCE < cx < tx1 + _CAPTION_CLEARANCE

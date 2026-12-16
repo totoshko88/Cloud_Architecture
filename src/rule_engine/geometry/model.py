@@ -131,6 +131,9 @@ class EdgeGeom:
     mode: str = ""
     #: 1.23.0: the ``trunk=<id>`` token (a fan-out / fan-in bus group) or ``""``.
     trunk: str = ""
+    #: 1.23.0: the edge carries ``kiroPin=1`` (a hand pin the author asks to be
+    #: judged as a pin, ``edge-crosses-label`` reason ``pin-crosses-caption``).
+    pinned: bool = False
 
     def exit_point(self, box: Box) -> tuple[float, float] | None:
         """Absolute exit contact on ``box``, or ``None`` when either fraction is unpinned."""
@@ -370,6 +373,7 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 font_px=font_px_of(st),
                 mode=_style_token(st, "edgemode") or "",
                 trunk=_style_token(st, "trunk") or "",
+                pinned=_style_token(st, "kiroPin") == "1",
             )
         )
 
