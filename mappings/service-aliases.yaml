@@ -1,0 +1,88 @@
+# Service vocabulary (1.23.0, FB-112, FB-124): the names a caption or a Flow step uses for a
+# service, and the diagram roles whose icon is an acceptable drawing of it.
+# Read by `caption-icon-match` and `step-target-drawn` (lint, WARNING). It never changes what a
+# builder draws.
+#
+# Fields per entry:
+#   roles   the roles whose glyph may carry these names (the first role is the head role).
+#           A node passes when its icon can stand for ANY of them (a glyph shared by several
+#           roles, and `covers:` in <provider>-icons.yaml, are already folded into the node's
+#           role set by the reverse icon index).
+#   names   hand list: caption / step phrases (casefolded, whole words, vendor prefix such as
+#           Amazon, AWS, Azure, Google ignored).
+#   derive  default true: the `aws` / `azure` / `gcp` / `oci` `query` strings of the head role in
+#           roles.yaml (the `gcp_category` fallback is a category, not a service name) join the
+#           names. Set false where a query is a generic word ("Compute", "Events").
+#   step    default true: the names are also looked for in Flow step prose (`step-target-drawn`).
+#           Set false where a name is an everyday word that a step may use loosely.
+#
+# Precision first: a caption is judged only when, after the vendor prefix, a parenthesis, an
+# instance suffix (az1, 2, primary, standby ...) and the `qualifiers` words are dropped, the WHOLE
+# line equals a name. "Orders API" or "ECS on Fargate" map to nothing and are never judged.
+version: 1
+vendor_prefixes: [amazon, aws, azure, microsoft, google, gcp, oci, oracle]
+qualifiers: [primary, secondary, standby, active, passive, prod, production, dev, replica, bucket, instance, cluster, function, service, the, a, an]
+aliases:
+  # --- storage and data ---
+  - {roles: [object_store, s3_bucket, s3_bucket_with_objects], names: [s3, simple storage service, s3 glacier, blob storage, azure blob storage, cloud storage, gcs, object storage]}
+  - {roles: [file_system], names: [efs, elastic file system, azure files, filestore, fsx, file storage], derive: false}
+  - {roles: [block_volume], names: [ebs, elastic block store, managed disks, persistent disk, block storage, block volume]}
+  - {roles: [managed_sql, rds_instance, managed_mysql, aurora], names: [rds, aurora, sql database, azure sql, cloud sql, postgresql, mysql, mariadb, sql server, autonomous database, autonomous db], derive: false}
+  - {roles: [dynamodb], names: [dynamodb]}
+  - {roles: [dynamodb, neptune, spanner], names: [cosmos db, cosmosdb], derive: false}
+  - {roles: [neptune], names: [neptune]}
+  - {roles: [spanner], names: [cloud spanner, spanner]}
+  - {roles: [cache], names: [elasticache, redis, memcached, valkey, memorystore, azure cache for redis, cache for redis], derive: false}
+  - {roles: [bigquery, athena], names: [bigquery, big query, synapse, synapse analytics], derive: false}
+  - {roles: [athena, bigquery], names: [athena], derive: false}
+  - {roles: [opensearch, elasticsearch_service], names: [opensearch, opensearch service, elasticsearch, elastic search, cognitive search, azure ai search]}
+  - {roles: [glue], names: [glue, aws glue, data integration], derive: false}
+  - {roles: [kinesis, message_queue], names: [kinesis, kinesis data streams, event hubs, event hub], derive: false}
+  # --- messaging and integration ---
+  - {roles: [message_queue], names: [sqs, simple queue service, service bus, pub sub, pubsub, queue storage, mq], derive: false}
+  - {roles: [sns, message_queue], names: [sns, simple notification service, notification hubs, notification hub], derive: false}
+  - {roles: [eventbridge], names: [eventbridge, event bridge, event grid, eventarc, cloudwatch events], derive: false}
+  - {roles: [step_functions], names: [step functions, logic apps], derive: false}
+  - {roles: [api_gateway, app_gateway], names: [api gateway, api management, apigee, apim], derive: false}
+  # --- compute and containers ---
+  - {roles: [serverless_fn, lambda_function], names: [lambda, azure functions, function apps, cloud functions, cloud run functions, oci functions, functions], derive: false, step: false}
+  - {roles: [serverless_fn, container_apps, fargate, app_service], names: [cloud run], derive: false}
+  - {roles: [compute_instance, ec2_instance, compute], names: [ec2, virtual machine, virtual machines, vm, vms, compute engine, compute instance], derive: false}
+  - {roles: [managed_k8s, ecs], names: [eks, aks, gke, oke, kubernetes, elastic kubernetes service, kubernetes service, container engine for kubernetes], derive: false}
+  - {roles: [ecs, fargate, container_apps], names: [ecs, elastic container service, fargate, container apps, container app environments, container instances], derive: false}
+  - {roles: [app_service], names: [elastic beanstalk, app service, app services], step: false}
+  - {roles: [batch], names: [batch, aws batch], derive: false, step: false}
+  - {roles: [ecr, container_registry], names: [ecr, elastic container registry, container registry, container registries, acr, artifact registry], derive: false}
+  - {roles: [sagemaker, data_science], names: [sagemaker, azure machine learning]}
+  # --- ai ---
+  - {roles: [llm_platform, bedrock_agentcore, bedrock_guardrails, bedrock_kb], names: [bedrock, azure openai, openai, agentcore, bedrock agentcore, guardrails, knowledge bases], derive: false}
+  - {roles: [llm_platform, bedrock_agentcore, sagemaker, data_science], names: [vertex ai], derive: false}
+  # --- edge, network ---
+  - {roles: [cdn], names: [cloudfront, cdn, cloud cdn, front door, azure front door, cdn profiles]}
+  - {roles: [dns], names: [route 53, route53, dns, cloud dns, azure dns, dns zones]}
+  - {roles: [waf, firewall], names: [waf, web application firewall, cloud armor], derive: false}
+  - {roles: [network_firewall, firewall, waf], names: [network firewall, azure firewall, firewall, cloud firewall], derive: false, step: false}
+  - {roles: [lb, load_balancer, app_gateway], names: [elb, alb, nlb, gwlb, load balancer, load balancers, elastic load balancing, application load balancer, network load balancer, application gateway, cloud load balancing]}
+  - {roles: [nat_gateway], names: [nat gateway, nat]}
+  - {roles: [internet_gateway, egress_only_igw], names: [internet gateway, igw, egress only internet gateway]}
+  - {roles: [vpc_endpoint], names: [vpc endpoint, vpc endpoints, privatelink, private link, private endpoint, private service connect]}
+  - {roles: [vpc_peering], names: [vpc peering, peering connection, vnet peering], step: false}
+  - {roles: [transit_gateway], names: [transit gateway, tgw, virtual wan]}
+  - {roles: [vpn_gateway], names: [vpn gateway, vpn, site to site vpn, cloud vpn], derive: false}
+  - {roles: [direct_connect], names: [direct connect, expressroute, express route, cloud interconnect, fastconnect], derive: false}
+  - {roles: [route_table], names: [route table, route tables]}
+  - {roles: [bastion], names: [bastion, bastion host, azure bastion]}
+  # --- security, identity, operations ---
+  - {roles: [secrets_store, kms], names: [secrets manager, secret manager, key vault, key vaults, vault, azure key vault]}
+  - {roles: [kms, secrets_store], names: [kms, key management service, cloud kms], derive: false}
+  - {roles: [acm, certificate_manager], names: [acm, certificate manager]}
+  - {roles: [iam, principal, policy], names: [iam, identity and access management, cloud iam], derive: false}
+  - {roles: [cognito], names: [cognito]}
+  - {roles: [iam, cognito], names: [entra id, azure active directory, active directory, microsoft entra id, identity platform], derive: false}
+  - {roles: [guardduty], names: [guardduty, defender, cloud guard, security command center], derive: false}
+  - {roles: [security_hub], names: [security hub]}
+  - {roles: [cloudwatch, monitoring, log_analytics, logging], names: [cloudwatch, azure monitor, cloud monitoring, log analytics, cloud logging, application insights], derive: false}
+  - {roles: [cloudtrail], names: [cloudtrail], derive: false}
+  - {roles: [config], names: [aws config], derive: false}
+  - {roles: [ssm, appconfig], names: [systems manager, ssm, parameter store, appconfig, app configuration], derive: false}
+  - {roles: [organizations], names: [organizations, management groups], derive: false}

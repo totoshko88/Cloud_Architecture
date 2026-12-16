@@ -29,7 +29,7 @@
             "text": "edge-crosses-own-label"
           },
           "ruleId": "edge-crosses-label",
-          "ruleIndex": 23
+          "ruleIndex": 24
         }
       ],
       "tool": {
@@ -74,6 +74,16 @@
               "name": "canvas-quality",
               "shortDescription": {
                 "text": "A lint-clean diagram that nonetheless wastes the canvas or runs a wild aspect (Theme 25)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "caption-icon-match",
+              "name": "caption-icon-match",
+              "shortDescription": {
+                "text": "Caption names a known service the node's icon does not draw."
               }
             },
             {
@@ -884,6 +894,16 @@
               "name": "stale-diagram",
               "shortDescription": {
                 "text": "The companion's next_review_date is before the date injected by the caller (--today, default today's local date, resolved only in the CLI)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "step-target-drawn",
+              "name": "step-target-drawn",
+              "shortDescription": {
+                "text": "Flow step names a service no node draws."
               }
             },
             {
