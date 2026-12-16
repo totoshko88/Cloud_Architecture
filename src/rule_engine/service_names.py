@@ -133,7 +133,7 @@ def _line_roles(line: str, vocab: _Vocabulary) -> frozenset[str]:
     trimmed = (trimmed[0], *(w for w in trimmed[1:] if not _INSTANCE_RE.match(w)))
     stripped = tuple(w for w in words if w not in vocab.qualifiers)
     found: set[str] = set()
-    for variant in {words, trimmed, stripped}:
+    for variant in (words, trimmed, stripped):
         for form in (variant, _singular(variant), _plural(variant)):
             hit = vocab.names.get(" ".join(form))
             if hit is not None:
