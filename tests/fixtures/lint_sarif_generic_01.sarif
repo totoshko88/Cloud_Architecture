@@ -29,7 +29,7 @@
             "text": "edge-crosses-own-label"
           },
           "ruleId": "edge-crosses-label",
-          "ruleIndex": 24
+          "ruleIndex": 25
         }
       ],
       "tool": {
@@ -64,6 +64,16 @@
               "name": "back-edges",
               "shortDescription": {
                 "text": "At least 3 edges, and more than a third of the routable edges, run against the flow axis (target wholly left of its source;"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "badge-over-arrowhead",
+              "name": "badge-over-arrowhead",
+              "shortDescription": {
+                "text": "On a slide or topology diagram, a badge, tag or marker disc covers the last 12 px of an edge route (the arrowhead)."
               }
             },
             {
@@ -660,6 +670,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "marker-overlaps-edge-label",
+              "name": "marker-overlaps-edge-label",
+              "shortDescription": {
+                "text": "On a slide or topology diagram, a marker disc (node / box marker, numbered flow marker) overlaps another edge's text label."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "mermaid-type",
               "name": "mermaid-type",
               "shortDescription": {
@@ -788,6 +808,16 @@
             },
             {
               "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "parallel-edge-min-gap",
+              "name": "parallel-edge-min-gap",
+              "shortDescription": {
+                "text": "On a slide or topology diagram, two unrelated edges run parallel over more than 30 px closer than one minimum-size text line (24 px;"
+              }
+            },
+            {
+              "defaultConfiguration": {
                 "level": "error"
               },
               "id": "parse-error",
@@ -843,7 +873,7 @@
               "id": "slide-caption-wrap",
               "name": "slide-caption-wrap",
               "shortDescription": {
-                "text": "A container caption on a slide diagram is wider than its box at its own font size, so it wraps or runs past the border (reason slide-caption-wrap:+<px>)."
+                "text": "A container caption on a slide diagram is wider than its box at its own font size (reason slide-caption-wrap:+<px>)."
               }
             },
             {
@@ -863,7 +893,7 @@
               "id": "slide-min-pt",
               "name": "slide-min-pt",
               "shortDescription": {
-                "text": "A text on a slide diagram prints below the slide minimum:"
+                "text": "A text on a slide diagram prints below the slide minimum (pt = fontSize x figure_width_in x 72 / model_width):"
               }
             },
             {
