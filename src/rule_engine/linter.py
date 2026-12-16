@@ -2183,16 +2183,22 @@ def _check_edge_crosses_label(a: Artifact):
 
     # 1.10.7: the linter measures each caption at its real text width (the
     # engine's scored objective keeps the icon-width band, so goldens hold).
-    findings = _geo.check_edge_crosses_label(geo, caption_width=True)
+    pins = {e.id for e in geo.edges if e.pinned}
+    findings = [
+        f for f in _geo.check_edge_crosses_label(geo, caption_width=True) if f[0] not in pins
+    ]
     # 1.10.12 WS2: an edge striking its OWN source/target caption (the bottom
     # drop through the name under its icon) is reported too, under its own
     # reason, instead of being exempt.
-    own = _geo.check_edge_crosses_own_label(geo)
+    own = [f for f in _geo.check_edge_crosses_own_label(geo) if f[0] not in pins]
+    pinned_cuts = _geo.check_pin_crosses_caption(geo)
     hits = []
     if findings:
         hits.append(RuleHit(offenders=_offender_ids(findings), reason="crosses-label-band"))
     if own:
         hits.append(RuleHit(offenders=_offender_ids(own), reason="edge-crosses-own-label"))
+    if pinned_cuts:
+        hits.append(RuleHit(offenders=_offender_ids(pinned_cuts), reason="pin-crosses-caption"))
     return hits or False
 
 

@@ -16,6 +16,7 @@ from rule_engine.geometry.captions import (
     _DRAWIO_LABEL_SPACING,
     CONTAINER_LABEL_BAND,
     _style_value,
+    caption_box,
     caption_lines,
     node_caption_box,
     node_footprint,
@@ -93,7 +94,7 @@ def check_caption_overlap(geo: DiagramGeometry) -> list[tuple[str, str]]:
     have no caption. Sorted."""
     ids = sorted(geo.nodes)
     caps = {
-        nid: node_caption_box(geo.nodes[nid], geo.node_labels.get(nid, ""))
+        nid: caption_box(geo, nid) or node_caption_box(geo.nodes[nid], geo.node_labels.get(nid, ""))
         for nid in ids
         if caption_lines(geo.node_labels.get(nid, ""))
     }
@@ -134,7 +135,7 @@ def check_caption_outside_container(geo: DiagramGeometry) -> list[tuple[str, str
         if not holders:
             continue
         c = min(holders, key=lambda b: (b.w * b.h, b.id))
-        cap = node_caption_box(icon, label)
+        cap = caption_box(geo, nid) or node_caption_box(icon, label)
         over = max(c.x - cap.x, cap.right - c.right)
         if over > 0.5:
             out.append((nid, c.id, float(math.ceil(over))))
@@ -732,7 +733,7 @@ def canvas_empty_rect(geo: DiagramGeometry) -> tuple[int, int, float] | None:
         obst.append(box)
         label = geo.node_labels.get(nid, "")
         if caption_lines(label):
-            obst.append(node_caption_box(box, label))
+            obst.append(caption_box(geo, nid) or node_caption_box(box, label))
     w, h = largest_empty_rect(bb, obst)
     return w, h, (w * h) / (bb.w * bb.h)
 
@@ -862,7 +863,10 @@ def check_container_caption_overflow(
         hit: list[str] = []
         for nid in sorted(geo.nodes):
             icon = geo.nodes[nid]
-            targets = [icon, node_caption_box(icon, geo.node_labels.get(nid, ""))]
+            targets = [
+                icon,
+                caption_box(geo, nid) or node_caption_box(icon, geo.node_labels.get(nid, "")),
+            ]
             if any(_boxes_intersect(s, t) for s in strips for t in targets):
                 hit.append(nid)
         out.append((cid, int(math.ceil(need - box.w)), tuple(hit)))
@@ -895,7 +899,7 @@ def check_node_caption_over_container_caption(
         label = geo.node_labels.get(nid, "")
         if not caption_lines(label):
             continue
-        cap = node_caption_box(geo.nodes[nid], label)
+        cap = caption_box(geo, nid) or node_caption_box(geo.nodes[nid], label)
         out.extend((nid, cid) for cid, rect in rects if _boxes_intersect(cap, rect))
     return out
 

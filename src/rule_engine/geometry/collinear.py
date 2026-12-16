@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rule_engine.geometry.captions import caption_lines, node_caption_box
+from rule_engine.geometry.captions import caption_box, caption_lines, node_caption_box
 from rule_engine.geometry.model import GRID, DiagramGeometry
 from rule_engine.geometry.orthogonal import (
     AXIS_EPS,
@@ -193,8 +193,34 @@ def check_edge_crosses_own_label(geo: DiagramGeometry) -> list[tuple[str, str]]:
             label = geo.node_labels.get(nid, "")
             if nid not in nodes or not caption_lines(label):
                 continue
-            cap = node_caption_box(nodes[nid], label)
+            cap = caption_box(geo, nid) or node_caption_box(nodes[nid], label)
             if any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)):
+                out.append((e.id, nid))
+    return sorted(set(out))
+
+
+def check_pin_crosses_caption(geo: DiagramGeometry) -> list[tuple[str, str]]:
+    """Return ``(edge_id, node_id)`` for a hand-pinned edge (``kiroPin=1``)
+    whose polyline crosses a node caption, its own endpoints' included.
+
+    The caption is :func:`caption_box` (the node's real label style). A pin is
+    kept verbatim by ``build_diagram(respect_pins=True)``, so no finishing pass
+    can repair the strike; the author has to move it. Reported by the linter as
+    ``edge-crosses-label`` reason ``pin-crosses-caption``. Sorted."""
+    out: list[tuple[str, str]] = []
+    for e in geo.edges:
+        if not e.pinned:
+            continue
+        poly = edge_polyline(geo, e)
+        if len(poly) < 2:
+            continue
+        for nid in geo.nodes:
+            if not caption_lines(geo.node_labels.get(nid, "")):
+                continue
+            cap = caption_box(geo, nid)
+            if cap is not None and any(
+                segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False)
+            ):
                 out.append((e.id, nid))
     return sorted(set(out))
 
