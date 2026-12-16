@@ -182,7 +182,7 @@ def test_callouts_reject_unknown_anchor_and_duplicate_id():
         layout(_callout_spec([("n1", "x", "ghost")]), strict=False)
     with pytest.raises(SpecError, match="duplicate callout id"):
         layout(_callout_spec([("n1", "x", "b0"), ("n1", "y", "b1")]), strict=False)
-    with pytest.raises(SpecError, match="only 'right'"):
+    with pytest.raises(SpecError, match="use 'right' or 'below'"):
         layout(_callout_spec([("n1", "x", "b0", "left")]), strict=False)
 
 

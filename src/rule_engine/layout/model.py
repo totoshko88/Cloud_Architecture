@@ -269,13 +269,17 @@ class ContainerSpec:
 @dataclass(frozen=True)
 class CalloutSpec:
     """A coordinate-free note (1.21.0, FB-FDE-12): ``text`` explains the node or
-    container ``anchor``; ``side`` is where it sits (only ``"right"``: the
-    right-margin column, see :mod:`rule_engine.layout.callouts`)."""
+    container ``anchor``; ``side`` is where it sits: ``"right"`` (the
+    right-margin column, default) or ``"below"`` (1.23.0: centred under the
+    anchor, see :mod:`rule_engine.layout.callouts`). ``obstacle=True`` (1.23.0,
+    opt-in) makes the box a routing obstacle: the finishing passes keep every
+    edge off it (``edge-crosses-legend``-style halo)."""
 
     id: str
     text: str
     anchor: str
     side: str = "right"
+    obstacle: bool = False
 
 
 @dataclass(frozen=True)
