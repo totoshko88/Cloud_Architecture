@@ -127,6 +127,7 @@ ROLE_SCOPE: dict[str, str] = {
     "internet_gateway": "network",
     "vpc_endpoint": "network",
     "vpc_peering": "network",
+    "batch": "network",
     # 1.11.0 WS6 network diagram type — gateways/plumbing live at the VPC edge,
     # route table and firewall inside it; all network-scoped. Extended roles
     # only (never added to constants.RESOURCE_TYPES; the 16-value core holds).
@@ -190,9 +191,7 @@ ROLE_SCOPE: dict[str, str] = {
     "guardduty": "regional",
     "config": "regional",
     "ssm": "regional",
-    # 1.24.0 (roles batch 2). batch moved from network to regional; acm, neptune and
-    # network_firewall already had rows; fargate has none, like ecs.
-    "batch": "regional",
+    # 1.24.0 (roles batch 2). batch, acm, neptune and network_firewall already had rows; fargate has none, like ecs.
     "aurora": "network",
     # global / edge
     "cdn": "global",

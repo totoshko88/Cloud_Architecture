@@ -24,7 +24,7 @@ BATCH2 = ("acm", "network_firewall", "neptune", "batch", "aurora", "fargate")
 #: fargate has no scope row, like ecs (it can run with or without a VPC).
 SCOPE = {
     "acm": "regional", "network_firewall": "network", "neptune": "network",
-    "batch": "regional", "aurora": "network",
+    "batch": "network", "aurora": "network",
 }  # fmt: skip
 LANES = {
     "acm": "platform", "network_firewall": "router", "neptune": "data", "batch": "workers",
