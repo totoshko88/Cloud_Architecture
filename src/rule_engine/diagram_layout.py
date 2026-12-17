@@ -2434,6 +2434,7 @@ def band_group_cells(
     groups: Sequence[tuple[str, Sequence[str]]],
     nodes: Sequence[Node],
     styles: dict | None = None,
+    boundaries: Sequence[Boundary] = (),
 ) -> str:
     """Emit one captioned boundary box per band group (1.13.0, regional-band).
 
@@ -2444,10 +2445,16 @@ def band_group_cells(
     ``DiagramSpec.band_group_styles``); a group with no style falls back to the
     generic flow-group style. Members not present are skipped; a group with no
     present member draws nothing. Pure presentation — no node is moved. Returns
-    '' when ``groups`` is empty (byte-inert)."""
+    '' when ``groups`` is empty (byte-inert).
+
+    ``boundaries`` (1.24.0): the box is kept inside the tightest boundary that
+    holds all its members, one grid step in from each side. Caption growth
+    (member captions, the group caption) could otherwise push it past the
+    region box, a ``container-overlap`` / ``container-padding`` ERROR. A box
+    already inside that margin is unchanged (byte-inert)."""
     if not groups:
         return ""
-    from rule_engine.geometry import caption_band
+    from rule_engine.geometry import GRID, caption_band
     from rule_engine.text_metrics import caption_text_width
 
     pos = {n.id: n for n in nodes}
@@ -2481,6 +2488,18 @@ def band_group_cells(
         caption_w = caption_text_width(label, font_px=font_px_of(style)) + 2 * _BAND_GROUP_PAD
         if caption_w > (x1 - x0):
             x1 = x0 + caption_w
+        holders = [
+            b
+            for b in boundaries
+            if all(
+                b.x <= n.x and n.x + ICON_SIZE <= b.x + b.w and b.y <= n.y <= b.y + b.h
+                for n in boxes
+            )
+        ]
+        if holders:
+            tight = min(holders, key=lambda b: b.w * b.h)
+            x0 = max(x0, tight.x + GRID)
+            x1 = min(x1, tight.x + tight.w - GRID)
         out.append(
             f'        <mxCell id="bandgroup-{gi}" value="{_xml_escape(label)}" '
             f'style="{_style_attr(style)}" vertex="1" parent="1">\n'
@@ -4002,7 +4021,7 @@ def _assemble_document(
     # OVER the box; unlike a flow group it is sized to show its FULL caption.
     # No-op (byte-inert) when there are no band groups.
     if band_groups:
-        parts.append(band_group_cells(band_groups, nodes, band_group_styles))
+        parts.append(band_group_cells(band_groups, nodes, band_group_styles, boundaries))
         parts.append("\n")
     # Edges beneath vertices (1.10.12 WS2): each edge is emitted either on the
     # root layer BEFORE every boundary (slot -1) or as the FIRST child of the
