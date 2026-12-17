@@ -78,6 +78,8 @@ every applicable rule against every artifact.
 | `icon-honesty` | Generic stencil in a vendor diagram, or an icon of another vendor than the label names. | WARNING | FB-69 |
 | `caption-icon-match` | Caption names a known service the node's icon does not draw. | WARNING | FB-112 |
 | `step-target-drawn` | Flow step names a service no node draws. | WARNING | FB-124 |
+| `multi-az-service-duplicated` | Multi-AZ service drawn once per AZ frame, or zonal service outside every AZ frame. | WARNING | FB-112 |
+| `implausible-flow` | Edge matches a pair in `flow-deny.yaml` (load balancer to database). | WARNING | FB-112 |
 | `exit-thirds` | A node fans out **more than three** edges on one side, or two same-side exits sit closer than ~⅕ of the side (they merge into one doubled line). **Raised to ERROR** when two exits share the **exact same** contact point (identical `exitX` and `exitY`, reason `<side>-exits-identical(...)`, reported first; 1.13.0 implements the escalation). | WARNING/ERROR | diagram-standards Label-safe exits |
 | `entry-thirds` | **More than three** edges arrive on one target face, or two arrivals on one face sit closer than ~⅕ of the face (they stack on one contact point — the entry-side mirror of `exit-thirds`). Raised to ERROR for `landscape`; two arrivals on the **exact same** contact point (reason `<face>-entries-identical(...)`, 1.13.0) are an ERROR on **both** classes. | WARNING/ERROR | diagram-standards Label-safe exits |
 | `container-overlap` | Two sibling (non-nested) Boundary/Network-Boundary containers overlap. Raised to ERROR for `landscape`. | WARNING/ERROR | diagram-standards Container Nesting |

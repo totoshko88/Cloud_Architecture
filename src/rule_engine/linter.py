@@ -225,6 +225,9 @@ RULE_ICON_HONESTY = "icon-honesty"
 # caption-icon-match / step-target-drawn (1.23.0, FB-112 / FB-124): caption and Flow prose vs drawn roles.
 RULE_CAPTION_ICON_MATCH = "caption-icon-match"
 RULE_STEP_TARGET_DRAWN = "step-target-drawn"
+# multi-az-service-duplicated / implausible-flow (1.23.0, FB-112): zone scope and deny-listed flows.
+RULE_MULTI_AZ_SERVICE_DUPLICATED = "multi-az-service-duplicated"
+RULE_IMPLAUSIBLE_FLOW = "implausible-flow"
 RULE_CONTAINER_OVERLAP = "container-overlap"
 RULE_EDGE_DIRECTION = "edge-direction"
 RULE_TEXT_PADDING = "text-padding"
@@ -3562,6 +3565,88 @@ def _check_step_target_drawn(a: Artifact):
     return RuleHit(offenders=tuple(offenders), reason=";".join(reasons))
 
 
+def _check_multi_az_service_duplicated(a: Artifact):
+    """multi-az-service-duplicated: a multi-AZ service drawn once per AZ frame, or a zonal
+    service drawn outside every AZ frame (WARNING, both classes; 1.23.0, FB-112). Roles come
+    from ``mappings/service-scope.yaml`` (load balancer, DNS, CDN, object store and queue
+    only; databases and caches are never judged). Silent without AZ frames, on C4, and for a
+    node whose icon role is unresolved. offenders = the cell ids; reason joins
+    ``multi-az-duplicated:<stem>`` and ``zonal-outside-az`` findings."""
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.node_cells:
+        return False
+    geo = _geometry_of(a)
+    if geo is None or not getattr(geo, "nodes", None) or not geo.container_styles:
+        return False
+    from rule_engine import geometry as _geo
+    from rule_engine import icon_resolver
+    from rule_engine.service_scope import multi_az_findings
+
+    providers = _container_style_providers(a)
+    mappings: dict[str, Mapping[str, Any]] = {}
+    for provider in providers:
+        try:
+            mappings[provider] = icon_resolver.load_mapping(provider).get("containers") or {}
+        except icon_resolver.IconResolverError:
+            continue
+    az_ids = frozenset(
+        cid
+        for cid, style in geo.container_styles.items()
+        if _geo.classify_container_kinds(style, providers, mappings) == {"availability_domain"}
+    )
+    roles_by_cell = _node_roles_by_icon(a, providers)
+    labels = {cid: label for cid, label, _parent in a.node_cells}
+    node_styles = getattr(geo, "node_styles", {}) or {}
+    nodes = {
+        nid: (roles_by_cell[nid], labels.get(nid, ""), (b.x, b.y, b.w, b.h))
+        for nid, b in geo.nodes.items()
+        if nid in roles_by_cell
+    }
+    containers = {cid: (b.x, b.y, b.w, b.h) for cid, b in geo.containers.items()}
+    found = multi_az_findings(
+        nodes,
+        containers,
+        az_ids,
+        external=lambda nid: _geo._style_token(node_styles.get(nid, ""), "external") == "1",
+    )
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(dict.fromkeys(n for n, _r in found)),
+        reason=";".join(f"{n}:{r}" for n, r in found),
+    )
+
+
+def _check_implausible_flow(a: Artifact):
+    """implausible-flow: an edge whose source and target roles match a row of
+    ``mappings/flow-deny.yaml`` (WARNING, both classes; 1.23.0, FB-112), such as a load
+    balancer straight to an object store. A deny-list: an unresolved role or an unlisted pair
+    is silent. offenders = the edge ids; reason ``<edge>:implausible-flow:<src>-><dst>``."""
+    if not _is_diagram(a) or _is_c4_diagram(a) or not a.node_cells or not a.edges:
+        return False
+    from rule_engine.service_scope import implausible_flows
+
+    roles = _node_roles_by_icon(a, _container_style_providers(a))
+    labels = {cid: label for cid, label, _parent in a.node_cells}
+
+    def step_text(marker: str) -> str:
+        n = int(marker.strip())
+        return " ".join(
+            str(line) for line in a.flow_legend_lines or () if n in flow_step_numbers(str(line))
+        )
+
+    found = implausible_flows(
+        [(e.id, e.source, e.target, e.label or "") for e in a.edges if e.id],
+        roles,
+        labels,
+        step_text,
+    )
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(e for e, _r in found), reason=";".join(f"{e}:{r}" for e, r in found)
+    )
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -4237,6 +4322,11 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_ICON_HONESTY, Severity.WARNING), _check_icon_honesty),
     (RuleSpec(RULE_CAPTION_ICON_MATCH, Severity.WARNING), _check_caption_icon_match),
     (RuleSpec(RULE_STEP_TARGET_DRAWN, Severity.WARNING), _check_step_target_drawn),
+    (
+        RuleSpec(RULE_MULTI_AZ_SERVICE_DUPLICATED, Severity.WARNING),
+        _check_multi_az_service_duplicated,
+    ),
+    (RuleSpec(RULE_IMPLAUSIBLE_FLOW, Severity.WARNING), _check_implausible_flow),
     # honest-gates 1.7.0 (task 10.2). ``source-format`` is an ERROR: draw.io is
     # the only publishable diagram source (D1). ``edge-endpoint`` is WARNING for
     # flow, ERROR for landscape (a dense as-built must resolve every endpoint).

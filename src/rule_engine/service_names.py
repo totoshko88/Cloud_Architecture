@@ -31,6 +31,7 @@ __all__ = [
     "ALIASES_FILE",
     "ServiceTerm",
     "caption_roles",
+    "caption_stem",
     "service_terms",
     "step_terms",
 ]
@@ -172,3 +173,14 @@ def step_terms(text: str, prose_only: bool = True) -> tuple[tuple[str, frozenset
                 words = words.replace(needle, " ")
                 found.setdefault(name, roles)
     return tuple(sorted(found.items()))
+
+
+def caption_stem(label: str) -> str:
+    """The service part of a caption: vendor prefix, parentheses and instance suffixes
+    (``az1``, ``2``, ``1a``) removed, casefolded. ``"ALB-az1"`` and ``"ALB az2"`` share the stem
+    ``"alb"``; ``"ALB primary"`` keeps ``"alb primary"``."""
+    vocab = _vocabulary()
+    words = _words(" ".join(_BREAK_RE.split(label or "")), vocab.vendor_prefixes)
+    if not words:
+        return ""
+    return " ".join((words[0], *(w for w in words[1:] if not _INSTANCE_RE.match(w))))
