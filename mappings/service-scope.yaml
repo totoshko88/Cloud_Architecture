@@ -1,0 +1,11 @@
+# Zone scope of services (1.23.0, FB-112), read by the lint rule `multi-az-service-duplicated`.
+# `regional_multi_az`: one resource serves every AZ of a region, so a drawing with a copy per AZ
+#   frame ("ALB-az1", "ALB-az2") states a different architecture.
+# `zonal`: one resource lives in one AZ, so with AZ frames drawn it belongs inside one
+#   (reason `zonal-outside-az`).
+# A node is judged only when ALL the roles its icon can stand for are listed in one group.
+# NAT gateway is not listed: a regional NAT gateway (sep/10) is drawn outside the AZ frames on purpose.
+# Databases and caches are left out on purpose: a primary and a standby are legal drawings.
+version: 1
+regional_multi_az: [lb, load_balancer, app_gateway, dns, cdn, object_store, s3_bucket, s3_bucket_with_objects, message_queue]
+zonal: [ec2_instance, compute_instance]

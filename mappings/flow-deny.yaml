@@ -1,0 +1,19 @@
+# Implausible flows (1.23.0, FB-112), read by the lint rule `implausible-flow`.
+# A deny-list, not an allow-list: an edge is reported only when its source and target both match
+# a group and a `deny` row names that pair. A group lists `roles` (the node's icon must resolve
+# to roles that are ALL in the list) or `names` (a whole caption word of the node).
+# `label_words` (optional): the row applies only when the edge label (or, for a numeric marker,
+# its Flow step) holds one of the words.
+version: 1
+groups:
+  load_balancer: {roles: [lb, load_balancer, app_gateway]}
+  object_store: {roles: [object_store, s3_bucket, s3_bucket_with_objects]}
+  managed_sql: {roles: [managed_sql, rds_instance, managed_mysql, aurora]}
+  dns: {roles: [dns]}
+  iac: {names: [cloudformation, terraform, bicep, pulumi, cdk]}
+# load_balancer -> object_store is not listed: a load balancer writes access logs to a bucket
+# (examples/aws/03, e10).
+deny:
+  - {src: load_balancer, dst: managed_sql, reason: "a load balancer does not talk to a database directly"}
+  - {src: dns, dst: managed_sql, reason: "DNS resolves names, it does not query a database"}
+  - {src: iac, dst: load_balancer, label_words: [scale, scales, scaling, route, routes, routing, serve, serves, forward, forwards], reason: "an IaC tool provisions a load balancer, it is not in its request path"}

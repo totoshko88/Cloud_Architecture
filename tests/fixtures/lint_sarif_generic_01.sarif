@@ -560,6 +560,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "implausible-flow",
+              "name": "implausible-flow",
+              "shortDescription": {
+                "text": "Edge matches a pair in flow-deny.yaml (load balancer to database)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "indistinguishable-role-glyphs",
               "name": "indistinguishable-role-glyphs",
               "shortDescription": {
@@ -694,6 +704,16 @@
               "name": "min-font-size",
               "shortDescription": {
                 "text": "A diagram carries on-diagram text below the 12px minimum font size."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "multi-az-service-duplicated",
+              "name": "multi-az-service-duplicated",
+              "shortDescription": {
+                "text": "Multi-AZ service drawn once per AZ frame, or zonal service outside every AZ frame."
               }
             },
             {
