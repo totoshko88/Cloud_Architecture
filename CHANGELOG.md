@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Fixed
+- **A band-group box no longer grows past its region (regression since 1.21.0, commit 11b7418).** Sizing the box to member captions and the group caption could push it beyond the region box on a spec with long captions (x 63 against a region at x 70 on the owner's WF2 build), giving `container-overlap` and `container-padding` ERRORs that 1.20.0 did not report. `band_group_cells` now takes the holding boundaries (`build_diagram` passes them) and keeps the box one grid step inside the tightest boundary that holds all its members. A box already inside that margin is unchanged, so output that linted clean is byte-identical. A caption wider than the clamped box is no longer enclosed by it. Tests: `tests/test_band_group_clamp_1_24_0.py` (with a Hypothesis property).
+
 ## [1.23.0] - 2026-12-17
 **Theme: the course-feedback follow-up: a composable trunk/bus, one caption model, service-semantics lint, label sides, callout obstacles, slide readability, and AWS roles and icon honesty part 2.** BEHAVIOUR CHANGES: nine AWS services (`athena`, `cognito`, `eventbridge`, `glue`, `kinesis`, `sagemaker`, `guardduty`, `config`, `ssm`) become draw roles, so `rule-engine-reconcile` now flags one of them that the snapshot has and the diagram does not draw; lint output gains `closest-icon` / `legacy-icon` honesty findings on the GCP examples, and the WARNING rules `caption-icon-match`, `step-target-drawn`, `multi-az-service-duplicated`, `implausible-flow` and the slide readability rules `parallel-edge-min-gap`, `marker-overlaps-edge-label`, `badge-over-arrowhead` (the slide rules fire only on `slide` / `topology` diagrams); an unsupported callout side now says `use 'right' or 'below'`. Shipped examples are byte-identical to 1.22.0.
 ### Added
