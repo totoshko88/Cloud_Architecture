@@ -162,6 +162,13 @@ class NodeSpec:
     #: ``external=True``. ``None`` (default) keeps the lane as declared and is
     #: byte-identical. Not a coordinate.
     external_side: str | None = None
+    #: 1.23.0 (FB-49, FB-80, FB-110; opt-in): which side of the icon the caption
+    #: is drawn on, ``"bottom"`` (default, byte-identical), ``"top"``,
+    #: ``"right"`` or ``"left"``. The footprint, container sizing and the lint
+    #: caption box follow it. Limits: a ``top`` caption strikes the entry face,
+    #: a ``right`` / ``left`` caption widens the footprint into the neighbouring
+    #: column (the slot grid is not widened). Not a coordinate.
+    label_side: str = "bottom"
 
 
 @dataclass(frozen=True)

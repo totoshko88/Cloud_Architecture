@@ -110,7 +110,7 @@ def legend_clear_right(spec, nodes, containers) -> float:
         if box is None:
             continue
         rights.append(box.right)
-        rights.append(_geo.node_caption_box(box, labels.get(n.id, "")).right)
+        rights.append(_geo.captions.side_caption_box(box, labels.get(n.id, ""), n.label_side).right)
     if getattr(spec, "callouts", ()):  # 1.21.0: the note column is cleared too
         from .callouts import callout_boxes
 

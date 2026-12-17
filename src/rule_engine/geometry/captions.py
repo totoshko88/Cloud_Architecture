@@ -86,16 +86,44 @@ def caption_box(
     label = geo.node_labels.get(nid, "")
     style = geo.node_styles.get(nid, "") if geo.node_styles else ""
     vlp = (_style_value(style, "verticalLabelPosition") or "").strip().lower()
+    if not vlp:
+        if text_only:
+            lines = caption_lines(label)
+            longest = max((len(ln) for ln in lines), default=0)
+            text_w = longest * _tm.char_w(box.font_px)
+            h = caption_band(label, label_band, box.font_px)
+            return Box(nid, box.x + box.w / 2.0 - text_w / 2.0, box.bottom, text_w, h, box.font_px)
+        return node_caption_box(box, label, label_band)
+    return _placed_caption(
+        box,
+        label,
+        vlp,
+        (_style_value(style, "labelPosition") or "center").strip().lower(),
+        (_style_value(style, "align") or "center").strip().lower(),
+        _num(style, "spacingTop"),
+        _num(style, "spacingBottom"),
+        label_band,
+        text_only,
+    )
+
+
+def _placed_caption(
+    box: Box,
+    label: str,
+    vlp: str,
+    pos: str,
+    align: str,
+    spacing_top: float,
+    spacing_bottom: float,
+    label_band: float,
+    text_only: bool,
+) -> Box:
+    """The caption rectangle for already-parsed label tokens (shared by
+    :func:`caption_box` and :func:`side_caption_box`)."""
     lines = caption_lines(label)
     longest = max((len(ln) for ln in lines), default=0)
     text_w = longest * _tm.char_w(box.font_px)
     h = caption_band(label, label_band, box.font_px)
-    if not vlp:
-        if text_only:
-            return Box(nid, box.x + box.w / 2.0 - text_w / 2.0, box.bottom, text_w, h, box.font_px)
-        return node_caption_box(box, label, label_band)
-    pos = (_style_value(style, "labelPosition") or "center").strip().lower()
-    align = (_style_value(style, "align") or "center").strip().lower()
     w = text_w if text_only else max(box.w, text_w)
     if pos == "left":
         x = box.x - w
@@ -108,12 +136,82 @@ def caption_box(
     else:
         x = box.x + box.w / 2.0 - w / 2.0
     if vlp == "top":
-        y = box.y - h - _num(style, "spacingBottom")
+        y = box.y - h - spacing_bottom
     elif vlp == "middle":
         y = box.y + (box.h - h) / 2.0
     else:
-        y = box.bottom + _num(style, "spacingTop")
-    return Box(nid, x, y, w, h, box.font_px)
+        y = box.bottom + spacing_top
+    return Box(box.id, x, y, w, h, box.font_px)
+
+
+#: Caption sides a node may declare (``Node.label_side``, 1.23.0); ``bottom`` is
+#: the default and emits no extra style token.
+LABEL_SIDES = ("bottom", "top", "right", "left")
+
+_SIDE_TOKENS = {
+    "top": (("verticalLabelPosition", "top"), ("verticalAlign", "bottom")),
+    "right": (
+        ("labelPosition", "right"),
+        ("verticalLabelPosition", "middle"),
+        ("align", "left"),
+        ("verticalAlign", "middle"),
+    ),
+    "left": (
+        ("labelPosition", "left"),
+        ("verticalLabelPosition", "middle"),
+        ("align", "right"),
+        ("verticalAlign", "middle"),
+    ),
+}
+
+
+def label_side_style(style: str, side: str) -> str:
+    """``style`` with the label-position tokens of ``side`` written last.
+
+    ``bottom`` returns ``style`` unchanged. Any existing label-position key is
+    removed first, so the result carries each key once (the parsers read the
+    first occurrence, draw.io the last) and re-applying is idempotent."""
+    if side == "bottom":
+        return style
+    if side not in _SIDE_TOKENS:
+        raise ValueError(f"label_side must be one of {LABEL_SIDES}, got {side!r}")
+    drop = {k for k, _ in _SIDE_TOKENS[side]} | {"labelPosition", "verticalLabelPosition"}
+    keep = [t for t in style.split(";") if t and t.split("=", 1)[0] not in drop]
+    keep.extend(f"{k}={v}" for k, v in _SIDE_TOKENS[side])
+    return ";".join(keep) + (";" if style.endswith(";") else "")
+
+
+def label_side_of_style(style: str | None) -> str:
+    """The caption side a node style declares: ``top`` / ``right`` / ``left``,
+    else ``bottom`` (including a style with no label token)."""
+    pos = (_style_value(style or "", "labelPosition") or "center").strip().lower()
+    if pos in ("left", "right"):
+        return pos
+    if (_style_value(style or "", "verticalLabelPosition") or "").strip().lower() == "top":
+        return "top"
+    return "bottom"
+
+
+def side_caption_box(
+    box: Box, label: str, side: str, label_band: float = LABEL_BAND, *, text_only: bool = False
+) -> Box:
+    """The caption rectangle of an icon ``box`` whose caption is on ``side``
+    (the box :func:`caption_box` reads back from the style
+    :func:`label_side_style` writes)."""
+    if side == "bottom":
+        return node_caption_box(box, label, label_band)
+    toks = dict(_SIDE_TOKENS[side])
+    return _placed_caption(
+        box,
+        label,
+        toks["verticalLabelPosition"],
+        toks.get("labelPosition", "center"),
+        toks.get("align", "center"),
+        0.0,
+        0.0,
+        label_band,
+        text_only,
+    )
 
 
 def caption_band(label: str, label_band: float = LABEL_BAND, font_px: float = 12.0) -> float:
@@ -132,7 +230,20 @@ def node_footprint(geo: DiagramGeometry, nid: str, label_band: float = LABEL_BAN
     """``nid``'s icon box grown downward by its real caption band
     (:func:`caption_band` of its parsed label)."""
     box = geo.nodes[nid]
+    side = label_side_of_style(geo.node_styles.get(nid, "")) if geo.node_styles else "bottom"
+    if side != "bottom":
+        return union_with_caption(
+            box, side_caption_box(box, geo.node_labels.get(nid, ""), side, label_band)
+        )
     return box.footprint(caption_band(geo.node_labels.get(nid, ""), label_band, box.font_px))
+
+
+def union_with_caption(box: Box, cap: Box) -> Box:
+    """The bounding box of an icon ``box`` and its caption ``cap`` (the
+    footprint of a node whose caption is not below it)."""
+    x0, y0 = min(box.x, cap.x), min(box.y, cap.y)
+    x1, y1 = max(box.right, cap.right), max(box.bottom, cap.bottom)
+    return Box(box.id, x0, y0, x1 - x0, y1 - y0, box.font_px)
 
 
 def wrap_caption(label: str) -> str | None:

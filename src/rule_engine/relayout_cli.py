@@ -51,6 +51,7 @@ from rule_engine.constants import BOX_MARKER_PREFIX, NODE_MARKER_PREFIX
 from rule_engine.diagram_layout import EDGE_MODES, Boundary, Edge, Node, build_diagram
 from rule_engine.drawio_model import DrawioParseError, Page, parse_drawio
 from rule_engine.geometry import DiagramGeometry, build_geometry
+from rule_engine.geometry.captions import label_side_of_style
 
 __all__ = ["main", "relayout_text", "RelayoutError"]
 
@@ -228,6 +229,7 @@ def _reconstruct(page: Page, geo: DiagramGeometry, source: str):
             render=_verbatim_renderer(geo.node_styles.get(cid, "")),
             overlay=None,  # the parsed style already carries any overlay token
             markers=node_markers.get(cid, ()),
+            label_side=label_side_of_style(geo.node_styles.get(cid, "")),
         )
         for cid in sorted(geo.nodes)
     ]

@@ -327,6 +327,12 @@ class Node:
     #: no edge to carry it. Empty emits NOTHING (byte-inert); the author names
     #: each marker in the Flow list or the Legend (lint ``node-marker``).
     markers: tuple[str, ...] = ()
+    #: 1.23.0 (FB-49, FB-80, FB-110; opt-in): the side of the icon the caption
+    #: is drawn on: ``"bottom"`` (default, emits NOTHING, byte-inert), ``"top"``,
+    #: ``"right"`` or ``"left"``. :func:`_render_node` writes the matching label
+    #: tokens (:func:`rule_engine.geometry.captions.label_side_style`) and every
+    #: lint reads them back through ``caption_box``.
+    label_side: str = "bottom"
 
 
 # Visual encoding of an overlay marker. diagram-standards → *Icon Fidelity*
@@ -2073,8 +2079,8 @@ def fit_boundary_captions(
         Box,
         caption_lines,
         container_caption_need,
-        node_caption_box,
     )
+    from rule_engine.geometry.captions import side_caption_box
 
     out = list(boundaries)
     # (icon box, [icon box, caption box]) per node. A node whose icon lies
@@ -2087,7 +2093,7 @@ def fit_boundary_captions(
         icon = Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE)
         boxes = [icon]
         if caption_lines(n.label):
-            boxes.append(node_caption_box(icon, n.label))
+            boxes.append(side_caption_box(icon, n.label, n.label_side))
         blocks.append((icon, boxes))
     pos = {n.id: (n.x, n.y) for n in nodes}
 
@@ -3726,6 +3732,20 @@ def _caption_font(out: str, nid: str, skin: Skin | None) -> str:
     return pat.sub(fix, out, count=1)
 
 
+def _apply_label_side(out: str, n: Node) -> str:
+    """Rewrite ``n``'s own style so its caption sits on ``n.label_side``."""
+    from rule_engine.geometry.captions import label_side_style
+
+    spat = re.compile(
+        r'(<mxCell\b[^>]*?\bid="' + re.escape(n.id) + r'"[^>]*?\bstyle=")([^"]*)(")', re.S
+    )
+    return spat.sub(
+        lambda m: m.group(1) + label_side_style(m.group(2), n.label_side) + m.group(3),
+        out,
+        count=1,
+    )
+
+
 def _render_node(n: Node, parent_id: str) -> str:
     """``n``'s cell XML. A multi-line caption (a wrapped label) is written with
     ``&#10;`` line breaks: a raw newline inside an XML attribute value is
@@ -3733,6 +3753,8 @@ def _render_node(n: Node, parent_id: str) -> str:
     would silently vanish. Renderers that escape the label (or not) are all
     covered; a one-line label is emitted byte-identically."""
     out = n.render(n, parent_id)
+    if n.label_side != "bottom":
+        out = _apply_label_side(out, n)
     # 1.13.0 phase 3 (items 14/15e): a CUSTOM ``render=`` callable that does not
     # call ``overlay_suffix`` (the SEP 01 / 12 builders used bespoke renderers)
     # drops the ``scope=`` / ``external=1`` tokens the ``scope-placement`` lint
@@ -3853,13 +3875,17 @@ def _edge_slots(
     Returns ``({edge_id: slot}, masked_node_ids)``: the masked nodes are those
     painted after an edge that crosses their caption, whose caption background
     is set to the local fill so the line passes behind the name."""
-    from rule_engine.geometry import Box, caption_lines, node_caption_box, segment_crosses_box
+    from rule_engine.geometry import Box, caption_lines, segment_crosses_box
 
     boxes: dict[str, tuple[float, float]] = {n.id: (n.x, n.y) for n in nodes}
     filled = [(i, b) for i, b in enumerate(boundaries) if _is_filled(_boundary_style(b))]
+    from rule_engine.geometry.captions import side_caption_box
+
     captions = {
-        n.id: node_caption_box(
-            Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE, font_px_of(_LABEL_STYLE)), n.label
+        n.id: side_caption_box(
+            Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE, font_px_of(_LABEL_STYLE)),
+            n.label,
+            n.label_side,
         )
         for n in nodes
         if caption_lines(n.label)

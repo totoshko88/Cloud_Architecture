@@ -46,6 +46,7 @@ try:  # package-relative import when used as ``rule_engine.layout.base``
         caption_band,
         node_caption_box,
     )
+    from ..geometry.captions import side_caption_box, union_with_caption
     from .model import DiagramSpec
 except ImportError:  # pragma: no cover - fallback for flat-module execution
     from diagram_layout import (  # type: ignore[no-redef]
@@ -63,6 +64,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         caption_band,
         node_caption_box,
     )
+    from geometry.captions import side_caption_box, union_with_caption  # type: ignore[no-redef]
     from layout.model import DiagramSpec  # type: ignore[no-redef]
 
 
@@ -318,6 +320,15 @@ def _validate_band_wrap(spec: DiagramSpec) -> None:
         raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
 
 
+def _validate_label_side(node) -> None:
+    """``NodeSpec.label_side`` must name one of the four caption sides (1.23.0)."""
+    if node.label_side not in ("bottom", "top", "right", "left"):
+        raise SpecError(
+            f"node {node.id!r} declares unknown label_side {node.label_side!r}; "
+            "label_side must be one of 'bottom', 'top', 'right', 'left'"
+        )
+
+
 def _validate_external_side(node, spec: DiagramSpec) -> None:
     """1.22.0 (FB-HM6-3): ``external_side`` is N/S/E, external, north-south only."""
     side = getattr(node, "external_side", None)
@@ -455,6 +466,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
             )
 
         _validate_external_side(node, spec)
+        _validate_label_side(node)
 
         # Declared container membership must name a real, leaf, region-matching
         # container (fail-honest — coordinate-free membership, Req 1.3).
@@ -2556,6 +2568,7 @@ def _bbox(
     labels: dict[str, str] | None = None,
     pad: float = CONTAINER_PAD,
     widen: bool = True,
+    sides: dict[str, str] | None = None,
 ) -> tuple[float, float, float, float]:
     """Return ``(x, y, right, bottom)`` bounding box of node **footprints**
     (icon + caption band), matching the label-aware geometry validators.
@@ -2578,8 +2591,11 @@ def _bbox(
     caption whose overhang fits the pad (every shipped diagram) leaves the box
     unchanged."""
     labels = labels or {}
+    sides = sides or {}
     fps = [
-        b.footprint(
+        union_with_caption(b, side_caption_box(b, labels.get(b.id, ""), sides[b.id], LABEL_BAND))
+        if sides.get(b.id, "bottom") != "bottom"
+        else b.footprint(
             caption_band(labels[b.id], LABEL_BAND, b.font_px) if b.id in labels else LABEL_BAND
         )
         for b in boxes
@@ -2587,7 +2603,7 @@ def _bbox(
     x0 = min(f.x for f in fps)
     x1 = max(f.right for f in fps)
     for b in boxes if widen else ():
-        if b.id not in labels:
+        if b.id not in labels or sides.get(b.id, "bottom") != "bottom":
             continue
         cap = node_caption_box(b, labels[b.id], LABEL_BAND)
         if 0 < x0 - (cap.x + pad) <= CAPTION_SLIVER:
