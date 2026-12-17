@@ -74,7 +74,13 @@
             "sagemaker",
             "guardduty",
             "config",
-            "ssm"
+            "ssm",
+            "acm",
+            "network_firewall",
+            "neptune",
+            "batch",
+            "aurora",
+            "fargate"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }
