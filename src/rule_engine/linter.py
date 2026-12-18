@@ -228,6 +228,10 @@ RULE_STEP_TARGET_DRAWN = "step-target-drawn"
 # multi-az-service-duplicated / implausible-flow (1.23.0, FB-112): zone scope and deny-listed flows.
 RULE_MULTI_AZ_SERVICE_DUPLICATED = "multi-az-service-duplicated"
 RULE_IMPLAUSIBLE_FLOW = "implausible-flow"
+# callout-duplicates-flow / callout-anchor-distance / fact-unsourced (1.24.0, FB-126, FB-131).
+RULE_CALLOUT_DUPLICATES_FLOW = "callout-duplicates-flow"
+RULE_CALLOUT_ANCHOR_DISTANCE = "callout-anchor-distance"
+RULE_FACT_UNSOURCED = "fact-unsourced"
 RULE_CONTAINER_OVERLAP = "container-overlap"
 RULE_EDGE_DIRECTION = "edge-direction"
 RULE_TEXT_PADDING = "text-padding"
@@ -685,6 +689,10 @@ class Artifact:
     # validation errors. ``None`` for every other class.
     slide: SlideSpec | None = None
     slide_errors: Sequence[str] = ()
+    # Companion ``facts:`` block (1.24.0): the valid rows (``callout_facts.Fact``) and the
+    # reasons rows were dropped. Empty without a block.
+    facts: Sequence[Any] = ()
+    facts_errors: Sequence[str] = ()
     detailed_view: str | None = None
     # Overlay vocabulary (findings/state). When the diagram carries double-encoded
     # overlay markers, ``overlay_markers`` lists them and ``legend_overlay_terms``
@@ -3647,6 +3655,84 @@ def _check_implausible_flow(a: Artifact):
     )
 
 
+def _check_callout_duplicates_flow(a: Artifact):
+    """callout-duplicates-flow: a callout restates a Flow step (WARNING; slide, topology;
+    1.24.0, FB-126). Token Jaccard >= 0.8 between the callout (or one of its lines) and a Flow
+    line, digits and stop words dropped. offenders = the callout ids; reason
+    ``<id>:step-<n>`` (``line-<n>`` for a Flow line without a step number)."""
+    pair = _readability_geo(a)
+    if pair is None or not a.flow_legend_lines:
+        return False
+    from rule_engine.callout_facts import duplicates_flow
+
+    geo = pair[0]
+    lines = [str(x) for x in a.flow_legend_lines]
+    found: list[tuple[str, str]] = []
+    for cid, text in geo.callout_texts.items():
+        for i in duplicates_flow(text, lines):
+            nums = sorted(flow_step_numbers(lines[i]))
+            found.append((cid, f"step-{nums[0]}" if nums else f"line-{i}"))
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(dict.fromkeys(c for c, _r in found)),
+        reason=";".join(f"{c}:{r}" for c, r in found),
+    )
+
+
+def _check_callout_anchor_distance(a: Artifact):
+    """callout-anchor-distance: a callout sits more than 240 px from the node or container it
+    explains (WARNING; slide, topology; 1.24.0, FB-126). The anchor is the ``kiroAnchor`` token
+    ``build_diagram(callouts=...)`` writes from ``CalloutSpec.anchor``; a callout without one,
+    or whose anchor is not drawn, is skipped. offenders = the callout ids; reason
+    ``<id>:anchor-<anchor>:<gap>px``."""
+    pair = _readability_geo(a)
+    if pair is None or not pair[0].callout_anchors:
+        return False
+    from rule_engine.callout_facts import ANCHOR_MAX_GAP, box_gap
+
+    geo = pair[0]
+    found: list[tuple[str, str]] = []
+    for cid, anchor in geo.callout_anchors.items():
+        box = geo.text_boxes.get(cid)
+        target = geo.nodes.get(anchor) or geo.containers.get(anchor)
+        if box is None or target is None:
+            continue
+        gap = box_gap((box.x, box.y, box.w, box.h), (target.x, target.y, target.w, target.h))
+        if gap > ANCHOR_MAX_GAP:
+            found.append((cid, f"anchor-{anchor}:{round(gap)}px"))
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(c for c, _r in found), reason=";".join(f"{c}:{r}" for c, r in found)
+    )
+
+
+def _check_fact_unsourced(a: Artifact):
+    """fact-unsourced: a callout states a year, a ``since <month> <year>`` or a quantified
+    figure ("typically 5 s", "under 99.9%") that no row of the companion ``facts:`` block backs
+    (WARNING, both classes; 1.24.0, FB-131). Bare numbers, counts and CIDRs are never claims.
+    offenders = the callout ids; reason ``<id>:<claim>``."""
+    if not _is_diagram(a):
+        return False
+    geo = _geometry_of(a)
+    if geo is None or not geo.callout_texts:
+        return False
+    from rule_engine.callout_facts import unsourced_claims
+
+    found = [
+        (cid, claim)
+        for cid, text in geo.callout_texts.items()
+        for claim in unsourced_claims(text, a.facts)
+    ]
+    if not found:
+        return False
+    return RuleHit(
+        offenders=tuple(dict.fromkeys(c for c, _r in found)),
+        reason=";".join(f"{c}:{r}" for c, r in found),
+    )
+
+
 def _check_indistinguishable_role_glyphs(a: Artifact):
     """indistinguishable-role-glyphs: two or more different roles on one canvas
     draw the same (or a near-identical, per the mapping's ``glyph_family``)
@@ -4327,6 +4413,9 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
         _check_multi_az_service_duplicated,
     ),
     (RuleSpec(RULE_IMPLAUSIBLE_FLOW, Severity.WARNING), _check_implausible_flow),
+    (RuleSpec(RULE_CALLOUT_DUPLICATES_FLOW, Severity.WARNING), _check_callout_duplicates_flow),
+    (RuleSpec(RULE_CALLOUT_ANCHOR_DISTANCE, Severity.WARNING), _check_callout_anchor_distance),
+    (RuleSpec(RULE_FACT_UNSOURCED, Severity.WARNING), _check_fact_unsourced),
     # honest-gates 1.7.0 (task 10.2). ``source-format`` is an ERROR: draw.io is
     # the only publishable diagram source (D1). ``edge-endpoint`` is WARNING for
     # flow, ERROR for landscape (a dense as-built must resolve every endpoint).

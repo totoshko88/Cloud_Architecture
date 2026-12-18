@@ -177,6 +177,11 @@ class DiagramGeometry:
     #: 1.23.0: text cells carrying ``kiroObstacle=1`` (an opt-in callout) that
     #: edges must keep clear of, like a Flow / Legend box.
     text_obstacles: set[str] = field(default_factory=set)
+    #: Callout id (a text cell carrying ``overlay=callout``) -> its full text, and, for a callout
+    #: drawn from a spec, the id of the node or container it explains (``kiroAnchor=<id>``)
+    #: (1.24.0 PR B3). Both read by the callout rules; empty for a diagram without callouts.
+    callout_texts: dict[str, str] = field(default_factory=dict)
+    callout_anchors: dict[str, str] = field(default_factory=dict)
     #: Annotation-block id -> its box (1.13.0, feedback G). An annotation block is
     #: a ``text;``-styled labelled rectangle carrying the ``kiroAnnotation=1``
     #: style token — a NON-service labelled block (e.g. "Bedrock Guardrails",
@@ -324,6 +329,10 @@ def build_geometry(page: Page) -> DiagramGeometry:
                 geo.text_headings[cid] = cell.lines[0] if cell.lines else ""
                 if cell.style_map.get("kiroObstacle") == "1":
                     geo.text_obstacles.add(cid)
+                if cell.style_map.get("overlay") == "callout":
+                    geo.callout_texts[cid] = cell.label or ""
+                    if cell.style_map.get("kiroAnchor"):
+                        geo.callout_anchors[cid] = cell.style_map["kiroAnchor"]
                 # 1.13.0 (feedback G): a text cell carrying the annotation marker
                 # is a labelled NON-service block that may terminate an edge. It
                 # stays a text cell (so node-count / verify-icon skip it) but is
