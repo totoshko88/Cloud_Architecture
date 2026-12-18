@@ -323,11 +323,11 @@ def _validate_band_wrap(spec: DiagramSpec) -> None:
 
 
 def _validate_label_side(node) -> None:
-    """``NodeSpec.label_side`` must name one of the four caption sides (1.23.0)."""
-    if node.label_side not in ("bottom", "top", "right", "left"):
+    """``NodeSpec.label_side`` must name one of the four caption sides or ``auto`` (1.23.0, 1.24.0)."""
+    if node.label_side not in ("bottom", "top", "right", "left", "auto"):
         raise SpecError(
             f"node {node.id!r} declares unknown label_side {node.label_side!r}; "
-            "label_side must be one of 'bottom', 'top', 'right', 'left'"
+            "label_side must be one of 'bottom', 'top', 'right', 'left', 'auto'"
         )
 
 

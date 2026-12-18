@@ -331,7 +331,10 @@ class Node:
     #: is drawn on: ``"bottom"`` (default, emits NOTHING, byte-inert), ``"top"``,
     #: ``"right"`` or ``"left"``. :func:`_render_node` writes the matching label
     #: tokens (:func:`rule_engine.geometry.captions.label_side_style`) and every
-    #: lint reads them back through ``caption_box``.
+    #: lint reads them back through ``caption_box``. ``"auto"`` (1.24.0,
+    #: opt-in) lets :func:`build_diagram` pick the side from the edges' contact
+    #: faces (:func:`resolve_auto_label_sides`); the drawn cell carries the
+    #: chosen concrete side, never ``auto``.
     label_side: str = "bottom"
 
 
@@ -3291,6 +3294,7 @@ def build_diagram(
         nodes = _wrap_node_captions(nodes, boundaries, node_caption_wrap, band_groups)
     # 1.10.12 WS6: a boundary narrower than its caption grows right into free
     # space or wraps the caption (a no-op on layout() output, which is fitted).
+    nodes = resolve_auto_label_sides(nodes, edges, boundaries)
     boundaries = fit_boundary_captions(
         boundaries, nodes, edges, legend_x if legend_mode != "row-below" else None
     )
@@ -3772,7 +3776,7 @@ def _render_node(n: Node, parent_id: str) -> str:
     would silently vanish. Renderers that escape the label (or not) are all
     covered; a one-line label is emitted byte-identically."""
     out = n.render(n, parent_id)
-    if n.label_side != "bottom":
+    if n.label_side not in ("bottom", "auto"):
         out = _apply_label_side(out, n)
     # 1.13.0 phase 3 (items 14/15e): a CUSTOM ``render=`` callable that does not
     # call ``overlay_suffix`` (the SEP 01 / 12 builders used bespoke renderers)
@@ -3850,6 +3854,116 @@ def _is_filled(style: str) -> bool:
     draw.io's default white)."""
     m = re.search(r"(?:^|;)fillColor=([^;]*)", style)
     return m is None or m.group(1).strip().lower() not in ("none", "")
+
+
+_AUTO_SIDE_ORDER = ("bottom", "right", "top", "left")
+
+
+def _contact_faces(contact: tuple[float, float]) -> set[str]:
+    """The icon faces an ``exit`` / ``entry`` fraction touches (a corner is two)."""
+    fx, fy = contact
+    faces = set()
+    if fx >= 0.999:
+        faces.add("right")
+    if fx <= 0.001:
+        faces.add("left")
+    if fy >= 0.999:
+        faces.add("bottom")
+    if fy <= 0.001:
+        faces.add("top")
+    return faces
+
+
+def _boxes_overlap(a, b) -> bool:
+    return a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom
+
+
+def _polyline_hits(poly: Sequence[tuple[float, float]], cap) -> bool:
+    from rule_engine.geometry import segment_crosses_box
+
+    return any(segment_crosses_box(p, q, cap) for p, q in zip(poly, poly[1:], strict=False))
+
+
+def resolve_auto_label_sides(
+    nodes: Sequence[Node], edges: Sequence[Edge], boundaries: Sequence[Boundary]
+) -> list[Node]:
+    """``nodes`` with every ``label_side="auto"`` replaced by a concrete side
+    (1.24.0, opt-in). ``nodes`` is returned unchanged when none is ``auto``.
+
+    A node takes the first of ``bottom``, ``right``, ``top``, ``left`` whose
+    icon face carries no contact of an incident edge, whose caption box is
+    struck by no incident edge, and (for a side other than ``bottom``) whose
+    caption box overlaps no other icon or caption and lies inside the tightest
+    boundary holding the icon. No side qualifies: ``bottom``. Nodes are taken in
+    input order and a node already settled counts at its chosen side, so the
+    result is deterministic. shortcut: only incident edges are tested, a foreign
+    edge through the caption is left to the lint; upgrade with that pass."""
+    if not any(n.label_side == "auto" for n in nodes):
+        return list(nodes)
+    from rule_engine.geometry import Box, caption_lines
+    from rule_engine.geometry.captions import side_caption_box
+
+    pos: dict[str, tuple[float, float]] = {n.id: (n.x, n.y) for n in nodes}
+    faces: dict[str, set[str]] = {n.id: set() for n in nodes}
+    polys: dict[str, list[list[tuple[float, float]]]] = {n.id: [] for n in nodes}
+    for e in edges:
+        poly = _edge_polyline(e, pos)
+        for nid, contact in ((e.source, e.exit), (e.target, e.entry)):
+            if nid in faces:
+                faces[nid] |= _contact_faces(contact)
+                polys[nid].append(poly)
+    icons = {
+        n.id: Box(n.id, n.x, n.y, ICON_SIZE, ICON_SIZE, font_px_of(_LABEL_STYLE)) for n in nodes
+    }
+    side = {n.id: "bottom" if n.label_side == "auto" else n.label_side for n in nodes}
+    label = {n.id: n.label for n in nodes}
+
+    def caption(nid: str):
+        return (
+            side_caption_box(icons[nid], label[nid], side[nid])
+            if caption_lines(label[nid])
+            else None
+        )
+
+    def fits(nid: str, cap) -> bool:
+        for other in icons:
+            if other == nid:
+                continue
+            oc = caption(other)
+            if _boxes_overlap(cap, icons[other]) or (oc is not None and _boxes_overlap(cap, oc)):
+                return False
+        icon = icons[nid]
+        holders = [
+            b
+            for b in boundaries
+            if b.x <= icon.x
+            and b.y <= icon.y
+            and icon.right <= b.x + b.w
+            and icon.bottom <= b.y + b.h
+        ]
+        if not holders:
+            return True
+        b = min(holders, key=lambda h: (h.w * h.h, h.id))
+        return b.x <= cap.x and b.y <= cap.y and cap.right <= b.x + b.w and cap.bottom <= b.y + b.h
+
+    def usable(nid: str, cand: str) -> bool:
+        if cand in faces[nid]:
+            return False
+        cap = side_caption_box(icons[nid], label[nid], cand)
+        if any(_polyline_hits(poly, cap) for poly in polys[nid]):
+            return False
+        return cand == "bottom" or fits(nid, cap)
+
+    for n in nodes:
+        if n.label_side != "auto" or not caption_lines(n.label):
+            continue
+        for cand in _AUTO_SIDE_ORDER:
+            if usable(n.id, cand):
+                side[n.id] = cand
+                break
+        else:
+            side[n.id] = "bottom"
+    return [replace(n, label_side=side[n.id]) if n.label_side == "auto" else n for n in nodes]
 
 
 def _edge_polyline(e: Edge, boxes: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
