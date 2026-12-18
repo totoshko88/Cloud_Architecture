@@ -198,7 +198,7 @@ def side_caption_box(
     """The caption rectangle of an icon ``box`` whose caption is on ``side``
     (the box :func:`caption_box` reads back from the style
     :func:`label_side_style` writes)."""
-    if side == "bottom":
+    if side in ("bottom", "auto"):  # ``auto`` is unresolved: sized as the default
         return node_caption_box(box, label, label_band)
     toks = dict(_SIDE_TOKENS[side])
     return _placed_caption(

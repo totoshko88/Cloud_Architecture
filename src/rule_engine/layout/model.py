@@ -167,7 +167,11 @@ class NodeSpec:
     #: ``"right"`` or ``"left"``. The footprint, container sizing and the lint
     #: caption box follow it. Limits: a ``top`` caption strikes the entry face,
     #: a ``right`` / ``left`` caption widens the footprint into the neighbouring
-    #: column (the slot grid is not widened). Not a coordinate.
+    #: column (the slot grid is not widened). ``"auto"`` (1.24.0, opt-in) lets
+    #: ``build_diagram`` pick the side from the contact faces
+    #: (``resolve_auto_label_sides``); layout sizes it as ``bottom``, and the
+    #: chosen side is kept only where its caption fits the node's container.
+    #: Not a coordinate.
     label_side: str = "bottom"
 
 

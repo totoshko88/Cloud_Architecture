@@ -650,7 +650,7 @@ def size_containers(
     pitch = external_band_pitch(spec)
     min_w = min_w or {}
     labels = dict(getattr(spec, "node_labels", ()) or ())
-    sides = {n.id: n.label_side for n in spec.nodes if n.label_side != "bottom"}
+    sides = {n.id: n.label_side for n in spec.nodes if n.label_side not in ("bottom", "auto")}
     # A spec that opts any container into fit_content sizes its widths itself, so
     # the caption sliver widening (FB-HM-10) stays off for the whole diagram.
     widen = not any(getattr(c, "fit_content", False) for c in spec.containers)
