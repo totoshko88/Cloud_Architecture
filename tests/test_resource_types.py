@@ -65,8 +65,8 @@ def test_resource_type_vocabulary_is_one_set() -> None:
     assert constants_set == set(C.NEUTRAL_RESOURCE_TYPES) | set(C.DIAGRAM_ROLE_TYPES)
 
     # The schema enum is the 16 core types plus the extended draw roles (5 in 1.19.0,
-    # 18 more in 1.21.0, 4 neutral roles in 1.22.0, container_runtime and command and 9 AWS services in 1.23.0).
-    assert len(C.EXTENDED_RESOURCE_TYPES) == 38
+    # 18 more in 1.21.0, 4 neutral roles in 1.22.0, container_runtime and command and 9 AWS services in 1.23.0, 6 more in 1.24.0).
+    assert len(C.EXTENDED_RESOURCE_TYPES) == 44
     assert not set(C.EXTENDED_RESOURCE_TYPES) & constants_set
     assert C.DRAW_ROLES == C.RESOURCE_TYPES + C.EXTENDED_RESOURCE_TYPES
     draw_set = set(C.DRAW_ROLES)
@@ -80,8 +80,7 @@ def test_resource_type_vocabulary_is_one_set() -> None:
     # roles for AWS-specific services beyond the core set.
     missing_core_roles = constants_set - roles_set
     assert not missing_core_roles, (
-        "mappings/roles.yaml is missing core roles: "
-        f"{missing_core_roles}"
+        f"mappings/roles.yaml is missing core roles: {missing_core_roles}"
     )
 
 
@@ -92,9 +91,7 @@ def test_every_role_vendor_alias_round_trips() -> None:
         assert role in aliases, f"terminology source has no row for role {role!r}"
         for vendor in _VENDORS:
             vendor_aliases = aliases[role].get(vendor, ())
-            assert vendor_aliases, (
-                f"role {role!r} declares no {vendor} native-type aliases"
-            )
+            assert vendor_aliases, f"role {role!r} declares no {vendor} native-type aliases"
             for alias in vendor_aliases:
                 resolved = normalizer.resolve_resource_type(alias, vendor)
                 assert resolved == role, (

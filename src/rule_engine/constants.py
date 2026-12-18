@@ -175,6 +175,13 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "guardduty",
     "config",
     "ssm",
+    # 1.24.0 (roles batch 2). ``fargate`` and ``aurora`` are their own roles, not aliases.
+    "acm",
+    "network_firewall",
+    "neptune",
+    "batch",
+    "aurora",
+    "fargate",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and

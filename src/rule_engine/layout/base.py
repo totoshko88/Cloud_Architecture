@@ -191,6 +191,8 @@ ROLE_SCOPE: dict[str, str] = {
     "guardduty": "regional",
     "config": "regional",
     "ssm": "regional",
+    # 1.24.0 (roles batch 2). batch, acm, neptune and network_firewall already had rows; fargate has none, like ecs.
+    "aurora": "network",
     # global / edge
     "cdn": "global",
     "dns": "global",

@@ -193,6 +193,13 @@ LANE_OF: dict[str, str] = {
     "guardduty": "platform",
     "config": "platform",
     "ssm": "platform",
+    # 1.24.0 (roles batch 2).
+    "acm": "platform",
+    "network_firewall": "router",  # VPC-edge inspection, beside vpc_endpoint
+    "neptune": "data",
+    "batch": "workers",
+    "aurora": "data",
+    "fargate": "workers",
 }
 
 
