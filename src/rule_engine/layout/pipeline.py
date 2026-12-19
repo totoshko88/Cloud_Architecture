@@ -115,6 +115,7 @@ try:  # package-relative import when used as ``rule_engine.layout.pipeline``
         nudge_off_container_borders,
         route_edge,
     )
+    from .skirt import skirt_foreign_containers
     from .solver import solve as _solve
 except ImportError:  # pragma: no cover - fallback for flat-module execution
     from diagram_layout import (  # type: ignore[no-redef]
@@ -172,6 +173,7 @@ except ImportError:  # pragma: no cover - fallback for flat-module execution
         nudge_off_container_borders,
         route_edge,
     )
+    from layout.skirt import skirt_foreign_containers  # type: ignore[no-redef]
     from layout.solver import solve as _solve  # type: ignore[no-redef]
     from plan_context import fresh_scoped  # type: ignore[no-redef]
 
@@ -2084,6 +2086,7 @@ def _finish(spec: DiagramSpec, candidate: PlacedDiagram, *, strict: bool = True)
             # 1.10.6: a route still escaping the container that holds both of
             # its endpoints grows that container instead (oracle-guarded).
             candidate = _contain_escaping_routes(candidate)
+            candidate = skirt_foreign_containers(candidate)
             return _normalise_origin(candidate, margins)
         # Re-align after each repair: a corridor bump moves interior waypoints but
         # not the pinned contacts, so an aligned end leg comes back diagonal
@@ -2100,6 +2103,7 @@ def _finish(spec: DiagramSpec, candidate: PlacedDiagram, *, strict: bool = True)
     if findings.clean:
         candidate = _straighten_top_entry_approaches(candidate)
         candidate = _contain_escaping_routes(candidate)
+        candidate = skirt_foreign_containers(candidate)
         return _normalise_origin(candidate, margins)
     if not strict:
         return _degraded_finish(candidate, findings, margins)

@@ -322,6 +322,11 @@ def _validate_band_wrap(spec: DiagramSpec) -> None:
         raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
 
 
+def _validate_skirt_foreign(spec: DiagramSpec) -> None:
+    if not isinstance(spec.skirt_foreign, bool):
+        raise SpecError(f"skirt_foreign must be True or False, got {spec.skirt_foreign!r}")
+
+
 def _validate_label_side(node) -> None:
     """``NodeSpec.label_side`` must name one of the four caption sides or ``auto`` (1.23.0, 1.24.0)."""
     if node.label_side not in ("bottom", "top", "right", "left", "auto"):
@@ -369,6 +374,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
         raise SpecError(f"actor_gap must be 'fixed' or 'tight', got {spec.actor_gap!r}")
     if not 3 <= spec.face_capacity <= 5:
         raise SpecError(f"face_capacity must be 3..5, got {spec.face_capacity}")
+    _validate_skirt_foreign(spec)
     if any(getattr(e, "trunk", "") for e in spec.edges):
         from .trunk import validate_trunks
 
