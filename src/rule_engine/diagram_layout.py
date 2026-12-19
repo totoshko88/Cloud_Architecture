@@ -1253,6 +1253,10 @@ class Callout:
     #: ``edge-crosses-legend`` judges edges against it like a Flow / Legend box.
     #: ``False`` (default) is byte-identical (the cell is added after routing).
     obstacle: bool = False
+    #: 1.24.0: the id of the node or container the callout explains. When set the cell carries
+    #: ``kiroAnchor=<id>`` so ``callout-anchor-distance`` can measure; ``""`` (default) adds
+    #: nothing, so the XML is byte-identical.
+    anchor: str = ""
 
 
 def _wrap_words(line: str, per_line: int) -> list[str]:
@@ -1293,6 +1297,8 @@ def callout_cell(c: Callout) -> str:
     style = _TEXT_STYLE + ";overlay=callout"
     if c.obstacle:
         style += ";kiroObstacle=1"
+    if c.anchor:
+        style += f";kiroAnchor={c.anchor}"
     if c.auto_size and c.font_px:
         style = style.replace(f"fontSize={MIN_FONT_SIZE};", f"fontSize={c.font_px:g};", 1)
     return (

@@ -47,6 +47,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from rule_engine.callout_facts import Fact, parse_facts_block
 from rule_engine.constants import PROVIDERS, is_boundary_container_style
 from rule_engine.diagram_layout import (
     CONTAINER_PAD,
@@ -515,6 +518,29 @@ def group_members_markdown(groups: Sequence[tuple[str, Sequence[str]]]) -> str:
     return "\n".join(lines)
 
 
+def facts_markdown(facts: Sequence[Fact]) -> str:
+    """``## Facts``: one bullet per sourced claim (1.24.0), the readable twin of ``facts:``."""
+    lines = ["## Facts", ""]
+    lines += [f"- {f.text} ([source]({f.source}), as of {f.as_of})" for f in facts]
+    return "\n".join(lines)
+
+
+def _load_facts(path: Path) -> tuple[Fact, ...]:
+    """Read a JSON or YAML list of ``{text, source, as_of}`` rows (1.24.0)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise DrawError(f"cannot read facts file {path}: {exc}") from exc
+    try:
+        data = yaml.safe_load(text)  # JSON is YAML
+    except yaml.YAMLError as exc:
+        raise DrawError(f"facts file {path} is not valid JSON or YAML: {exc}") from exc
+    facts, errors = parse_facts_block({"facts": data})
+    if errors:
+        raise DrawError(f"facts file {path}: {', '.join(errors)}")
+    return facts
+
+
 def build_drawio(
     snapshot_dir: Any,
     provider: str,
@@ -630,6 +656,7 @@ def _companion_frontmatter(
     diagram_type: str,
     paired_basename: str | None,
     assumptions: Sequence[Any] = (),
+    facts: Sequence[Fact] = (),
 ) -> dict[str, Any]:
     """Assemble the twelve required frontmatter keys plus the class cross-links.
 
@@ -687,6 +714,9 @@ def _companion_frontmatter(
     # fully-specified spec leaves the frontmatter byte-identical.
     if assumptions:
         fm["recorded_assumptions"] = [f"{a.kind.value}:{a.target_id}" for a in assumptions]
+    # 1.24.0: the sourced claims callouts may state (``fact-unsourced``); only when given.
+    if facts:
+        fm["facts"] = list(facts)
     return fm
 
 
@@ -746,6 +776,13 @@ def _yaml_frontmatter(fm: Mapping[str, Any]) -> str:
         lines.append("recorded_assumptions:")
         for item in fm["recorded_assumptions"]:
             lines.append(f"  - {item}")
+    # 1.24.0: ``facts:`` only when the caller supplied rows (companions without stay unchanged).
+    if fm.get("facts"):
+        lines.append("facts:")
+        for fact in fm["facts"]:
+            lines.append(f"  - text: {json.dumps(fact.text, ensure_ascii=False)}")
+            lines.append(f"    source: {json.dumps(fact.source)}")
+            lines.append(f"    as_of: {fact.as_of}")
     lines.append("---")
     return "\n".join(lines) + "\n"
 
@@ -832,14 +869,18 @@ def build_companion(
     basename: str,
     paired_basename: str | None = None,
     assumptions: Sequence[Any] = (),
+    facts: Sequence[Fact] = (),
 ) -> str:
     """Build the full companion ``.diagram.md`` text (frontmatter + four sections).
 
     ``assumptions`` (1.11.0 WS5) — the applied-assumption records from the
     clarify gate. When non-empty they add a ``recorded_assumptions:`` frontmatter
     key (machine-readable manifest). Empty ⇒ byte-identical to the pre-WS5 output.
+    ``facts`` (1.24.0) adds the ``facts:`` block; empty ⇒ byte-identical.
     """
-    fm = _companion_frontmatter(basename, provider, diagram_type, paired_basename, assumptions)
+    fm = _companion_frontmatter(
+        basename, provider, diagram_type, paired_basename, assumptions, facts
+    )
     return _yaml_frontmatter(fm) + "\n" + _companion_body(provider, diagram_type, basename)
 
 
@@ -905,6 +946,7 @@ def generate(
     style: str = "icon",
     topology: Mapping[str, Any] | None = None,
     summary: bool = True,
+    facts: Sequence[Fact] = (),
 ) -> dict[str, Any]:
     """Write the ``.drawio`` + companion (+ best-effort raster) for a Snapshot.
 
@@ -937,7 +979,9 @@ def generate(
         topology=topology,
         group_sink=_groups,
     )
-    companion_text = build_companion(provider, diagram_type, basename, assumptions=_assumptions)
+    companion_text = build_companion(
+        provider, diagram_type, basename, assumptions=_assumptions, facts=facts
+    )
     # 1.22.0: a grouped summary lists the members of each group node.
     if _groups:
         companion_text = (
@@ -952,6 +996,9 @@ def generate(
         companion_text = (
             companion_text.rstrip("\n") + "\n\n" + format_assumptions_markdown(_assumptions) + "\n"
         )
+
+    if facts:
+        companion_text = companion_text.rstrip("\n") + "\n\n" + facts_markdown(facts) + "\n"
 
     # Build the paired summary BEFORE writing anything, so a summary that
     # cannot be drawn leaves no half-written pair.
@@ -1082,6 +1129,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "nodes in region / VPC / subnet containers (default: one flat account box)",
     )
     ap.add_argument(
+        "--facts",
+        default=None,
+        help="optional JSON/YAML file: a list of {text, source, as_of} rows; written to the "
+        "companion `facts:` block and a `## Facts` section (1.24.0, fact-unsourced)",
+    )
+    ap.add_argument(
         "--no-export",
         action="store_true",
         help="skip the best-effort raster export (write only the .drawio and companion)",
@@ -1131,6 +1184,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"rule-engine-draw: {exc}", file=sys.stderr)
             return 2
 
+    facts: tuple[Fact, ...] = ()
+    if args.facts:
+        try:
+            facts = _load_facts(Path(args.facts))
+        except DrawError as exc:
+            print(f"rule-engine-draw: {exc}", file=sys.stderr)
+            return 2
+
     try:
         result = generate(
             args.snapshot,
@@ -1144,6 +1205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             style=args.style,
             topology=topology,
             summary=not args.no_summary,
+            facts=facts,
         )
     except SnapshotSplitRequired as exc:
         print(f"rule-engine-draw: {exc}", file=sys.stderr)

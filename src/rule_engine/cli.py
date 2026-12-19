@@ -69,6 +69,7 @@ from . import contrast as _contrast
 from . import edge_metrics as _edge_metrics
 from . import icon_refs as _icon_refs
 from . import kb_validator as _kb_validator
+from .callout_facts import parse_facts_block
 from .constants import MARKER_PREFIXES as _MARKER_PREFIXES
 from .constants import NODE_DECORATION_PREFIXES as _NODE_DECORATION_PREFIXES
 from .constants import ROOT_LAYER_ID as _ROOT_LAYER_ID
@@ -853,6 +854,7 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
     review_date = _edge_metrics.frontmatter_review_date(fm)
     diagram_class, summary_of, detailed_view, diagram_type = _companion_class_fields(fm)
     slide_spec, slide_errors = parse_slide_block(fm)
+    facts, facts_errors = parse_facts_block(fm)
     summary_of_resolved = (
         summary_of_resolves(path, summary_of)
         if summary_of and diagram_class == "landscape"
@@ -924,6 +926,8 @@ def _parse_drawio_page(path: str, page: Page, text: str) -> Artifact:
         unknown_diagram_class=_unknown_diagram_class(fm),
         slide=slide_spec,
         slide_errors=slide_errors,
+        facts=facts,
+        facts_errors=facts_errors,
         detailed_view=detailed_view,
         overlay_markers=overlay_markers,
         legend_overlay_terms=legend_overlay_terms,

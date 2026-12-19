@@ -127,6 +127,7 @@ def placed_callouts(placed: PlacedDiagram) -> list:
     boxes = callout_boxes(placed.spec, placed.nodes, placed.containers)
     texts = {c.id: c.text for c in placed.spec.callouts}
     obstacle = {c.id: c.obstacle for c in placed.spec.callouts}
+    anchor = {c.id: c.anchor for c in placed.spec.callouts}
     return [
         Callout(
             id=i,
@@ -136,6 +137,7 @@ def placed_callouts(placed: PlacedDiagram) -> list:
             w=int(b.w),
             h=int(b.h),
             obstacle=obstacle[i],
+            anchor=anchor[i],
         )
         for i, b in boxes.items()
     ]

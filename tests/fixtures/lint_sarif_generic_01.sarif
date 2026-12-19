@@ -29,7 +29,7 @@
             "text": "edge-crosses-own-label"
           },
           "ruleId": "edge-crosses-label",
-          "ruleIndex": 25
+          "ruleIndex": 27
         }
       ],
       "tool": {
@@ -74,6 +74,26 @@
               "name": "badge-over-arrowhead",
               "shortDescription": {
                 "text": "On a slide or topology diagram, a badge, tag or marker disc covers the last 12 px of an edge route (the arrowhead)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "callout-anchor-distance",
+              "name": "callout-anchor-distance",
+              "shortDescription": {
+                "text": "Callout sits over 240 px from its anchor."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "callout-duplicates-flow",
+              "name": "callout-duplicates-flow",
+              "shortDescription": {
+                "text": "Callout restates a Flow step."
               }
             },
             {
@@ -464,6 +484,16 @@
               "name": "exit-thirds",
               "shortDescription": {
                 "text": "A node fans out more than three edges on one side, or two same-side exits sit closer than ~\u2155 of the side (they merge into one doubled line)."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "fact-unsourced",
+              "name": "fact-unsourced",
+              "shortDescription": {
+                "text": "Callout year or figure has no sourced fact row."
               }
             },
             {
