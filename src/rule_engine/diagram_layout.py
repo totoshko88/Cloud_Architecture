@@ -303,6 +303,11 @@ class Node:
     #: case exempts an ``external=1`` node that sits OUTSIDE the account. ``False``
     #: emits NOTHING, so a pre-ITEM-B golden carries no token.
     external: bool = False
+    #: 1.25.0 (FB-HM6-1, opt-in): the name of a declared supporting cluster the
+    #: node belongs to, emitted as a ``cluster=<name>`` style token. A connected
+    #: component whose every node carries one is not reported by
+    #: ``graph-islands``. ``None`` emits NOTHING (byte-inert).
+    cluster: str | None = None
     #: 1.14.0 (RE-FB-002): the node's diagram role (``mappings/roles.yaml``).
     #: ``build_diagram`` keeps it only when another role of the same glyph
     #: family (``glyph_family`` in ``mappings/<provider>-icons.yaml``) shares
@@ -890,6 +895,8 @@ def overlay_suffix(node: Node) -> str:
         # parsed model. Emitted ONLY when set; an unset external emits nothing,
         # so a pre-ITEM-B golden carries no token.
         out += ";external=1"
+    if node.cluster:
+        out += f";cluster={node.cluster}"
     return out + emphasis_suffix(node)
 
 

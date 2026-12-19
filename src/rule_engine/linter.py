@@ -2991,6 +2991,13 @@ def _check_graph_islands(a: Artifact):
     from rule_engine import geometry as _geo
 
     comps = _geo.graph_components(geo)
+    # 1.25.0 (FB-HM6-1, opt-in): a component whose every node carries a
+    # ``cluster=<name>`` token is a declared supporting cluster, not an island.
+    # No token anywhere leaves ``comps`` untouched (default output unchanged).
+    styles = geo.node_styles or {}
+    comps = [
+        c for c in comps if not all(_geo._style_token(styles.get(n, ""), "cluster") for n in c)
+    ]
     if len(comps) <= 1:
         return False
     rest = sorted(n for c in comps[1:] for n in c)

@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Added
+- **`NodeSpec.cluster` / `Node.cluster`, opt-in declared supporting cluster for `graph-islands` (FB-HM6-1; `research/47` PR C).** A name (`[A-Za-z0-9_]+`, else `SpecError`) written as a `cluster=<name>` style token. A connected component whose every node carries the token is a deliberate separate panel, so `graph-islands` does not count it; a component with one undeclared node, and any undeclared island, still fires at the same WARNING level with the same reason and offenders. Opt-in lint behaviour: with no `cluster` token anywhere the rule, every severity and every output byte are unchanged (`regen_examples.py --check` seeds 0 and 1, `lint --all` and the fixtures compared against the base commit). The node form was chosen over a `DiagramSpec` name list, so a declared name cannot match no node and there is no dangling case to validate. `rule-engine-relayout` keeps the token because it re-emits the node style verbatim. The crossing cap and every other severity are untouched. Tests: `tests/test_islands_cluster_1_25_0.py` (with a Hypothesis property).
+
 ## [1.24.0] - 2026-12-19
 **Theme: the feedback follow-up part 2: callout and fact lint, automatic caption sides, an opt-in foreign-container skirt, six more AWS draw roles, and a band-group box fix.** BEHAVIOUR CHANGES: six AWS services (`acm`, `network_firewall`, `neptune`, `batch`, `aurora`, `fargate`) become draw roles, so `rule-engine-reconcile` now flags one of them that the snapshot has and the diagram does not draw (PR #124); the WARNING rules `callout-duplicates-flow`, `callout-anchor-distance` and `fact-unsourced` are new (PR #126; 0 findings on `examples/` and `tests/fixtures`); a band-group box is now clamped one grid step inside its holding boundary, which changes output only where the box used to overflow the region (PR #123). `Node.label_side="auto"` (PR #125) and `DiagramSpec.skirt_foreign` (PR #127) are opt-in and their defaults are byte-identical. Shipped examples are byte-identical to 1.23.0.
 ### Added

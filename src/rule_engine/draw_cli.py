@@ -425,6 +425,7 @@ def _nodes_from(placed: PlacedDiagram, renderers: dict[str, Any]) -> list[Node]:
             # badge) only for a glyph family shared by two roles on the canvas.
             role=role_of[n.id],
             markers=tuple(getattr(n, "markers", ()) or ()),
+            cluster=getattr(n, "cluster", None),
             label_side=getattr(n, "label_side", "bottom") or "bottom",
         )
         for n in placed.spec.nodes
