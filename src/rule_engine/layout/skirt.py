@@ -1,11 +1,11 @@
-"""Skirt a foreign container with a long horizontal leg (1.24.0, FB-HM-7, opt-in).
+"""Skirt a foreign container with a long horizontal leg (1.24.0, FB-HM-7; default since 1.25.0).
 
 A cross-region lane is allocated beside the source row. The containers are grown
 only after routing, so a lane that was clear when it was allocated can end up
 running through a box that holds neither endpoint (``edge-crosses-container``,
 for example the replication arrow ``l11`` through the passive VPC of the HA
 landscapes). :func:`skirt_foreign_containers` runs on the SETTLED geometry, at
-the end of the finishing stage, only when ``DiagramSpec.skirt_foreign`` is true.
+the end of the finishing stage, unless ``DiagramSpec.skirt_foreign`` is set to false.
 
 For each edge it looks at the interior horizontal legs. A leg that crosses the
 interior of a container holding neither endpoint is tried at a lane

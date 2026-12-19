@@ -517,14 +517,14 @@ class DiagramSpec:
     #: ``layout_warnings``. ``exit-thirds`` still warns on the lint side. Not a
     #: coordinate.
     face_capacity: int = 3
-    #: 1.24.0 (FB-HM-7, opt-in): ``True`` moves a long horizontal leg that runs
+    #: 1.24.0 (FB-HM-7, default since 1.25.0): ``True`` moves a long horizontal leg that runs
     #: through a container holding neither endpoint (``edge-crosses-container``,
     #: for example a cross-region lane through the passive VPC) to a lane above
     #: or below that container, on the settled geometry
     #: (:mod:`rule_engine.layout.skirt`). Kept only when the oracle stays clean
-    #: and ``route_cost`` strictly drops. ``False`` (default) is byte-identical.
+    #: and ``route_cost`` strictly drops. ``False`` opts out and is byte-identical to 1.24.0.
     #: Not a coordinate.
-    skirt_foreign: bool = False
+    skirt_foreign: bool = True
     #: 1.22.0 (opt-in): how a south band wraps its rows. ``"fixed"`` (default)
     #: keeps the 220px column and the column budget of the VPC. ``"caption"``
     #: widens the column pitch to the widest caption in the band (from

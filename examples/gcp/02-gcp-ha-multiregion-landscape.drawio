@@ -27,6 +27,16 @@
             </Array>
           </mxGeometry>
         </mxCell>
+        <mxCell id="l11" value="11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;dashed=1;exitX=1.0256410256410255;exitY=0.5128205128205128;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5128205128205128;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="obj_a" target="obj_b">
+          <mxGeometry x="-0.8154" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1360.00" y="640.00" />
+              <mxPoint x="1360.00" y="1380.00" />
+              <mxPoint x="2500.00" y="1380.00" />
+              <mxPoint x="2500.00" y="640.00" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
         <mxCell id="l12" value="12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;dashed=1;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="queue_a" target="fn_a">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
@@ -167,16 +177,6 @@
               <mxPoint x="-860.00" y="50.00" />
               <mxPoint x="440.00" y="50.00" />
               <mxPoint x="440.00" y="100.00" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="l11" value="11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;dashed=1;exitX=1.0256410256410255;exitY=0.5128205128205128;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5128205128205128;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="boundary-az-b1" source="obj_a" target="obj_b">
-          <mxGeometry x="-0.6571" relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="-220.00" y="100.00" />
-              <mxPoint x="-220.00" y="180.00" />
-              <mxPoint x="940.00" y="180.00" />
-              <mxPoint x="940.00" y="100.00" />
             </Array>
           </mxGeometry>
         </mxCell>
