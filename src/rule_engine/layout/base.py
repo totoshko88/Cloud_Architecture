@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextvars as _contextvars
 import functools as _functools
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -327,6 +328,16 @@ def _validate_skirt_foreign(spec: DiagramSpec) -> None:
         raise SpecError(f"skirt_foreign must be True or False, got {spec.skirt_foreign!r}")
 
 
+def _validate_cluster(node) -> None:
+    """``NodeSpec.cluster`` must be ``None`` or a ``[A-Za-z0-9_]+`` name (1.25.0)."""
+    c = getattr(node, "cluster", None)
+    if c is not None and not re.fullmatch(r"[A-Za-z0-9_]+", str(c)):
+        raise SpecError(
+            f"node {node.id!r} declares invalid cluster {c!r}; "
+            "a cluster name must match [A-Za-z0-9_]+"
+        )
+
+
 def _validate_label_side(node) -> None:
     """``NodeSpec.label_side`` must name one of the four caption sides or ``auto`` (1.23.0, 1.24.0)."""
     if node.label_side not in ("bottom", "top", "right", "left", "auto"):
@@ -475,6 +486,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
 
         _validate_external_side(node, spec)
         _validate_label_side(node)
+        _validate_cluster(node)
 
         # Declared container membership must name a real, leaf, region-matching
         # container (fail-honest — coordinate-free membership, Req 1.3).

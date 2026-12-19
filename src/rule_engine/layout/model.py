@@ -173,6 +173,12 @@ class NodeSpec:
     #: chosen side is kept only where its caption fits the node's container.
     #: Not a coordinate.
     label_side: str = "bottom"
+    #: 1.25.0 (FB-HM6-1, opt-in): names a declared supporting cluster
+    #: (``[A-Za-z0-9_]+``). A component of the drawn graph whose nodes all
+    #: declare a cluster is a deliberate separate panel, so ``graph-islands``
+    #: stays silent for it; an undeclared island still fires. ``None`` (default)
+    #: is byte-identical. Not a coordinate.
+    cluster: str | None = None
 
 
 @dataclass(frozen=True)
