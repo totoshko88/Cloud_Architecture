@@ -128,12 +128,9 @@ _RESOURCE_ICONS_AND_STRUCTURE = {
     "vpn_gateway", "route_table", "ec2_instance", "lambda_function", "rds_instance",
     "s3_bucket", "s3_bucket_with_objects",
 }  # fmt: skip
-#: AWS services with a glyph that no spec can place through ``rule-engine-draw`` or the schema
-#: yet, each deferred for a stated reason (1.23.0 PR4 and 1.24.0 promoted the others, see
-#: tests/test_roles_batch1_1_23_0.py and tests/test_roles_batch2_1_24_0.py):
-#: direct_connect: a VPC-edge link to on-premises that needs a placement decision;
-#: organizations: an organization-level service that needs an organization boundary.
-_SERVICES_NOT_YET_DRAWABLE = {"direct_connect", "organizations"}
+#: AWS services with a glyph that no spec can place through ``rule-engine-draw`` or the schema:
+#: none left (1.25.0 promoted ``direct_connect`` and ``organizations``).
+_SERVICES_NOT_YET_DRAWABLE: set[str] = set()
 
 
 def test_aws_query_roles_outside_draw_roles_are_an_explicit_reviewed_list() -> None:

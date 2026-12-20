@@ -198,6 +198,8 @@ ROLE_SCOPE: dict[str, str] = {
     "cdn": "global",
     "dns": "global",
     "waf": "global",
+    # 1.25.0: an organization-level service has no region or VPC; closest existing tier.
+    "organizations": "global",
 }
 
 

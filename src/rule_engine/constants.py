@@ -182,6 +182,10 @@ EXTENDED_RESOURCE_TYPES: tuple[str, ...] = (
     "batch",
     "aurora",
     "fargate",
+    # 1.25.0: VPC-edge link to on-premises (ROLE_SCOPE network, lane router).
+    "direct_connect",
+    # 1.25.0: organization-level service, drawn as a node outside the account (ROLE_SCOPE global).
+    "organizations",
 )
 
 #: Role aliases: ``alias -> canonical``. Both names are valid ``resource_type`` values and

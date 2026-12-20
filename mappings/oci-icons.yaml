@@ -235,6 +235,12 @@ resources:
     icon_provenance: neutral
     brand_hex: "#333333"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/education/mortarboard.svg"
+  # 1.25.0: organization-level node.
+  organizations:
+    icon_id: oci.organizations
+    brand_hex: "#F80000"
+    stencil: "assets/vendor/oci-stencils/stencils.json#organization"  # Governance - Organization
+    style: "rounded=0;whiteSpace=wrap;html=1;fontFamily=Oracle Sans,Helvetica,Arial,sans-serif;fillColor=#FFFFFF;strokeColor=#F80000;fontColor=#312D2A;fontSize=12;verticalLabelPosition=bottom;verticalAlign=top;align=center"
 
 containers:
   # Container styles follow the official OCI Architecture Diagram Toolkit v24.2

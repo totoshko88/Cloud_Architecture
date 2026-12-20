@@ -80,7 +80,9 @@
             "neptune",
             "batch",
             "aurora",
-            "fargate"
+            "fargate",
+            "direct_connect",
+            "organizations"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }
