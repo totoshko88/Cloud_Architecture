@@ -1,8 +1,8 @@
-"""1.24.0 (FB-HM-7): opt-in ``DiagramSpec.skirt_foreign`` skirts a foreign container.
+"""1.24.0 (FB-HM-7), default since 1.25.0: ``DiagramSpec.skirt_foreign`` skirts a foreign container.
 
 The HA landscape's cross-region replication edge ``l11`` runs through the passive
-VPC (``edge-crosses-container``). With ``skirt_foreign=True`` the finishing stage
-moves that leg to a lane below the container. Default output is unchanged. No
+VPC (``edge-crosses-container``). With ``skirt_foreign=True`` (the default) the finishing stage
+moves that leg to a lane below the container. ``False`` opts out. No
 icon assets are needed: the layout is serialised through the engine's own
 adapter, with no icon resolution.
 """
@@ -88,11 +88,13 @@ def test_skirt_lane_clears_the_vpc_and_keeps_rail_clearance(docs):
     assert pts[-1][0] <= tgt.x - 50
 
 
-def test_default_is_the_explicit_false(docs):
-    plain, _ = docs
+def test_default_is_true_and_false_opts_out(docs):
+    plain, skirted = docs
     spec = _presented(LANDSCAPE_SPEC)
-    assert spec.skirt_foreign is False
-    assert _serialize_candidate(layout(spec, strict=True)) == plain
+    assert spec.skirt_foreign is True
+    assert _serialize_candidate(layout(spec, strict=True)) == skirted
+    off = dataclasses.replace(spec, skirt_foreign=False)
+    assert _serialize_candidate(layout(off, strict=True)) == plain
 
 
 @pytest.mark.parametrize("seed", ["0", "1"])
