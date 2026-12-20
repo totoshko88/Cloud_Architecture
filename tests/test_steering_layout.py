@@ -123,8 +123,7 @@ def test_steering_dir_is_flat():
 
 
 def test_size_budget():
-    # shortcut: the always-on total (diagram-standards.md is still ~150 KB) is only
-    # budgeted once that file is split (research/41 PR C); until then guard these files.
+    # diagram-standards.md is split too (tests/test_steering_standards_split.py budgets it).
     assert _ROOT.stat().st_size <= 52_800  # one row per new rule keeps growing it (1.23.0: +2 rows)
     for path in _DETAIL:
         assert path.stat().st_size <= 32_000, path.name
