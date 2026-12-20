@@ -62,7 +62,7 @@ def test_direct_connect_is_known_to_every_vocabulary() -> None:
     assert lane_of("direct_connect") == LANE_OF["direct_connect"] == "router"
     assert ROLE_SCOPE["direct_connect"] == "network"
     assert reconcile.role_of({"resource_type": "direct_connect"}, "aws") == "direct_connect"
-    assert "direct_connect" not in SERVICE_SCOPE  # scope-placement level is the owner's call
+    assert "direct_connect" in SERVICE_SCOPE  # judged by scope-placement since the owner decision
 
 
 def test_schema_enum_equals_draw_roles() -> None:
