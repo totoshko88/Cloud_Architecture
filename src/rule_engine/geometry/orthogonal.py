@@ -359,7 +359,9 @@ def collapse_collinear(pts: Sequence[Point]) -> list[Point]:
     the middle one is redundant. This also removes a **backtrack** — a point that
     overshoots and returns along the same axis — which is what turns a router's
     ``(1290, 270) → (1290, 410) → (1290, 380)`` overshoot into the one clean run
-    ``(1290, 270) → (1290, 380)``.
+    ``(1290, 270) → (1290, 380)``. A route that doubles back onto an earlier point
+    collapses to that point (``[(0,0),(0,1),(0,0)]`` gives ``[(0,0)]``), so the
+    result is a fixed point of this function.
     """
     out: list[Point] = []
     for p in pts:
@@ -369,6 +371,10 @@ def collapse_collinear(pts: Sequence[Point]) -> list[Point]:
             same_y = abs(a[1] - b[1]) < AXIS_EPS and abs(b[1] - p[1]) < AXIS_EPS
             if same_x or same_y:
                 out[-1] = p
+                # A reversal that lands back on ``a`` leaves a zero-length leg;
+                # drop it now, or a second call would remove it (not idempotent).
+                if leg_axis(a, p) == "0":
+                    out.pop()
                 continue
         if out and leg_axis(out[-1], p) == "0":
             continue  # duplicate point
