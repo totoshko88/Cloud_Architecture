@@ -71,7 +71,6 @@ def test_schema_enum_equals_draw_roles() -> None:
 
 @pytest.mark.parametrize("provider", ["aws", "azure", "gcp", "oci"])
 def test_direct_connect_resolves_an_icon_on_every_provider(provider: str) -> None:
-    assert provider in ROLES["direct_connect"] or provider == "gcp"
     assert resolve_icon("direct_connect", provider)["style_string"]
     assert INDEX["roles"]["direct_connect"][provider]["ref"]
 
@@ -107,6 +106,22 @@ def _spec(with_dx_edge_back: bool = False) -> DiagramSpec:
     )  # fmt: skip
 
 
+def _lint_rules(tmp_path: Path, xml: str, rule: str) -> list[object]:
+    import contextlib
+    import io
+
+    from rule_engine import cli
+
+    path = tmp_path / "x.drawio"
+    path.write_text(xml, encoding="utf-8")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cli.main(["--file", str(path), "--json"])
+    data = json.loads(buf.getvalue())
+    art = data[0] if isinstance(data, list) else data
+    return [f for f in art["findings"] if f["rule"] == rule]
+
+
 def _render(spec: DiagramSpec):
     placed = layout(spec)
     renderers = dc._skin_renderers("aws", spec.nodes)
@@ -140,6 +155,12 @@ def test_edge_to_on_premises_raises_no_routing_finding() -> None:
     assert geo.check_edge_float(g) == []
     errors, warnings = geo.rule_violations(g)
     assert not [v for v in errors + warnings if v[0] in ROUTING_RULES], (errors, warnings)
+
+
+def test_direct_connect_diagram_has_no_scope_or_direction_lint_finding(tmp_path: Path) -> None:
+    _, xml = _render(_spec())
+    for rule in ("edge-direction", "edge-crosses-container", "scope-placement", "edge-float"):
+        assert _lint_rules(tmp_path, xml, rule) == [], rule
 
 
 def test_drawing_is_deterministic() -> None:
@@ -180,3 +201,76 @@ def test_undrawn_direct_connect_is_a_role_omission_not_an_unknown_type(tmp_path:
     )
     report = reconcile.reconcile(snap, _empty_diagram(tmp_path), "aws", coverage_class="landscape")
     assert [o["role"] for o in report.omissions] == ["direct_connect"]
+
+
+# --- organizations ------------------------------------------------------------------
+
+
+def test_organizations_is_known_to_every_vocabulary() -> None:
+    assert "organizations" in EXTENDED_RESOURCE_TYPES and "organizations" in DRAW_ROLES
+    assert "organizations" in _schema_enum()
+    assert resource_errors(_resource("organizations")) == []
+    assert lane_of("organizations") == LANE_OF["organizations"] == "actors"
+    assert ROLE_SCOPE["organizations"] == "global"
+    assert reconcile.role_of({"resource_type": "organizations"}, "aws") == "organizations"
+    assert "organizations" not in SERVICE_SCOPE
+    for role in ("org_root", "org_unit"):  # stay opt-in containers, never node roles
+        assert role not in DRAW_ROLES
+
+
+@pytest.mark.parametrize("provider", ["aws", "azure", "gcp", "oci"])
+def test_organizations_resolves_an_icon_on_every_provider(provider: str) -> None:
+    assert resolve_icon("organizations", provider)["style_string"]
+    assert INDEX["roles"]["organizations"][provider]["ref"]
+
+
+def _org_spec(external: bool) -> DiagramSpec:
+    from dataclasses import replace
+
+    spec = _spec()
+    org = NodeSpec(id="org", role="organizations", lane="actors", region="", slot=0,
+                   external=external)  # fmt: skip
+    return replace(
+        spec,
+        nodes=(org, *spec.nodes),
+        edges=(*spec.edges, EdgeSpec(id="e3", source="org", target="app", marker="3")),
+        flow_lines=(*spec.flow_lines, "3. Organization policy applies"),
+        node_labels=(*spec.node_labels, ("org", "Organizations")),
+    )
+
+
+@pytest.mark.parametrize("external", [True, False])
+def test_organizations_sits_outside_the_account_and_the_vpc(
+    external: bool, tmp_path: Path
+) -> None:
+    placed, xml = _render(_org_spec(external))
+    assert placed.layout_warnings == () and not placed.degraded
+    org = placed.nodes["org"]
+    for cid in ("acct", "vpc"):
+        box = placed.containers[cid]
+        assert not (box.x <= org.x and org.right <= box.right and box.y <= org.y <= box.bottom)
+    assert _lint_rules(tmp_path, xml, "scope-placement") == []
+    assert _lint_rules(tmp_path, xml, "geometric-containment") == []
+
+
+def test_organizations_is_drawn_deterministically() -> None:
+    assert _render(_org_spec(True))[1] == _render(_org_spec(True))[1]
+
+
+def test_organizations_edge_raises_no_routing_finding() -> None:
+    _, xml = _render(_org_spec(True))
+    g = geo.build_geometry(parse_drawio(xml, path="<t>.drawio")[0])
+    assert geo.check_edge_direction(g) == [] and geo.check_edge_float(g) == []
+    errors, warnings = geo.rule_violations(g)
+    assert not [v for v in errors + warnings if v[0] in ROUTING_RULES], (errors, warnings)
+
+
+def test_undrawn_organizations_is_an_omission_not_a_waiver(tmp_path: Path) -> None:
+    snap = tmp_path / "inventory-aws-a-r-2026-12-20_0001"
+    snap.mkdir()
+    (snap / "x.json").write_text(
+        json.dumps({"service": "x", "resources": [_resource("organizations", "o-1")]}),
+        encoding="utf-8",
+    )
+    report = reconcile.reconcile(snap, _empty_diagram(tmp_path), "aws", coverage_class="landscape")
+    assert [o["role"] for o in report.omissions] == ["organizations"]

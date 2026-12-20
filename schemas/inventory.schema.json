@@ -81,7 +81,8 @@
             "batch",
             "aurora",
             "fargate",
-            "direct_connect"
+            "direct_connect",
+            "organizations"
           ]
         },
         { "type": "string", "pattern": "^(external|solution)_[a-z0-9_]+$" }

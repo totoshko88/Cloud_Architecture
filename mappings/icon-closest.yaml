@@ -17,6 +17,7 @@ closest:
     - {role: dns, icon: "Networking-512-color-rgb.svg", services: ["cloud dns", "dns"], exact: "Cloud DNS", status: closest}
     - {role: vpn_gateway, icon: "Networking-512-color-rgb.svg", services: ["cloud vpn", "vpn"], exact: "Cloud VPN", status: closest}
     - {role: direct_connect, icon: "Networking-512-color-rgb.svg", services: ["cloud interconnect", "interconnect"], exact: "Cloud Interconnect", status: closest}
+    - {role: organizations, icon: "ManagementTools-512-color.svg", services: ["resource manager organization", "organization"], exact: "Resource Manager organization", status: closest}
     - {role: transit_gateway, icon: "Networking-512-color-rgb.svg", services: ["network connectivity center"], exact: "Network Connectivity Center", status: closest}
     - {role: waf, icon: "SecurityIdentity-512-color.svg", services: ["cloud armor", "waf"], exact: "Cloud Armor", status: closest}
     - {role: iam, icon: "SecurityIdentity-512-color.svg", services: ["cloud iam", "iam"], exact: "Cloud IAM", status: closest}

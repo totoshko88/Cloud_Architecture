@@ -269,6 +269,13 @@ resources:
     icon_provenance: neutral
     brand_hex: "#333333"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/education/mortarboard.svg"
+  # 1.25.0: organization-level node. No product glyph, so the Management Tools category stands in.
+  organizations:
+    icon_id: gcp-category.organizations
+    icon_provenance: category
+    brand_hex: "#4285F4"
+    style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/gcp-category/Category Icons/Management Tools/SVG/ManagementTools-512-color.svg"
+    badge: ORG  # shares its glyph with the boundary role
 
 containers:
   boundary:

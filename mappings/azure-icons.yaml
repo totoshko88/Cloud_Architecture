@@ -241,6 +241,11 @@ resources:
     icon_provenance: neutral
     brand_hex: "#333333"
     style: "image;html=1;aspect=fixed;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=assets/vendor/education/mortarboard.svg"
+  # 1.25.0: organization-level service (management groups), a node outside the subscription.
+  organizations:
+    icon_id: azure2.management_groups
+    brand_hex: "#0078D4"
+    style: "image;aspect=fixed;html=1;points=[];align=center;verticalLabelPosition=bottom;verticalAlign=top;fontSize=12;image=img/lib/azure2/general/Management_Groups.svg"
 
 containers:
   # Container styles follow Microsoft's published Azure architecture diagrams

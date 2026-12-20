@@ -202,6 +202,8 @@ LANE_OF: dict[str, str] = {
     "fargate": "workers",
     # 1.25.0: VPC-edge link; its other end is the external on-premises lane.
     "direct_connect": "router",
+    # 1.25.0: management-account service, outside the workload account (external lane).
+    "organizations": "actors",
 }
 
 
