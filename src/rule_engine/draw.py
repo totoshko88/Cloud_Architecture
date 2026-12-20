@@ -200,6 +200,8 @@ LANE_OF: dict[str, str] = {
     "batch": "workers",
     "aurora": "data",
     "fargate": "workers",
+    # 1.25.0: VPC-edge link; its other end is the external on-premises lane.
+    "direct_connect": "router",
 }
 
 
