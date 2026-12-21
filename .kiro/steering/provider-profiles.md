@@ -293,6 +293,7 @@ clusters are deliberately not listed; edit the YAML together with these tables.
 | Route 53 | `dns` | **Global** | Global DNS |
 | WAF | `waf` | **Global/Regional** | Attached to CloudFront or ALB |
 | ALB/NLB | `lb` | **VPC** | Requires subnets |
+| Direct Connect | `direct_connect` | **VPC** | Drawn at the network edge; `scope-placement` expects it inside a drawn VPC |
 | EventBridge | — | **Regional** | Event bus; accessed via endpoints |
 | Glue | — | **Regional** | Catalog/ETL; VPC connection optional |
 | Athena | — | **Regional** | Serverless query; accessed via endpoints |
@@ -310,6 +311,7 @@ clusters are deliberately not listed; edit the YAML together with these tables.
 | AKS (nodes) | `managed_k8s` | **VNet** | Nodes in subnet |
 | Azure SQL DB | `managed_sql` | **Regional** | VNet service endpoint optional |
 | Application Gateway | `lb` | **VNet** | Requires subnet |
+| ExpressRoute | `direct_connect` | **VNet** | Drawn at the network edge; `scope-placement` expects it inside a drawn VNet |
 | Functions | `serverless_fn` | **Regional** | VNet integration optional |
 | Blob Storage | `object_store` | **Regional** | Private endpoint optional |
 | Service Bus | `message_queue` | **Regional** | Private endpoint optional |
@@ -327,6 +329,7 @@ clusters are deliberately not listed; edit the YAML together with these tables.
 | Service | `resource_type` | Scope | Notes |
 | --- | --- | --- | --- |
 | Compute Engine | `compute_instance` | **VPC** | Requires subnet |
+| Cloud Interconnect | `direct_connect` | **VPC** | Drawn at the network edge; `scope-placement` expects it inside a drawn VPC |
 | GKE (nodes) | `managed_k8s` | **VPC** | Nodes in subnet |
 | Cloud SQL | `managed_sql` | **VPC** | Private IP in VPC |
 | Cloud Functions | `serverless_fn` | **Regional** | VPC connector optional |
@@ -355,6 +358,7 @@ clusters are deliberately not listed; edit the YAML together with these tables.
 | Vault | `secrets_store` | **Regional** | Accessed via endpoints |
 | OCI Generative AI | `llm_platform` | **Regional** | Managed AI service |
 | Load Balancer | `lb` | **VCN** | Requires subnets |
+| FastConnect | `direct_connect` | **VCN** | Drawn at the network edge; `scope-placement` expects it inside a drawn VCN |
 | Events | — | **Regional** | Event rules; accessed via endpoints |
 | Monitoring | — | **Regional** | Metrics and alarms |
 | Resource Manager | — | **Regional** | Terraform stacks; not a data-flow node |

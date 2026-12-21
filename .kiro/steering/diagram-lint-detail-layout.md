@@ -327,7 +327,7 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
   **Provider-aware role scope (1.13.0).** Before 1.13.0 the two
   provider-DEPENDENT cases (`regional-in-vpc`, `vpc-scoped-outside-vpc`) fired
   only from an explicit `scope=` token, because `ROLE_SCOPE` is provider-agnostic
-  (it cannot know Azure SQL DB is regional while AWS RDS is VPC-scoped), so an S3
+  (Azure SQL DB is regional, AWS RDS VPC-scoped), so an S3
   bucket drawn inside a VPC linted clean. They now also fire from the node's
   ROLE when the diagram title names exactly one provider, judged against
   `profiles/service-scope.yaml` — the machine-readable form of the Service Scope
@@ -335,18 +335,17 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
 
   | Provider | `network` (must be inside a drawn VPC) | `outside_vpc` (never inside a VPC) |
   | --- | --- | --- |
-  | aws | compute_instance, managed_sql, cache, lb | object_store, message_queue, secrets_store, llm_platform |
-  | azure | compute_instance, lb | managed_sql, object_store, message_queue, secrets_store, llm_platform |
-  | gcp | compute_instance, managed_sql | serverless_fn, object_store, message_queue, secrets_store, llm_platform |
-  | oci | compute_instance, managed_sql, lb | object_store, message_queue, secrets_store, llm_platform |
+  | aws | compute_instance, managed_sql, cache, lb, direct_connect | object_store, message_queue, secrets_store, llm_platform |
+  | azure | compute_instance, lb, direct_connect | managed_sql, object_store, message_queue, secrets_store, llm_platform |
+  | gcp | compute_instance, managed_sql, direct_connect | serverless_fn, object_store, message_queue, secrets_store, llm_platform |
+  | oci | compute_instance, managed_sql, lb, direct_connect | object_store, message_queue, secrets_store, llm_platform |
 
   Precision first: `serverless_fn` on aws / azure / oci (VPC attachment is
   optional), `file_system` (EFS sits correctly in the regional column) and
   `managed_k8s` (a cluster node is a regional control plane plus VPC workers)
   are not listed; `generic` and `kubernetes` have no row; a multi-cloud or unknown title
-  is not judged by role; an icon that reverse-maps to several roles with
-  disagreeing provider scope is not judged. An explicit `scope=` token still
-  wins over the table.
+  is not role-judged; an icon that reverse-maps to several roles with
+  disagreeing provider scope is not judged. An explicit `scope=` wins.
 
 - **`graph-islands` (WARNING)** — *New in 1.10.12 (WS5, C3). Topology-enforced,
   landscape only.* A landscape exists to show how everything relates at once;

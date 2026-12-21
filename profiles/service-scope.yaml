@@ -24,14 +24,14 @@
 #     `global-in-region` case already).
 # `generic` and `kubernetes` have no rows: their nodes are never judged by role.
 aws:
-  network: [compute_instance, managed_sql, cache, lb]
+  network: [compute_instance, managed_sql, cache, lb, direct_connect]
   outside_vpc: [object_store, message_queue, secrets_store, llm_platform]
 azure:
-  network: [compute_instance, lb]
+  network: [compute_instance, lb, direct_connect]
   outside_vpc: [managed_sql, object_store, message_queue, secrets_store, llm_platform]
 gcp:
-  network: [compute_instance, managed_sql]
+  network: [compute_instance, managed_sql, direct_connect]
   outside_vpc: [serverless_fn, object_store, message_queue, secrets_store, llm_platform]
 oci:
-  network: [compute_instance, managed_sql, lb]
+  network: [compute_instance, managed_sql, lb, direct_connect]
   outside_vpc: [object_store, message_queue, secrets_store, llm_platform]
