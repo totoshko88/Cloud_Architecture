@@ -7,8 +7,8 @@ latest released minor version. Older versions are not patched retroactively.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.24.x  | :white_check_mark: |
-| < 1.24  | :x:                |
+| 1.25.x  | :white_check_mark: |
+| < 1.25  | :x:                |
 
 ## Reporting a Vulnerability
 
