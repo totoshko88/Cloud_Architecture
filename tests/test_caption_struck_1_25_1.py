@@ -11,14 +11,12 @@ import os
 import sys
 
 import pytest
-
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 
 from engine_example_common import ExampleSkin, build  # noqa: E402
-
 from rule_engine import geometry as geo  # noqa: E402
 from rule_engine.diagram_layout import image_icon  # noqa: E402
 from rule_engine.drawio_model import parse_drawio  # noqa: E402
@@ -43,7 +41,10 @@ _REGION_CAPTION = "Region eu-central-1 with a long caption"
 def _skin(n: int = 2, caption: str = "Knowledge", group: str = _GROUP) -> ExampleSkin:
     """account ⊃ region; the region's first child is a band group."""
     ids = [f"m{i}" for i in range(n)]
-    nodes = tuple(NodeSpec(i, "llm_platform", "data", "a", k, container="region-a", scope="regional") for k, i in enumerate(ids))
+    nodes = tuple(
+        NodeSpec(i, "llm_platform", "data", "a", k, container="region-a", scope="regional")
+        for k, i in enumerate(ids)
+    )
     containers = (
         ContainerSpec(id="acct", kind="account", region="", parent=None, label_key="a"),
         ContainerSpec(id="region-a", kind="region", region="a", parent="acct", label_key="r"),

@@ -899,7 +899,9 @@ def check_container_caption_struck(geo: DiagramGeometry) -> list[tuple[str, str]
                 caps.append((cid, rect))
     for gid, gbox in geo.group_boxes.items():
         owners[gid] = gbox
-        rect = container_caption_rect(geo.group_labels.get(gid, ""), geo.group_styles.get(gid), gbox)
+        rect = container_caption_rect(
+            geo.group_labels.get(gid, ""), geo.group_styles.get(gid), gbox
+        )
         if rect is not None:
             caps.append((gid, Box(gid, rect.x, rect.y, rect.w, group_caption_band(gid))))
     eps = 0.5
