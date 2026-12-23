@@ -25,7 +25,8 @@ Candidates that cut fewer captions, cross no node icon or caption and lie
 inside the innermost container holding both ends are ordered by
 ``(caption cuts, length, vertical x, rows)`` and the first one the full oracle
 accepts is kept: no routing error, warning, crossing, rail, own-caption cut or
-finding the diagram did not already have (:class:`caption_routing._Score`).
+finding the diagram did not already have (:class:`caption_routing._Score`),
+and no border ride at the lint reach.
 
 Pure and deterministic: edges by id, candidates by a total order, no
 dependence on dict or set order. Edges in ``frozen`` are never moved. A diagram
@@ -46,6 +47,7 @@ from rule_engine.geometry import (
     DiagramGeometry,
     EdgeGeom,
     check_edge_crosses_container_label,
+    check_edge_on_container_border,
     collapse_collinear,
     contact_faces,
     edge_polyline,
@@ -60,7 +62,7 @@ Point = tuple[float, float]
 #: Grid steps either side of a cut leg tried by the leg shift.
 _SHIFT_STEPS = 60
 #: Candidates per edge that reach the full oracle.
-_ORACLE_BUDGET = 12
+_ORACLE_BUDGET = 40
 #: Repair passes over one edge (a second cut may need its own move).
 _MAX_PASSES = 3
 #: Head-on stub out of / into a face (two grid steps).
@@ -350,8 +352,13 @@ def _acceptable(sc: _cr._Score, base: _cr._Score, removed: int) -> bool:
 def _best_move(
     work: DiagramGeometry, e: EdgeGeom, base: _cr._Score, base_findings: frozenset, cuts: int
 ) -> tuple[DiagramGeometry, Route] | None:
+    rides = set(check_edge_on_container_border(replace(work, edges=[e])))
     for v, cand in _candidates(work, e, cuts)[:_ORACLE_BUDGET]:
         route = _route(v, cand)
+        moved_e = replace(v, points=list(route[2]))
+        # The lint reach (one grid step), stricter than the solver's 4px.
+        if set(check_edge_on_container_border(replace(work, edges=[moved_e]))) - rides:
+            continue
         trial = _cr._with_route(work, e.id, route)
         removed = cuts - len(caption_cuts(trial, next(o for o in trial.edges if o.id == e.id)))
         if not _acceptable(_cr._score(trial), base, removed):
