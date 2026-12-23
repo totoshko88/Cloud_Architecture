@@ -197,12 +197,30 @@ _FURNITURE_STROKE = {
 }
 
 
+_HEX_COLOR_RE = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
+
+#: Named Skin presets (opt-in; the default Skin is unchanged). ``soft``: Flow and
+#: Legend boxes with no border, a light grey fill and dark grey text
+#: (#232F3E on #F2F3F3 is about 11.5:1, above the 4.5:1 text-contrast floor).
+#: Sizing is untouched: only style tokens change.
+SKIN_PRESETS: dict[str, dict[str, str]] = {
+    "soft": {
+        "furniture_stroke": "none",
+        "furniture_fill": "#F2F3F3",
+        "furniture_font_color": "#232F3E",
+    },
+}
+
+
 @dataclass(frozen=True)
 class Skin:
     """Presentation-only style choices. Defaults reproduce 1.10.12 exactly.
 
     - ``furniture_stroke``: border of the Flow/Legend boxes
       (``black`` default | ``light`` | ``none`` | an explicit ``#RRGGBB``).
+    - ``furniture_fill`` / ``furniture_font_color``: fill and text colour of the
+      Flow/Legend boxes (defaults keep the legacy style). ``Skin.preset("soft")``
+      sets a borderless light grey box with dark grey text.
     - ``edge_stroke``: edge line colour. ``None`` (default) emits NO
       ``strokeColor`` token, byte-identical to today (draw.io default black);
       a hex adds ``strokeColor=<hex>`` to every edge.
@@ -237,6 +255,42 @@ class Skin:
     #: caption size from the style, so caption checks see the larger text; the
     #: layout's caption band is NOT resized (author the spacing for it).
     label_px: float | None = None
+    #: Fill of the Flow / Legend boxes (``#RGB`` / ``#RRGGBB``). The default
+    #: ``#FFFFFF`` is the legacy fill, byte for byte. A bad value is a SpecError.
+    furniture_fill: str = "#FFFFFF"
+    #: Text colour of the Flow / Legend boxes. ``None`` (default) emits no
+    #: ``fontColor`` token (draw.io black), byte for byte; a hex adds one.
+    furniture_font_color: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.furniture_fill == "#FFFFFF" and self.furniture_font_color is None:
+            return  # defaults: valid, and DEFAULT_SKIN is built at import time
+        from rule_engine.layout.base import SpecError
+
+        for name, val in (
+            ("furniture_fill", self.furniture_fill),
+            ("furniture_font_color", self.furniture_font_color),
+        ):
+            if val is None and name == "furniture_font_color":
+                continue
+            if not isinstance(val, str) or not _HEX_COLOR_RE.fullmatch(val):
+                raise SpecError(f"Skin.{name} must be a #RGB or #RRGGBB colour, got {val!r}")
+
+    @classmethod
+    def preset(cls, name: str) -> Skin:
+        """A named Skin preset (see :data:`SKIN_PRESETS`); unknown name is a SpecError."""
+        if name not in SKIN_PRESETS:
+            from rule_engine.layout.base import SpecError
+
+            raise SpecError(
+                f"unknown Skin preset {name!r}; known: {', '.join(sorted(SKIN_PRESETS))}"
+            )
+        p = SKIN_PRESETS[name]
+        return cls(
+            furniture_stroke=p["furniture_stroke"],
+            furniture_fill=p["furniture_fill"],
+            furniture_font_color=p["furniture_font_color"],
+        )
 
     def furniture_stroke_hex(self) -> str:
         """The resolved stroke colour token for a furniture box style."""
@@ -2781,6 +2835,10 @@ def text_cell(
     # preserving token order (fillColor and spacing are untouched).
     if skin is not None and skin.furniture_stroke != "black":
         style = style.replace("strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}")
+    if skin is not None and skin.furniture_fill != "#FFFFFF":
+        style = style.replace("fillColor=#FFFFFF", f"fillColor={skin.furniture_fill}", 1)
+    if skin is not None and skin.furniture_font_color is not None:
+        style = style.replace("fillColor=", f"fontColor={skin.furniture_font_color};fillColor=", 1)
     return (
         f'        <mxCell id="{cid}" value="{value}" style="{_style_attr(style)}" '
         f'vertex="1" parent="1">\n'
