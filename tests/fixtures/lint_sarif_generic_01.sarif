@@ -440,6 +440,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "edge-pair-double-cross",
+              "name": "edge-pair-double-cross",
+              "shortDescription": {
+                "text": "Two edges whose routes cross 2 or more times (segments_cross on every segment pair), a structural smell no single re-route removes."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "edge-protocol",
               "name": "edge-protocol",
               "shortDescription": {

@@ -253,16 +253,10 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
   28 edges (1.00 × E). A `flow` diagram stays WARNING-only — its ≤ 12-node cap
   already bounds the damage.
 
-- **`edge-pair-double-cross` (WARNING)** — *New in 1.26.0. Geometry-enforced.*
-  `edge-crossing-excess` is an aggregate cap and `edge-crossing-avoidable` one
-  legal swap; neither names a pair that crosses the SAME other edge twice (a
-  structural smell: the two edges share a node and their exit/entry faces
-  interleave, so no single-edge re-route removes it). For every pair of routable
-  edges the rule counts strict H/V crossings with `segments_cross`, the count
-  `route_cost` sums; a pair at 2 or more is reported. Reason
-  `double-cross:<a>x<b>=<n>,...`, offenders = both ids of each pair, ids sorted,
-  so the result is independent of declaration order. Lint-only (NOT in
-  `rule_violations` / the solver oracle). Advisory (WARNING) on both classes.
+- **`edge-pair-double-cross` (WARNING)** — *New in 1.26.0.* Counts strict H/V
+  crossings per edge pair with `segments_cross` (the `route_cost` count); a pair
+  at 2+ shares a node whose exit/entry faces interleave, which no single re-route
+  removes. Offenders = both ids, sorted. Lint-only, both classes.
 - **`edge-crossing-avoidable` (WARNING)** — *New in 1.10.12 (WS3, C7).
   Geometry-enforced.* The directional contract leaves an edge up to four legal
   face pairs (exit right/bottom × entry left/top); choosing among them by a
