@@ -246,5 +246,5 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
   while a region was sized with a 60px top pad, so the group's top border landed 12px under
   the Region top (5 of 10 Hypermark diagrams). A border on the rectangle's top or bottom edge
   does not count; only top-aligned captions are judged. `layout.place.size_containers` now
-  reserves the group offset (top pad 88 when a group starts the container), so engine output
+  reserves the group offset (top pad 90 when a group starts the container), so engine output
   never trips it. Reason `caption-struck:<n>`; offenders = border owners and struck boxes.
