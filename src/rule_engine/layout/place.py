@@ -596,6 +596,37 @@ def place_nodes(spec: DiagramSpec) -> dict[str, Box]:
     return placed
 
 
+#: Offset of a band-group box above its first member row
+#: (``diagram_layout._BAND_GROUP_PAD + _BAND_GROUP_CAPTION``).
+_BAND_GROUP_TOP_OFFSET = 48
+
+
+def _band_group_top_pad(
+    cid: str,
+    leaf_nodes: dict,
+    placed: dict[str, Box],
+    band_groups: tuple,
+    y0: float,
+) -> int:
+    """Top pad a container needs so a band group's top border clears its caption.
+
+    ``band_group_cells`` draws a group box ``_BAND_GROUP_TOP_OFFSET`` above its
+    first member row. With the default top pad (60) a group that starts the
+    container lands 12px below the container top, inside the caption strip. The
+    pad returned keeps the group top one grid step below the caption strip:
+    ``(y0 - group_top) + CONTAINER_LABEL_BAND + GRID`` (88 when the group starts
+    at the first row). Returns 0 when no group has a member directly in ``cid``,
+    so a spec without band groups is unchanged."""
+    mine = set(leaf_nodes.get(cid, ()))
+    need = 0
+    for _caption, members in band_groups:
+        ys = [placed[m].y for m in members if m in mine and m in placed]
+        if ys:
+            group_top = min(ys) - _BAND_GROUP_TOP_OFFSET
+            need = max(need, int(y0 - group_top) + CONTAINER_LABEL_BAND + GRID)
+    return need
+
+
 def size_containers(
     placed: dict[str, Box],
     spec: DiagramSpec,
@@ -655,6 +686,7 @@ def size_containers(
     # the caption sliver widening (FB-HM-10) stays off for the whole diagram.
     widen = not any(getattr(c, "fit_content", False) for c in spec.containers)
 
+    band_groups = tuple(getattr(spec, "band_groups", ()) or ())
     boxes: dict[str, Box] = {}
 
     def _size(cid: str) -> Box:
@@ -670,6 +702,7 @@ def size_containers(
         top = pad + CONTAINER_LABEL_BAND  # reserve the caption strip (see below)
         if cid in lane_containers:
             top += TOP_LANE
+        top = max(top, _band_group_top_pad(cid, leaf_nodes, placed, band_groups, y0))
         box = Box(cid, x0 - pad, y0 - top, (x1 - x0) + 2 * pad, (y1 - y0) + top + pad)
         members = bands.get(cid)
         if members and pitch and not child_containers.get(cid):
