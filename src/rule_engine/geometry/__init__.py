@@ -197,6 +197,7 @@ from rule_engine.geometry.markers import (
     check_marker_on_edge,
     check_marker_on_group_border,
     check_text_label_on_container_border,
+    check_text_label_on_container_caption,
     marker_anchor,
     marker_anchors,
     near_source_label_pos,

@@ -4097,11 +4097,16 @@ def _check_marker_on_container_caption(a: Artifact):
     from rule_engine import geometry as _geo
 
     findings = _geo.check_marker_on_container_caption(geo)
-    if not findings:
+    # 1.26.0 (PR-D 1b-D): a text edge label (``read-only``) on a container or
+    # group caption is the same defect; it is always a WARNING.
+    texts = _geo.check_text_label_on_container_caption(geo)
+    if not findings and not texts:
         return False
-    sev = Severity.ERROR if _is_network_component_or_flow(a) else None
+    sev = Severity.ERROR if findings and _is_network_component_or_flow(a) else None
     return RuleHit(
-        offenders=_offender_ids(findings), reason="marker-on-container-caption", severity=sev
+        offenders=_offender_ids(sorted(set(findings) | set(texts))),
+        reason="marker-on-container-caption" if findings else "text-label-on-container-caption",
+        severity=sev,
     )
 
 
