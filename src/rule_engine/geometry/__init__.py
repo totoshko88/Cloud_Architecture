@@ -263,6 +263,8 @@ from rule_engine.geometry.violations import (
     cross_band_edge_count,
     cross_band_edge_ids,
     edge_crossing_stats,
+    edge_pair_double_crossings,
+    polyline_crossing_count,
     route_cost,
     rule_violations,
 )

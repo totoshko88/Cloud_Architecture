@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Added
+- **WARNING rule `edge-pair-double-cross` (PR-C; `research/50` option 2-A).** Two edges whose routes cross two or more times (`segments_cross` on every segment pair, the count `route_cost` sums). Reason `double-cross:<a>x<b>=<n>,...`, offenders both ids, geometry only, lint-only (not in `rule_violations` or the solver oracle). New helpers `geometry.polyline_crossing_count` and `geometry.edge_pair_double_crossings`. Baseline on base main: 0 pairs on the 17 `examples/` diagrams, 2 pairs in one fixture (`tests/fixtures/drawio/quick-1.10.0/02-quick-partner-data-landscape.drawio`), so shipped lint output is unchanged. Tests: `tests/test_edge_pair_double_cross.py`.
+
 ## [1.25.0] - 2026-12-21
 **Theme: the 1.24.0 deferred items: a declared cluster for graph-islands, `direct_connect` and `organizations` draw roles, a foreign-container skirt on by default, an idempotent `collapse_collinear`, and the steering split.** BEHAVIOUR CHANGES: `DiagramSpec.skirt_foreign` now defaults to `True` (PR #130) and `collapse_collinear` is now idempotent (PR #133); each regenerates the same 4 HA multiregion landscape goldens (`examples/{aws,azure,gcp,oci}/02-*-ha-multiregion-landscape.drawio` and PNGs), no other example changes. `direct_connect` and `organizations` become draw roles (PR #132), so `rule-engine-reconcile` now flags one the snapshot has and the diagram does not draw. `scope-placement` now treats `direct_connect` as a network role (PR #135): a Direct Connect / ExpressRoute node drawn outside every network boundary is `vpc-scoped-outside-vpc` (ERROR on a network or landscape diagram, WARNING otherwise) when the title names one provider; `examples/` and `tests/fixtures` lint results are unchanged. `NodeSpec.cluster` (PR #129) is opt-in. Steering splits (PRs #131, #134) are docs only.
 ### Fixed
