@@ -139,9 +139,9 @@ EDGE_STROKE_WIDTH = 1.5
 #: 1.13.0). G33 (1.11.0) skipped all three at >= 20 nodes; that gate is gone:
 #: the planners carry a work budget (``caption_routing._ADMISSIBLE_BUDGET``) and
 #: the result is kept only when it is no worse (:func:`_no_worse`). When the
-#: full plan fails that guard, ``_FINISH_PASSES[1:]`` (crossing + collinear,
+#: full plan fails that guard, ``_FINISH_PASSES[1:]`` (crossing, collinear, band caption,
 #: the caption plan dropped) is tried under the same guard.
-_FINISH_PASSES = ("caption", "crossing", "collinear")
+_FINISH_PASSES = ("caption", "crossing", "collinear", "bandcaption")
 
 #: Standard node label style suffix (label sits directly under the icon). The
 #: label font is held at ``MIN_FONT_SIZE`` so node captions clear the 12px floor.
@@ -3631,6 +3631,7 @@ def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):
     ``passes``: which of :data:`_FINISH_PASSES` to plan (FEAT-004); each pass
     plans on the result of the previous one it runs.
     Function-local imports: geometry imports this module."""
+    from rule_engine.band_caption_repair import plan_band_caption_repair_geo
     from rule_engine.caption_routing import CaptionPlan, admissible_budget, plan_caption_safe_geo
     from rule_engine.collinear_repair import plan_collinear_shift_geo
     from rule_engine.crossing_repair import plan_crossing_repair_geo
@@ -3659,11 +3660,16 @@ def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):
     # caption strike an earlier pass removed.
     if "collinear" in passes:
         with admissible_budget():
-            collinear, _ = plan_collinear_shift_geo(work, **kw)
-    if not crossing.routes and not collinear.routes:
+            collinear, work = plan_collinear_shift_geo(work, **kw)
+    # 1.26.0 (PR-D 1b-B): band mode only (a no-op without a ``bandgroup-*``
+    # box). Last, so a move it keeps adds no crossing to the final result.
+    bandcap = empty
+    if "bandcaption" in passes:
+        bandcap, _ = plan_band_caption_repair_geo(work, **kw)
+    if not crossing.routes and not collinear.routes and not bandcap.routes:
         return caption
     return CaptionPlan(
-        routes={**caption.routes, **crossing.routes, **collinear.routes},
+        routes={**caption.routes, **crossing.routes, **collinear.routes, **bandcap.routes},
         containers={**caption.containers, **crossing.containers, **collinear.containers},
         text_dx=caption.text_dx + crossing.text_dx + collinear.text_dx,
         wraps=dict(caption.wraps),

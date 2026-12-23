@@ -8,7 +8,11 @@ from dataclasses import replace
 
 from rule_engine import text_metrics as _tm
 from rule_engine.diagram_layout import COL_STEP
-from rule_engine.geometry.captions import container_caption_geom, node_caption_box
+from rule_engine.geometry.captions import (
+    container_caption_geom,
+    group_caption_band,
+    node_caption_box,
+)
 from rule_engine.geometry.model import (
     CAPTION_LINE_H,
     GRID,
@@ -199,6 +203,121 @@ def text_label_boxes(geo: DiagramGeometry) -> dict[str, Box]:
         w = max(_tm.caption_text_width(e.label.strip(), font_px=e.font_px), float(GRID))
         h = _tm.scaled(CAPTION_LINE_H, e.font_px)
         out[e.id] = Box(e.id, anchor[0] - w / 2.0, anchor[1] - h / 2.0, w, h)
+    return out
+
+
+def _all_caption_boxes(geo: DiagramGeometry) -> list[tuple[str, Box]]:
+    """``(container_or_group_id, caption box)`` for every Boundary container
+    (``<id>``) and every decorative group (``group:<id>``), in sorted id order."""
+    out: list[tuple[str, Box]] = []
+    for cid in sorted(geo.containers):
+        cap, _ext = container_caption_geom(
+            geo.container_labels.get(cid, ""), geo.container_styles.get(cid), geo.containers[cid]
+        )
+        out.append((cid, cap))
+    for gid in sorted(geo.group_boxes):
+        cap, _ext = container_caption_geom(
+            geo.group_labels.get(gid, ""),
+            geo.group_styles.get(gid),
+            geo.group_boxes[gid],
+            group_caption_band(gid),
+        )
+        out.append((f"group:{gid}", cap))
+    return out
+
+
+def _boxes_overlap(a: Box, b: Box) -> bool:
+    return (
+        a.x < b.right - AXIS_EPS
+        and b.x < a.right - AXIS_EPS
+        and a.y < b.bottom - AXIS_EPS
+        and b.y < a.bottom - AXIS_EPS
+    )
+
+
+def check_text_label_on_container_caption(geo: DiagramGeometry) -> list[tuple[str, str]]:
+    """Return ``(edge_id, container_or_group_id)`` for a NON-numeric text edge
+    label (``read-only``, ``peering``) whose centred text box
+    (:func:`text_label_boxes`) overlaps a Boundary container's or a
+    ``flowgroup-*`` / ``bandgroup-*`` box's caption (PR-D 1b-D, 1.26.0). The
+    text sibling of :func:`check_marker_on_container_caption`, which judges
+    numeric markers only. Lint-only; a group is reported as ``group:<id>``."""
+    caps = _all_caption_boxes(geo)
+    out: list[tuple[str, str]] = []
+    for eid, b in sorted(text_label_boxes(geo).items()):
+        for cid, cap in caps:
+            if _boxes_overlap(b, cap):
+                out.append((eid, cid))
+    return sorted(set(out))
+
+
+#: Slide step for a text label: finer than a marker's, since a text box is
+#: several grid steps wide and a coarse step jumps past the one clear spot.
+TEXT_LABEL_NUDGE_STEP = 0.05
+
+
+def _slide_text_labels_off_captions(
+    geo: DiagramGeometry, step: float = TEXT_LABEL_NUDGE_STEP
+) -> dict[str, float]:
+    """``{edge_id: new_label_pos}`` for text labels sitting on a caption.
+
+    Like marker phase 4 for numbers: a label whose text box overlaps a container
+    or group caption slides along its own edge, nearest first (toward the source
+    before the target), to the first position whose box clears every caption and
+    every node footprint. A label already clear is never moved, so a diagram
+    without such a label returns ``{}``."""
+    labels = text_label_boxes(geo)
+    if not labels:
+        return {}
+    caps = [c for _cid, c in _all_caption_boxes(geo)]
+    if not any(_boxes_overlap(b, c) for b in labels.values() for c in caps):
+        return {}
+    obstacles: list[Box] = []
+    for nid in sorted(geo.nodes):
+        box = geo.nodes[nid]
+        obstacles.append(box)
+        obstacles.append(node_caption_box(box, geo.node_labels.get(nid, "")))
+    edges = {e.id: e for e in _text_label_edges(geo)}
+    border_hits = set(check_text_label_on_container_border(geo))
+    out: dict[str, float] = {}
+    for eid in sorted(labels):
+        b = labels[eid]
+        if not any(_boxes_overlap(b, c) for c in caps):
+            continue
+        e = edges[eid]
+        contacts = _edge_contacts(geo, e)
+        if contacts is None:
+            continue
+        poly = [contacts[0]] + [(p[0], p[1]) for p in e.points] + [contacts[1]]
+        start = e.label_pos if e.label_pos is not None else 0.0
+        borders = {f for f in border_hits if f[0] == eid}
+        tried: set[float] = set()
+        for k in range(1, int(2 * _MARKER_SLIDE_LIMIT / step) + 2):
+            done = False
+            for sgn in (-1.0, 1.0):
+                cpos = round(start + sgn * k * step, 6)
+                if abs(cpos) > _MARKER_SLIDE_LIMIT + 1e-9 or cpos in tried:
+                    continue
+                tried.add(cpos)
+                anchor = marker_anchor(poly, cpos)
+                if anchor is None:
+                    continue
+                cand = Box(eid, anchor[0] - b.w / 2.0, anchor[1] - b.h / 2.0, b.w, b.h)
+                if any(_boxes_overlap(cand, o) for o in caps + obstacles):
+                    continue
+                moved = replace(
+                    geo,
+                    edges=[replace(o, label_pos=cpos) if o.id == eid else o for o in geo.edges],
+                )
+                if {
+                    f for f in check_text_label_on_container_border(moved) if f[0] == eid
+                } - borders:
+                    continue  # never slide a label onto a container border
+                out[eid] = round(cpos, 4)
+                done = True
+                break
+            if done:
+                break
     return out
 
 
@@ -792,9 +911,10 @@ def resolve_marker_collisions(
     Only edges that actually move appear in the result; re-running on an
     already-separated diagram returns ``{}`` (idempotent).
     """
+    text_moves = _slide_text_labels_off_captions(geo)
     markers = _marker_edges(geo)
     if not markers:
-        return {}
+        return text_moves
     by_id = {e.id: e for e in markers}
     contacts = {e.id: _edge_contacts(geo, e) for e in markers}
 
@@ -935,4 +1055,5 @@ def resolve_marker_collisions(
         on_container_caption,
     )
 
-    return {eid: round(pos[eid], 4) for eid in by_id if abs(pos[eid] - base[eid]) > 1e-9}
+    moved = {eid: round(pos[eid], 4) for eid in by_id if abs(pos[eid] - base[eid]) > 1e-9}
+    return {**text_moves, **moved}
