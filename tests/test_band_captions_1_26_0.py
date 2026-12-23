@@ -55,9 +55,7 @@ def _group(gid: str, caption: str, x: int, y: int, w: int, h: int) -> str:
 
 
 def _edge(eid, src, tgt, exit_, entry, pts, label="1", label_x=None) -> str:
-    style = (
-        f"{_EDGE}exitX={exit_[0]};exitY={exit_[1]};entryX={entry[0]};entryY={entry[1]};"
-    )
+    style = f"{_EDGE}exitX={exit_[0]};exitY={exit_[1]};entryX={entry[0]};entryY={entry[1]};"
     points = "".join(f'<mxPoint x="{x}" y="{y}"/>' for x, y in pts)
     xattr = f' x="{label_x}"' if label_x is not None else ""
     return (

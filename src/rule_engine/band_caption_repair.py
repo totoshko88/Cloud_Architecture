@@ -136,7 +136,10 @@ def _holder(geo: DiagramGeometry, e: EdgeGeom) -> Box | None:
         c = geo.containers[cid]
         if cid.startswith("bandgroup-"):
             continue
-        if all(c.x <= b.x and b.right <= c.right and c.y <= b.y and b.bottom <= c.bottom for b in (s, t)):
+        if all(
+            c.x <= b.x and b.right <= c.right and c.y <= b.y and b.bottom <= c.bottom
+            for b in (s, t)
+        ):
             if best is None or c.w * c.h < best.w * best.h:
                 best = c
     return best
@@ -314,7 +317,11 @@ def _candidates(geo: DiagramGeometry, e: EdgeGeom, cuts: int) -> list[Cand]:
             continue
         # Interior legs must not run through either endpoint's own icon.
         inner = cand[1:-1]
-        if any(segment_crosses_box(a, b, n) for a, b in zip(inner, inner[1:]) for n in ends):
+        if any(
+            segment_crosses_box(a, b, n)
+            for a, b in zip(inner, inner[1:], strict=False)
+            for n in ends
+        ):
             continue
         if len(caption_cuts(geo, replace(v, points=list(cand[1:-1])))) >= cuts:
             continue

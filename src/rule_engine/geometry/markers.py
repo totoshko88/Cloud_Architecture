@@ -309,7 +309,9 @@ def _slide_text_labels_off_captions(
                     geo,
                     edges=[replace(o, label_pos=cpos) if o.id == eid else o for o in geo.edges],
                 )
-                if {f for f in check_text_label_on_container_border(moved) if f[0] == eid} - borders:
+                if {
+                    f for f in check_text_label_on_container_border(moved) if f[0] == eid
+                } - borders:
                     continue  # never slide a label onto a container border
                 out[eid] = round(cpos, 4)
                 done = True

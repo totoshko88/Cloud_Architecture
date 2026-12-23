@@ -3631,8 +3631,8 @@ def _plan_core(text: str, frozen: AbstractSet[str], passes: Sequence[str]):
     ``passes``: which of :data:`_FINISH_PASSES` to plan (FEAT-004); each pass
     plans on the result of the previous one it runs.
     Function-local imports: geometry imports this module."""
-    from rule_engine.caption_routing import CaptionPlan, admissible_budget, plan_caption_safe_geo
     from rule_engine.band_caption_repair import plan_band_caption_repair_geo
+    from rule_engine.caption_routing import CaptionPlan, admissible_budget, plan_caption_safe_geo
     from rule_engine.collinear_repair import plan_collinear_shift_geo
     from rule_engine.crossing_repair import plan_crossing_repair_geo
     from rule_engine.drawio_model import DrawioParseError, parse_drawio
