@@ -231,6 +231,38 @@ def edge_crossing_stats(
     return cost.crossings, n_edges, pairs  # type: ignore[return-value]
 
 
+def polyline_crossing_count(a: list[Point], b: list[Point]) -> int:
+    """Number of strict H/V crossings between two polylines (``segments_cross``).
+
+    Symmetric in its arguments; the same per-pair count :func:`route_cost` sums."""
+    return sum(
+        1
+        for s1 in zip(a, a[1:], strict=False)
+        for s2 in zip(b, b[1:], strict=False)
+        if segments_cross(s1, s2)
+    )
+
+
+def edge_pair_double_crossings(geo: DiagramGeometry) -> list[tuple[str, str, int]]:
+    """Edge pairs whose routes cross 2 or more times, as sorted ``(id, id, n)``.
+
+    Geometry only and deterministic: edges with a resolvable polyline, ids
+    sorted, so the result never depends on declaration order."""
+    polys: dict[str, list[Point]] = {}
+    for e in geo.edges:
+        poly = edge_polyline(geo, e)
+        if len(poly) >= 2:
+            polys[e.id] = poly
+    ids = sorted(polys)
+    out: list[tuple[str, str, int]] = []
+    for a_i, i in enumerate(ids):
+        for j in ids[a_i + 1 :]:
+            n = polyline_crossing_count(polys[i], polys[j])
+            if n >= 2:
+                out.append((i, j, n))
+    return out
+
+
 def cross_band_edge_ids(geo: DiagramGeometry) -> frozenset:
     """The ids of edges that span two DISJOINT top-level container clusters
     (G34, 1.11.0). See :func:`cross_band_edge_count` for the full rationale; this
