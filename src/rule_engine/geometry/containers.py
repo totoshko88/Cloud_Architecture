@@ -873,6 +873,52 @@ def check_container_caption_overflow(
     return out
 
 
+def check_container_caption_struck(geo: DiagramGeometry) -> list[tuple[str, str]]:
+    """Return ``(border_owner_id, captioned_id)`` where one box's border runs
+    through another box's caption TEXT rectangle (``container-caption-struck``).
+
+    Owners and captioned boxes are the Boundary containers plus the decorative
+    ``flowgroup-*`` / ``bandgroup-*`` boxes. The caption rectangle is the one
+    lint already uses (:func:`container_caption_rect`; a group strip is its own,
+    shorter band). Only top-aligned captions are judged. A border strikes when
+    it passes strictly inside the rectangle (a border coinciding with the
+    rectangle's top or bottom edge does not), so a box whose frame sits one grid
+    step below the caption strip is clean. The classic case: a band group's top
+    border 12px under its region's top, inside the 30px caption strip. Pure
+    geometry; sorted by owner id, then captioned id."""
+    from rule_engine.geometry.captions import caption_placement, group_caption_band
+
+    caps: list[tuple[str, Box]] = []
+    owners: dict[str, Box] = {}
+    for cid, box in geo.containers.items():
+        owners[cid] = box
+        style = geo.container_styles.get(cid, "")
+        if caption_placement(style) == "top":
+            rect = container_caption_rect(geo.container_labels.get(cid, ""), style, box)
+            if rect is not None:
+                caps.append((cid, rect))
+    for gid, gbox in geo.group_boxes.items():
+        owners[gid] = gbox
+        rect = container_caption_rect(
+            geo.group_labels.get(gid, ""), geo.group_styles.get(gid), gbox
+        )
+        if rect is not None:
+            caps.append((gid, Box(gid, rect.x, rect.y, rect.w, group_caption_band(gid))))
+    eps = 0.5
+    out: set[tuple[str, str]] = set()
+    for oid, o in owners.items():
+        for cid, r in caps:
+            if cid == oid:
+                continue
+            x_in = r.x + eps < o.right and o.x < r.right - eps
+            y_in = r.y + eps < o.bottom and o.y < r.bottom - eps
+            h_hit = x_in and any(r.y + eps < y < r.bottom - eps for y in (o.y, o.bottom))
+            v_hit = y_in and any(r.x + eps < x < r.right - eps for x in (o.x, o.right))
+            if h_hit or v_hit:
+                out.add((oid, cid))
+    return sorted(out)
+
+
 def check_node_caption_over_container_caption(
     geo: DiagramGeometry,
 ) -> list[tuple[str, str]]:

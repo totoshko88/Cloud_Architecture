@@ -596,6 +596,37 @@ def place_nodes(spec: DiagramSpec) -> dict[str, Box]:
     return placed
 
 
+#: Offset of a band-group box above its first member row
+#: (``diagram_layout._BAND_GROUP_PAD + _BAND_GROUP_CAPTION``).
+_BAND_GROUP_TOP_OFFSET = 48
+
+
+def _band_group_top_pad(
+    cid: str,
+    leaf_nodes: dict,
+    placed: dict[str, Box],
+    band_groups: tuple,
+    y0: float,
+) -> int:
+    """Top pad a container needs so a band group's top border clears its caption.
+
+    ``band_group_cells`` draws a group box ``_BAND_GROUP_TOP_OFFSET`` above its
+    first member row. With the default top pad (60) a group that starts the
+    container lands 12px below the container top, inside the caption strip. The
+    pad returned keeps the group top one grid step below the caption strip:
+    ``(y0 - group_top) + CONTAINER_LABEL_BAND + GRID`` rounded up to the grid (90
+    when the group starts at the first row), so the shifted rows stay on the grid. Returns 0 when no group has a member directly in ``cid``,
+    so a spec without band groups is unchanged."""
+    mine = set(leaf_nodes.get(cid, ()))
+    need = 0
+    for _caption, members in band_groups:
+        ys = [placed[m].y for m in members if m in mine and m in placed]
+        if ys:
+            group_top = min(ys) - _BAND_GROUP_TOP_OFFSET
+            need = max(need, int(_grid_ceil(y0 - group_top + CONTAINER_LABEL_BAND + GRID)))
+    return need
+
+
 def size_containers(
     placed: dict[str, Box],
     spec: DiagramSpec,
@@ -655,6 +686,7 @@ def size_containers(
     # the caption sliver widening (FB-HM-10) stays off for the whole diagram.
     widen = not any(getattr(c, "fit_content", False) for c in spec.containers)
 
+    band_groups = tuple(getattr(spec, "band_groups", ()) or ())
     boxes: dict[str, Box] = {}
 
     def _size(cid: str) -> Box:
@@ -670,6 +702,7 @@ def size_containers(
         top = pad + CONTAINER_LABEL_BAND  # reserve the caption strip (see below)
         if cid in lane_containers:
             top += TOP_LANE
+        top = max(top, _band_group_top_pad(cid, leaf_nodes, placed, band_groups, y0))
         box = Box(cid, x0 - pad, y0 - top, (x1 - x0) + 2 * pad, (y1 - y0) + top + pad)
         members = bands.get(cid)
         if members and pitch and not child_containers.get(cid):
@@ -1102,11 +1135,48 @@ def _inside_box(b: Box, outer: Box) -> bool:
     )
 
 
+def make_room_for_band_groups(placed: dict[str, Box], spec: DiagramSpec) -> dict[str, Box]:
+    """Move the rows under a band group's container down so its top stays put.
+
+    :func:`size_containers` reserves ``_band_group_top_pad`` above a group that
+    starts a container, which would grow the box UPWARD into whatever sits above
+    it (an actor row, the account edge row). The container's top must not move,
+    so every node at or below that container's first row shifts down by the
+    extra pad instead; sizing then lands the top where it was before. Only leaf
+    containers (no child containers) are judged, and a spec with no band group
+    is returned unchanged (same object)."""
+    band_groups = tuple(getattr(spec, "band_groups", ()) or ())
+    if not band_groups:
+        return placed
+    child_containers = _children_of(spec)
+    lane_containers = _top_lane_containers(spec)
+    done: set[str] = set()
+    while True:
+        leaf_nodes = _assign_nodes_to_leaves(spec, placed)
+        todo = []
+        for c in spec.containers:
+            ids = leaf_nodes.get(c.id, [])
+            if c.id in done or child_containers.get(c.id) or not ids:
+                continue
+            y0 = min(placed[i].y for i in ids)
+            base = (
+                CONTAINER_PAD + CONTAINER_LABEL_BAND + (TOP_LANE if c.id in lane_containers else 0)
+            )
+            extra = _band_group_top_pad(c.id, leaf_nodes, placed, band_groups, y0) - base
+            if extra > 0:
+                todo.append((y0, c.id, extra))
+        if not todo:
+            return placed
+        y0, cid, extra = min(todo)
+        done.add(cid)
+        placed = {nid: (_translate(b, 0, extra) if b.y >= y0 else b) for nid, b in placed.items()}
+
+
 def place_and_size(spec: DiagramSpec) -> tuple[dict[str, Box], dict[str, Box]]:
     """``place → size (+ caption fit) → Theme 44 lift → external-band
     compaction → in-VPC centring``: the placement stage every layout path shares
     (the scored and legacy pipelines and the ordering proxy)."""
-    placed = place_nodes(spec)
+    placed = make_room_for_band_groups(place_nodes(spec), spec)
     placed, containers = fit_container_captions(placed, spec)
     placed, containers = lift_subject_over_external_lane(placed, containers, spec)
     placed, containers = compact_external_bands(placed, containers, spec)

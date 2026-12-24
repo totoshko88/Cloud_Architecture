@@ -385,6 +385,8 @@ RULE_GRAPH_ISLANDS = "graph-islands"
 #                                WARNING, both classes.
 RULE_CONTAINER_CAPTION_OVERFLOW = "container-caption-overflow"
 RULE_SIBLING_SIZE_UNIFORMITY = "sibling-size-uniformity"
+# 1.25.1: a container or group border passing through another box's caption.
+RULE_CONTAINER_CAPTION_STRUCK = "container-caption-struck"
 # 1.10.12 WS8 (C5). Two unrelated edges that read as one line:
 #   collinear-edges — two unrelated edges whose parallel legs sit under two
 #                     grid steps apart with overlapping extents (the one-line
@@ -1602,6 +1604,24 @@ def _check_container_caption_overflow(a: Artifact):
         else:
             hits.append(RuleHit(offenders=(cid,), reason=f"caption-overflow:+{over}"))
     return hits
+
+
+def _check_container_caption_struck(a: Artifact):
+    """container-caption-struck: a container or group border runs through another
+    box's caption text (WARNING, both classes). Reason ``caption-struck:<n>``;
+    offenders = the border owner, then the struck box, per pair."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    from rule_engine import geometry as _geo
+
+    pairs = _geo.check_container_caption_struck(geo)
+    if not pairs:
+        return False
+    return RuleHit(
+        offenders=tuple(sorted({i for p in pairs for i in p})),
+        reason=f"caption-struck:{len(pairs)}",
+    )
 
 
 def _check_sibling_size_uniformity(a: Artifact):
@@ -4223,6 +4243,10 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (
         RuleSpec(RULE_CONTAINER_CAPTION_OVERFLOW, Severity.WARNING),
         _check_container_caption_overflow,
+    ),
+    (
+        RuleSpec(RULE_CONTAINER_CAPTION_STRUCK, Severity.WARNING),
+        _check_container_caption_struck,
     ),
     (
         RuleSpec(RULE_SIBLING_SIZE_UNIFORMITY, Severity.WARNING),
