@@ -1159,7 +1159,9 @@ def make_room_for_band_groups(placed: dict[str, Box], spec: DiagramSpec) -> dict
             if c.id in done or child_containers.get(c.id) or not ids:
                 continue
             y0 = min(placed[i].y for i in ids)
-            base = CONTAINER_PAD + CONTAINER_LABEL_BAND + (TOP_LANE if c.id in lane_containers else 0)
+            base = (
+                CONTAINER_PAD + CONTAINER_LABEL_BAND + (TOP_LANE if c.id in lane_containers else 0)
+            )
             extra = _band_group_top_pad(c.id, leaf_nodes, placed, band_groups, y0) - base
             if extra > 0:
                 todo.append((y0, c.id, extra))
