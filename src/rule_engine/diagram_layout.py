@@ -199,28 +199,37 @@ _FURNITURE_STROKE = {
 
 _HEX_COLOR_RE = re.compile(r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})")
 
-#: Named Skin presets (opt-in; the default Skin is unchanged). ``soft``: Flow and
-#: Legend boxes with no border, a light grey fill and dark grey text
-#: (#232F3E on #F2F3F3 is about 11.5:1, above the 4.5:1 text-contrast floor).
-#: Sizing is untouched: only style tokens change.
-SKIN_PRESETS: dict[str, dict[str, str]] = {
+#: Named Skin presets. ``soft`` (the DEFAULT since Unreleased): Flow and Legend
+#: boxes with no border, a light grey fill and dark grey text (#232F3E on
+#: #F2F3F3 is about 11.5:1, above the 4.5:1 text-contrast floor). ``classic``
+#: reproduces the pre-change look (black border, white fill, default text colour)
+#: byte for byte. Sizing is untouched: only style tokens change.
+SKIN_PRESETS: dict[str, dict[str, str | None]] = {
     "soft": {
         "furniture_stroke": "none",
         "furniture_fill": "#F2F3F3",
         "furniture_font_color": "#232F3E",
+    },
+    "classic": {
+        "furniture_stroke": "black",
+        "furniture_fill": "#FFFFFF",
+        "furniture_font_color": None,
     },
 }
 
 
 @dataclass(frozen=True)
 class Skin:
-    """Presentation-only style choices. Defaults reproduce 1.10.12 exactly.
+    """Presentation-only style choices.
+
+    The defaults are the ``soft`` look. ``Skin.preset("classic")`` reproduces the
+    1.10.12 look (black border, white fill) byte for byte.
 
     - ``furniture_stroke``: border of the Flow/Legend boxes
-      (``black`` default | ``light`` | ``none`` | an explicit ``#RRGGBB``).
+      (``none`` default | ``black`` | ``light`` | an explicit ``#RRGGBB``).
     - ``furniture_fill`` / ``furniture_font_color``: fill and text colour of the
-      Flow/Legend boxes (defaults keep the legacy style). ``Skin.preset("soft")``
-      sets a borderless light grey box with dark grey text.
+      Flow/Legend boxes (default ``#F2F3F3`` / ``#232F3E``; ``None`` font colour
+      emits no ``fontColor`` token).
     - ``edge_stroke``: edge line colour. ``None`` (default) emits NO
       ``strokeColor`` token, byte-identical to today (draw.io default black);
       a hex adds ``strokeColor=<hex>`` to every edge.
@@ -231,7 +240,7 @@ class Skin:
       until the badge renderer lands.
     """
 
-    furniture_stroke: str = "black"
+    furniture_stroke: str = "none"
     edge_stroke: str | None = None
     marker_badge: str = "none"
     #: Font size (px) of the Flow / Legend text boxes. The default 12 emits the
@@ -257,13 +266,13 @@ class Skin:
     label_px: float | None = None
     #: Fill of the Flow / Legend boxes (``#RGB`` / ``#RRGGBB``). The default
     #: ``#FFFFFF`` is the legacy fill, byte for byte. A bad value is a SpecError.
-    furniture_fill: str = "#FFFFFF"
-    #: Text colour of the Flow / Legend boxes. ``None`` (default) emits no
-    #: ``fontColor`` token (draw.io black), byte for byte; a hex adds one.
-    furniture_font_color: str | None = None
+    furniture_fill: str = "#F2F3F3"
+    #: Text colour of the Flow / Legend boxes. ``None`` emits no ``fontColor``
+    #: token (draw.io black); a hex adds one.
+    furniture_font_color: str | None = "#232F3E"
 
     def __post_init__(self) -> None:
-        if self.furniture_fill == "#FFFFFF" and self.furniture_font_color is None:
+        if self.furniture_fill == "#F2F3F3" and self.furniture_font_color == "#232F3E":
             return  # defaults: valid, and DEFAULT_SKIN is built at import time
         from rule_engine.layout.base import SpecError
 
@@ -287,8 +296,8 @@ class Skin:
             )
         p = SKIN_PRESETS[name]
         return cls(
-            furniture_stroke=p["furniture_stroke"],
-            furniture_fill=p["furniture_fill"],
+            furniture_stroke=str(p["furniture_stroke"]),
+            furniture_fill=str(p["furniture_fill"]),
             furniture_font_color=p["furniture_font_color"],
         )
 
@@ -297,7 +306,7 @@ class Skin:
         return _FURNITURE_STROKE.get(self.furniture_stroke, self.furniture_stroke)
 
 
-#: The default Skin — every field at its 1.10.12 byte-identical value.
+#: The default Skin (the ``soft`` look; ``Skin.preset("classic")`` is the old one).
 DEFAULT_SKIN = Skin()
 
 
@@ -2827,17 +2836,19 @@ def text_cell(
 ) -> str:
     value = "&#10;".join(_xml_escape(line) for line in lines)
     style = _TEXT_STYLE
-    if skin is not None and skin.font_px != MIN_FONT_SIZE:
+    skin = DEFAULT_SKIN if skin is None else skin
+    if skin.font_px != MIN_FONT_SIZE:
         style = style.replace(f"fontSize={MIN_FONT_SIZE};", f"fontSize={skin.font_px:g};", 1)
-    # Style channel: swap the furniture border colour. Default skin (or None)
-    # keeps strokeColor=#000000, so the emitted style is byte-identical. Only a
+    # Style channel: swap the furniture border colour. No skin means DEFAULT_SKIN
+    # (soft); the base style is the classic look, so ``Skin.preset("classic")``
+    # leaves it untouched (byte-identical to the pre-soft output). Only a
     # non-black furniture_stroke rewrites the single strokeColor token in place,
     # preserving token order (fillColor and spacing are untouched).
-    if skin is not None and skin.furniture_stroke != "black":
+    if skin.furniture_stroke != "black":
         style = style.replace("strokeColor=#000000", f"strokeColor={skin.furniture_stroke_hex()}")
-    if skin is not None and skin.furniture_fill != "#FFFFFF":
+    if skin.furniture_fill != "#FFFFFF":
         style = style.replace("fillColor=#FFFFFF", f"fillColor={skin.furniture_fill}", 1)
-    if skin is not None and skin.furniture_font_color is not None:
+    if skin.furniture_font_color is not None:
         style = style.replace("fillColor=", f"fontColor={skin.furniture_font_color};fillColor=", 1)
     return (
         f'        <mxCell id="{cid}" value="{value}" style="{_style_attr(style)}" '

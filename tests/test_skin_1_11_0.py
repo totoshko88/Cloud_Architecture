@@ -18,7 +18,8 @@ def _edge(**kw):
 
 
 def test_default_skin_fields():
-    assert dl.DEFAULT_SKIN.furniture_stroke == "black"
+    assert dl.DEFAULT_SKIN.furniture_stroke == "none"
+    assert dl.Skin.preset("classic").furniture_stroke == "black"
     assert dl.DEFAULT_SKIN.edge_stroke is None
     assert dl.DEFAULT_SKIN.marker_badge == "none"
 
@@ -55,12 +56,14 @@ def test_text_cell_default_skin_is_byte_identical():
     base = dl.text_cell("flow-legend", lines, 10, 20, 320, 200)
     assert dl.text_cell("flow-legend", lines, 10, 20, 320, 200, skin=None) == base
     assert dl.text_cell("flow-legend", lines, 10, 20, 320, 200, skin=dl.DEFAULT_SKIN) == base
-    assert "strokeColor=#000000" in base
+    assert "strokeColor=none" in base and "fillColor=#F2F3F3" in base
+    classic = dl.Skin.preset("classic")
+    assert "strokeColor=#000000" in dl.text_cell("flow-legend", lines, 10, 20, 320, 200, skin=classic)
 
 
 def test_text_cell_light_furniture_stroke():
     lines = ("Legend",)
-    out = dl.text_cell("legend", lines, 10, 20, 320, 200, skin=dl.Skin(furniture_stroke="light"))
+    out = dl.text_cell("legend", lines, 10, 20, 320, 200, skin=dl.Skin(furniture_stroke="light", furniture_fill="#FFFFFF", furniture_font_color=None))
     assert "strokeColor=#B3B3B3" in out
     assert "strokeColor=#000000" not in out
     # fill and padding untouched (only the stroke token swapped)
