@@ -2,6 +2,10 @@
 
 All notable changes to the Rule Engine are recorded here, per released version, in reverse chronological order.
 
+## [Unreleased]
+### Added
+- **`Skin.preset("soft")`, opt-in borderless light grey Flow/Legend boxes (owner request, `research/50` PR B).** New `Skin.furniture_fill` (default `#FFFFFF`) and `Skin.furniture_font_color` (default `None`, no `fontColor` token); `soft` = stroke `none`, fill `#F2F3F3`, text `#232F3E` (about 11.5:1). A value that is not `#RGB`/`#RRGGBB` is a `SpecError`, as is an unknown preset name. Style tokens only: box sizes, positions and every geometry check are unchanged, and the default Skin is byte-identical (`regen_examples.py --check`, `lint --all` and fixtures compared against the base commit). Lint with `soft` applied to all 34 shipped Flow/Legend boxes gives the same findings as the default; `text-padding` skips a `strokeColor=none` box by design. Fit-to-text height stays parked. Tests: `tests/test_skin_soft_1_26_0.py` (with Hypothesis properties).
+
 ## [1.25.0] - 2026-12-21
 **Theme: the 1.24.0 deferred items: a declared cluster for graph-islands, `direct_connect` and `organizations` draw roles, a foreign-container skirt on by default, an idempotent `collapse_collinear`, and the steering split.** BEHAVIOUR CHANGES: `DiagramSpec.skirt_foreign` now defaults to `True` (PR #130) and `collapse_collinear` is now idempotent (PR #133); each regenerates the same 4 HA multiregion landscape goldens (`examples/{aws,azure,gcp,oci}/02-*-ha-multiregion-landscape.drawio` and PNGs), no other example changes. `direct_connect` and `organizations` become draw roles (PR #132), so `rule-engine-reconcile` now flags one the snapshot has and the diagram does not draw. `scope-placement` now treats `direct_connect` as a network role (PR #135): a Direct Connect / ExpressRoute node drawn outside every network boundary is `vpc-scoped-outside-vpc` (ERROR on a network or landscape diagram, WARNING otherwise) when the title names one provider; `examples/` and `tests/fixtures` lint results are unchanged. `NodeSpec.cluster` (PR #129) is opt-in. Steering splits (PRs #131, #134) are docs only.
 ### Fixed
