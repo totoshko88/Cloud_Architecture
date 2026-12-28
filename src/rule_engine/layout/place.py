@@ -806,7 +806,7 @@ def _group_caption_short(
         ms = [m for m in members if m in placed and m in node_of]
         cid = node_of[ms[0]].container if ms else None
         box = containers.get(cid) if cid else None
-        if box is None:
+        if cid is None or box is None:
             continue
         left = min(placed[m].x for m in ms) - 20
         need = _grid_ceil(left + caption_text_width(caption, font_px=12) + 40 + GRID - box.x)

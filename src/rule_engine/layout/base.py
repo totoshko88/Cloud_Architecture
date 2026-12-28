@@ -1735,6 +1735,46 @@ def _split_columns(heights: list[int], k: int) -> list[tuple[int, int]]:
     return out[::-1]
 
 
+def _columns_xy(
+    ordered: list[str],
+    group_of: dict[str, int],
+    slot_of: dict[str, tuple],
+    geom: tuple[int, int, int, int],
+    columns: int,
+) -> tuple[dict[str, tuple[int, int]], int]:
+    """``band_group_columns`` > 1: one block per group run, the blocks split into
+    contiguous columns (:func:`_split_columns`), each block's rows stacked down
+    its own column. ``geom`` is ``(base_x, y0, pitch, cols_per_row)``. Returns
+    ``(id -> (x, y), bottom y)``."""
+    base_x, y0, pitch, cols_per_row = geom
+    blocks: list[list[list[str]]] = []  # block -> rows -> ids
+    prev_key: object = object()
+    prev_row: int | None = None
+    for nid in ordered:
+        key = group_of.get(nid)
+        if key != prev_key:
+            blocks.append([[]])
+        elif slot_of[nid][0] != prev_row or len(blocks[-1][-1]) >= cols_per_row:
+            blocks[-1].append([])
+        blocks[-1][-1].append(nid)
+        prev_key, prev_row = key, slot_of[nid][0]
+    xy: dict[str, tuple[int, int]] = {}
+    if not blocks:
+        return xy, y0
+    step = row_step() + LABEL_BAND
+    bottom = y0
+    for ci, (lo, hi) in enumerate(_split_columns([len(b) for b in blocks], columns)):
+        r = 0
+        for block in blocks[lo:hi]:
+            for row_ids in block:
+                y = y0 + r * step
+                for k, nid in enumerate(row_ids):
+                    xy[nid] = (base_x + ci * cols_per_row * pitch + k * pitch, y)
+                bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
+                r += 1
+    return xy, bottom
+
+
 def _place_south_bands(
     spec: DiagramSpec,
     base_x: int,
@@ -1841,7 +1881,15 @@ def _place_south_bands(
             pitch = max(pitch, need)
             cols_per_row = max(1, (width_cols * col_step()) // pitch)
         if getattr(spec, "band_group_columns", 1) > 1:
-            return _lay_band_columns(ordered, y0, pitch, cols_per_row)
+            xy, bottom = _columns_xy(
+                ordered,
+                group_of,
+                slot_of,
+                (base_x, y0, pitch, cols_per_row),
+                spec.band_group_columns,
+            )
+            band_xy.update(xy)
+            return bottom
         col = 0
         row = 0
         bottom = y0
@@ -1871,37 +1919,6 @@ def _place_south_bands(
             band_xy[nid] = (x, y)
             bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
             col += 1
-        return bottom
-
-    def _lay_band_columns(ordered: list[str], y0: int, pitch: int, cols_per_row: int) -> int:
-        """``band_group_columns`` > 1: one block per group run, blocks split into
-        contiguous columns, each block's rows stacked down its own column."""
-        blocks: list[list[list[str]]] = []  # block -> rows -> ids
-        prev_key: object = object()
-        prev_row: int | None = None
-        for nid in ordered:
-            key = group_of.get(nid)
-            if key != prev_key:
-                blocks.append([[]])
-            elif slot_of[nid][0] != prev_row or len(blocks[-1][-1]) >= cols_per_row:
-                blocks[-1].append([])
-            blocks[-1][-1].append(nid)
-            prev_key, prev_row = key, slot_of[nid][0]
-        if not blocks:
-            return y0
-        heights = [len(b) for b in blocks]
-        starts = _split_columns(heights, spec.band_group_columns)
-        step = row_step() + LABEL_BAND
-        bottom = y0
-        for ci, (lo, hi) in enumerate(starts):
-            r = 0
-            for block in blocks[lo:hi]:
-                for row_ids in block:
-                    y = y0 + r * step
-                    for k, nid in enumerate(row_ids):
-                        band_xy[nid] = (base_x + ci * cols_per_row * pitch + k * pitch, y)
-                    bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
-                    r += 1
         return bottom
 
     def _lay_band_up(ids: list[str], y_bottom: int) -> None:

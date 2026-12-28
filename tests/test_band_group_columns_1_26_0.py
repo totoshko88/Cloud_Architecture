@@ -45,7 +45,9 @@ def test_default_is_one_column_and_inert():
     assert spec.band_group_columns == 1
     a = layout(spec, strict=False)
     b = layout(replace(spec, band_group_columns=1), strict=False)
-    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {k: (v.x, v.y) for k, v in b.nodes.items()}
+    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {
+        k: (v.x, v.y) for k, v in b.nodes.items()
+    }
 
 
 def test_two_columns_is_wider_and_shorter():
@@ -86,7 +88,9 @@ def test_single_group_with_two_columns_is_unchanged():
     spec = _spec([[3]])
     a = layout(spec, strict=False)
     b = layout(replace(spec, band_group_columns=2), strict=False)
-    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {k: (v.x, v.y) for k, v in b.nodes.items()}
+    assert {k: (v.x, v.y) for k, v in a.nodes.items()} == {
+        k: (v.x, v.y) for k, v in b.nodes.items()
+    }
 
 
 # --- _split_columns: pure properties ----------------------------------------
@@ -116,9 +120,7 @@ def test_split_is_contiguous_optimal_and_deterministic(heights, k):
 
 # --- layout properties --------------------------------------------------------
 
-_shape = st.lists(
-    st.lists(st.integers(1, 4), min_size=1, max_size=2), min_size=1, max_size=6
-)
+_shape = st.lists(st.lists(st.integers(1, 4), min_size=1, max_size=2), min_size=1, max_size=6)
 
 
 @settings(max_examples=15, deadline=None)
