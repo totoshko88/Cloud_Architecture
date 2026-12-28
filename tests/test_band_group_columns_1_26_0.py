@@ -138,3 +138,36 @@ def test_columns_never_overlap_nodes_and_never_get_taller(shape, k):
         assert {i: (one.nodes[i].x, one.nodes[i].y) for i in ids} == {
             i: (many.nodes[i].x, many.nodes[i].y) for i in ids
         }
+
+
+# --- neighbouring inputs that reach the same placement code -------------------
+
+
+def _no_overlap(placed, ids):
+    for a, b in itertools.combinations(_boxes(placed, ids), 2):
+        assert a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
+
+
+def test_ungrouped_band_is_one_block_and_unchanged():
+    spec = _spec([[2]], ungrouped=[(0, "u0"), (1, "u1"), (1, "u2")])
+    a = layout(spec, strict=False)
+    b = layout(replace(spec, band_group_columns=3), strict=False)
+    ids = [n.id for n in spec.nodes if n.id != "vpce"]
+    _no_overlap(b, ids)
+    assert max(p.y for p in _boxes(b, ids)) <= max(p.y for p in _boxes(a, ids))
+
+
+def test_caption_wrap_and_auto_order_combine_with_columns():
+    spec = _spec([[2], [2], [2], [2]])
+    labels = tuple((n.id, "a rather long service caption") for n in spec.nodes)
+    spec = replace(spec, node_labels=labels, band_wrap="caption", band_order="auto")
+    placed = layout(replace(spec, band_group_columns=2), strict=False)
+    _no_overlap(placed, [n.id for n in spec.nodes if n.id != "vpce"])
+
+
+def test_groups_sharing_a_band_row_do_not_overlap():
+    spec = band_spec(
+        [("A", [(0, ("a0", "a1"))]), ("B", [(0, ("b0", "b1"))]), ("C", [(1, ("c0",))])]
+    )
+    placed = layout(replace(spec, band_group_columns=2), strict=False)
+    _no_overlap(placed, ["a0", "a1", "b0", "b1", "c0"])
