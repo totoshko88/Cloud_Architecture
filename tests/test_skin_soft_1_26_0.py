@@ -65,16 +65,32 @@ def _text_styles(text: str) -> list[str]:
 
 
 def test_default_fields_and_byte_identity() -> None:
-    assert DEFAULT_SKIN.furniture_fill == "#FFFFFF"
-    assert DEFAULT_SKIN.furniture_font_color is None
+    """soft is the default; the classic preset is the old look, byte for byte."""
+    assert DEFAULT_SKIN == Skin.preset("soft")
+    assert DEFAULT_SKIN.furniture_fill == "#F2F3F3"
+    assert DEFAULT_SKIN.furniture_font_color == "#232F3E"
     base = text_cell("legend", _LINES, 10, 20, 320, 200)
     assert text_cell("legend", _LINES, 10, 20, 320, 200, skin=DEFAULT_SKIN) == base
-    assert "fontColor" not in base and "fillColor=#FFFFFF" in base
-    assert _build(DEFAULT_SKIN) == _build()
+    assert "fontColor=#232F3E" in base and "fillColor=#F2F3F3" in base
+    assert _build(DEFAULT_SKIN) == _build() == _build(Skin.preset("soft"))
+
+
+def test_classic_preset_is_the_legacy_look() -> None:
+    classic = Skin.preset("classic")
+    assert classic.furniture_stroke == "black" and classic.furniture_font_color is None
+    out = text_cell("legend", _LINES, 10, 20, 320, 200, skin=classic)
+    assert "strokeColor=#000000" in out and "fillColor=#FFFFFF" in out
+    assert "fontColor" not in out
+    assert _build(classic) != _build()
+
+
+def test_explicit_skin_args_win_over_default() -> None:
+    out = text_cell("legend", _LINES, 0, 0, 100, 50, skin=Skin(furniture_stroke="light"))
+    assert "strokeColor=#B3B3B3" in out and "fillColor=#F2F3F3" in out
 
 
 def test_soft_preset_tokens() -> None:
-    assert set(SKIN_PRESETS) == {"soft"}
+    assert set(SKIN_PRESETS) == {"soft", "classic"}
     out = text_cell("legend", _LINES, 10, 20, 320, 200, skin=Skin.preset("soft"))
     assert "strokeColor=none" in out
     assert "fillColor=#F2F3F3" in out
@@ -92,11 +108,12 @@ def test_soft_changes_style_only_not_geometry() -> None:
         )
 
     soft = _build(Skin.preset("soft"))
-    assert soft != _build()
+    classic = _build(Skin.preset("classic"))
+    assert soft != classic
     # every text box is rewritten and nothing else changes: undoing the colours
     # gives the default output byte for byte (so sizes and positions are equal)
     assert len(_text_styles(soft)) >= 2
-    assert strip(soft) == _build()
+    assert strip(soft) == classic
 
 
 def test_soft_is_deterministic() -> None:
@@ -172,7 +189,7 @@ def test_soft_lint_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
         rows = data if isinstance(data, list) else [data]
         return {f["rule"] for r in rows for f in r.get("findings", [])}
 
-    base = lint(_build(), "base")
+    base = lint(_build(Skin.preset("classic")), "base")
     soft = lint(_build(Skin.preset("soft")), "soft")
     assert soft == base
     for rule in ("text-padding", "text-contrast", "line-contrast", "legend-placement"):
