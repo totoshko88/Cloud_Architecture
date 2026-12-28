@@ -836,7 +836,8 @@ def _shift_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | No
     def unrelated(eid: str) -> list[tuple]:
         ends = {_edge(geo, eid).source, _edge(geo, eid).target}
         return [
-            r for x, r in zip(rest_ids, rest, strict=True)
+            r
+            for x, r in zip(rest_ids, rest, strict=True)
             if not ({_edge(geo, x).source, _edge(geo, x).target} & ends)
         ]
 
@@ -848,11 +849,16 @@ def _shift_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | No
         e = _edge(geo, eid)
         ends = [geo.nodes[n] for n in (e.source, e.target) if n in geo.nodes]
         homes = [
-            c for c in geo.containers.values()
-            if ends and all(c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom for n in ends)
+            c
+            for c in geo.containers.values()
+            if ends
+            and all(
+                c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom
+                for n in ends
+            )
         ]
-        keep = [(_cr._cross_segs(_cr._segs(poly), r) for r in rest)]
-        out = [(sum(next(iter(keep))), 0, list(poly))]
+        own = _cr._segs(poly)
+        out = [(sum(_cr._cross_segs(own, r) for r in rest), 0, list(poly))]
         for d, pts in _leg_shifts(poly, mate)[:_SHIFT_POOL]:
             cand = [poly[0], *pts, poly[-1]]
             sp = _cr._segs(cand)
@@ -865,7 +871,7 @@ def _shift_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | No
                 continue  # a moved leg runs through an icon or a caption
             moved = _cr._segs(new_pts or cand[:1])
             if any(_hugs(moved, r) for r in far):
-                continue
+                continue  # a moved leg would run beside an unrelated edge
             out.append((sum(_cr._cross_segs(sp, r) for r in rest), d, cand))
         return out
 
@@ -883,14 +889,18 @@ def _shift_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | No
     combos.sort(key=lambda c: c[0])
     # An edge whose own route already fails the cheap pre-filter (a bottom exit
     # through its own caption) is judged by the oracle alone.
-    lax = {eid: not _admissible_route(geo, eid, _route_of(_edge(geo, eid)), [a, b]) for eid in (a, b)}
+    lax = {
+        eid: not _admissible_route(geo, eid, _route_of(_edge(geo, eid)), [a, b]) for eid in (a, b)
+    }
     best: Move | None = None
     tried = 0
     for _k, ia, ib in combos:
         combo = []
         for eid, poly, i in ((a, oa[ia][2], ia), (b, ob[ib][2], ib)):
             if i:
-                combo.append((eid, replace_points(_edge(geo, eid), _clean(poly[0], poly[1:-1], poly[-1]))))
+                combo.append(
+                    (eid, replace_points(_edge(geo, eid), _clean(poly[0], poly[1:-1], poly[-1])))
+                )
         if not all(lax[rid] or _admissible_route(geo, rid, r, [a, b]) for rid, r in combo):
             continue
         tried += 1

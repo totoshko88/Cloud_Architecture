@@ -38,8 +38,8 @@ def _xml(dx: int = 0, dy: int = 0) -> str:
         '<mxCell id="0"/>',
         '<mxCell id="1" parent="0"/>',
         '<mxCell id="acct" value="acct" style="rounded=0;dashed=1;fillColor=none;html=1" '
-        'vertex="1" parent="1"><mxGeometry x="{}" y="{}" width="560" height="720" '
-        'as="geometry"/></mxCell>'.format(-40 + dx, -60 + dy),
+        f'vertex="1" parent="1"><mxGeometry x="{-40 + dx}" y="{-60 + dy}" width="560" height="720" '
+        'as="geometry"/></mxCell>',
     ]
     for nid, (x, y, w, h) in _NODES.items():
         cells.append(
@@ -112,8 +112,7 @@ def test_repair_is_translation_invariant(kx: int, ky: int):
 
 
 _STRUCTURAL = (
-    Path(__file__).resolve().parent
-    / "fixtures/drawio/double-cross/structural-double-cross.drawio"
+    Path(__file__).resolve().parent / "fixtures/drawio/double-cross/structural-double-cross.drawio"
 )
 
 
