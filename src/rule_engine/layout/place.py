@@ -790,6 +790,31 @@ def size_containers(
 _CAPTION_FIT_PASSES = 8
 
 
+def _group_caption_short(
+    placed: dict[str, Box], containers: dict[str, Box], spec: DiagramSpec
+) -> list[tuple[float, str, int]]:
+    """With ``band_group_columns`` > 1, the containers too narrow for a band
+    group's caption (a group in the last column is as wide as its nodes, so its
+    caption would run past the region box). ``[]`` in the default mode."""
+    if getattr(spec, "band_group_columns", 1) <= 1:
+        return []
+    from ..text_metrics import caption_text_width
+
+    node_of = {n.id: n for n in spec.nodes}
+    out: list[tuple[float, str, int]] = []
+    for caption, members in getattr(spec, "band_groups", ()) or ():
+        ms = [m for m in members if m in placed and m in node_of]
+        cid = node_of[ms[0]].container if ms else None
+        box = containers.get(cid) if cid else None
+        if box is None:
+            continue
+        left = min(placed[m].x for m in ms) - 20
+        need = _grid_ceil(left + caption_text_width(caption, font_px=12) + 40 + GRID - box.x)
+        if need > box.w:
+            out.append((box.w * box.h, cid, need))
+    return out
+
+
 def fit_container_captions(
     placed: dict[str, Box], spec: DiagramSpec, pad: int = CONTAINER_PAD
 ) -> tuple[dict[str, Box], dict[str, Box]]:
@@ -812,7 +837,7 @@ def fit_container_captions(
     styles = dict(getattr(spec, "container_styles", ()) or ())
     min_w: dict[str, int] = {}
     containers = size_containers(placed, spec, pad, min_w)
-    if not captions:
+    if not captions and getattr(spec, "band_group_columns", 1) <= 1:
         return placed, containers
     for _ in range(_CAPTION_FIT_PASSES):
         short = []
@@ -830,6 +855,7 @@ def fit_container_captions(
             need = _grid_ceil(container_caption_need(label, style))
             if need > box.w:
                 short.append((box.w * box.h, c.id, need))
+        short += _group_caption_short(placed, containers, spec)
         if not short:
             break
         _, cid, need = min(short)
