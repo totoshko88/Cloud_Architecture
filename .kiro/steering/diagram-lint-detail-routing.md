@@ -255,8 +255,12 @@ are moved verbatim from its former `### Rule Detail` section. Sibling files:
 
 - **`edge-pair-double-cross` (WARNING)** — *New in 1.26.0.* Counts strict H/V
   crossings per edge pair with `segments_cross` (the `route_cost` count); a pair
-  at 2+ shares a node whose exit/entry faces interleave, which no single re-route
-  removes. Offenders = both ids, sorted. Lint-only, both classes.
+  at 2+ shares a node whose exit/entry faces interleave, which no single face
+  swap removes. Offenders = both ids, sorted. Lint-only, both classes. Since
+  1.26.0 the crossing-repair pass ends with a double-cross phase: it moves one
+  interior leg of either edge, or one of each (targets: grid lines past the
+  partner's vertices), and keeps a move only when the pair stops crossing twice,
+  the total does not grow and the oracle adds no finding.
 - **`edge-crossing-avoidable` (WARNING)** — *New in 1.10.12 (WS3, C7).
   Geometry-enforced.* The directional contract leaves an edge up to four legal
   face pairs (exit right/bottom × entry left/top); choosing among them by a

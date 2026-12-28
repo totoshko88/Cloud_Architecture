@@ -36,6 +36,14 @@ routing oracle. A move is kept **only** when the crossing count drops and no
 new finding appears: no routing error, warning, collinear pair, own-caption
 cut or caption strike is added, and no finding absent before shows up.
 
+**Double-cross phase (1.26.0).** After that loop, a pair that still crosses
+twice or more (``edge-pair-double-cross``) is offered one more move family:
+one interior leg of either edge, or one of each jointly, shifted across its
+axis to a grid line past the partner's vertices (:func:`_shift_moves`). Such a
+move may keep the total crossing count equal, but it must lower the number of
+double-crossing pairs, and every other acceptance test above still applies. A
+diagram with no such pair never enters the phase, so its output is unchanged.
+
 :func:`avoidable_crossings` is the measuring side (``scripts/canvas_metrics.py``
 ``Xav`` and the ``edge-crossing-avoidable`` lint rule): how many crossings a
 greedy sequence of single-edge legal face swaps removes. Both sides share the
