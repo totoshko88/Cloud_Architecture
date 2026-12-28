@@ -325,6 +325,12 @@ def _validate_band_wrap(spec: DiagramSpec) -> None:
         raise SpecError(f"band_wrap must be 'fixed' or 'caption', got {spec.band_wrap!r}")
 
 
+def _validate_band_group_columns(spec: DiagramSpec) -> None:
+    n = spec.band_group_columns
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 4:
+        raise SpecError(f"band_group_columns must be an int from 1 to 4, got {n!r}")
+
+
 def _validate_skirt_foreign(spec: DiagramSpec) -> None:
     if not isinstance(spec.skirt_foreign, bool):
         raise SpecError(f"skirt_foreign must be True or False, got {spec.skirt_foreign!r}")
@@ -383,6 +389,7 @@ def _validate_spec(spec: DiagramSpec) -> None:
     # must NOT be wrapped by any AZ box). The account envelope is never a valid
     # membership — nodes live in a region band, never loose in the account.
     _validate_band_wrap(spec)
+    _validate_band_group_columns(spec)
     if spec.actor_gap not in ("fixed", "tight"):
         raise SpecError(f"actor_gap must be 'fixed' or 'tight', got {spec.actor_gap!r}")
     if not 3 <= spec.face_capacity <= 5:
@@ -1700,6 +1707,34 @@ def _place_regional_columns(
     _mirror_peer_regions(anchored_count, by_region, regional_y, regional_col, regional_abs_x)
 
 
+def _split_columns(heights: list[int], k: int) -> list[tuple[int, int]]:
+    """Split ``heights`` into at most ``k`` contiguous runs ``(lo, hi)`` that
+    minimise the tallest run's sum; ties take the earliest cut (a taller
+    first column). Pure and deterministic."""
+    n = len(heights)
+    k = max(1, min(k, n))
+    pre = [0]
+    for h in heights:
+        pre.append(pre[-1] + h)
+    inf = float("inf")
+    best = [[inf] * (n + 1) for _ in range(k + 1)]
+    cut = [[0] * (n + 1) for _ in range(k + 1)]
+    best[0][0] = 0
+    for j in range(1, k + 1):
+        for i in range(j, n + 1):
+            for m in range(j - 1, i):
+                v = max(best[j - 1][m], pre[i] - pre[m])
+                if v <= best[j][i]:
+                    best[j][i], cut[j][i] = v, m
+    out: list[tuple[int, int]] = []
+    i = n
+    for j in range(k, 0, -1):
+        m = cut[j][i]
+        out.append((m, i))
+        i = m
+    return out[::-1]
+
+
 def _place_south_bands(
     spec: DiagramSpec,
     base_x: int,
@@ -1805,6 +1840,8 @@ def _place_south_bands(
             need = _grid_ceil(widest * CAPTION_CHAR_W + 2 * GRID)
             pitch = max(pitch, need)
             cols_per_row = max(1, (width_cols * col_step()) // pitch)
+        if getattr(spec, "band_group_columns", 1) > 1:
+            return _lay_band_columns(ordered, y0, pitch, cols_per_row)
         col = 0
         row = 0
         bottom = y0
@@ -1834,6 +1871,37 @@ def _place_south_bands(
             band_xy[nid] = (x, y)
             bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
             col += 1
+        return bottom
+
+    def _lay_band_columns(ordered: list[str], y0: int, pitch: int, cols_per_row: int) -> int:
+        """``band_group_columns`` > 1: one block per group run, blocks split into
+        contiguous columns, each block's rows stacked down its own column."""
+        blocks: list[list[list[str]]] = []  # block -> rows -> ids
+        prev_key: object = object()
+        prev_row: int | None = None
+        for nid in ordered:
+            key = group_of.get(nid)
+            if key != prev_key:
+                blocks.append([[]])
+            elif slot_of[nid][0] != prev_row or len(blocks[-1][-1]) >= cols_per_row:
+                blocks[-1].append([])
+            blocks[-1][-1].append(nid)
+            prev_key, prev_row = key, slot_of[nid][0]
+        if not blocks:
+            return y0
+        heights = [len(b) for b in blocks]
+        starts = _split_columns(heights, spec.band_group_columns)
+        step = row_step() + LABEL_BAND
+        bottom = y0
+        for ci, (lo, hi) in enumerate(starts):
+            r = 0
+            for block in blocks[lo:hi]:
+                for row_ids in block:
+                    y = y0 + r * step
+                    for k, nid in enumerate(row_ids):
+                        band_xy[nid] = (base_x + ci * cols_per_row * pitch + k * pitch, y)
+                    bottom = max(bottom, y + ICON_SIZE + LABEL_BAND)
+                    r += 1
         return bottom
 
     def _lay_band_up(ids: list[str], y_bottom: int) -> None:

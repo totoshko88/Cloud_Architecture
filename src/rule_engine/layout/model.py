@@ -540,6 +540,13 @@ class DiagramSpec:
     #: only when every actor-row node is ``external`` and every other node and
     #: container sits inside the account. Not a coordinate.
     actor_gap: str = "fixed"
+    #: 1.26.0 (opt-in): lay the south-band GROUPS out in this many side-by-side
+    #: columns (1 default = one stack, byte-identical). The groups, in their row
+    #: order, are split into contiguous runs of the least tallest maximum, so a
+    #: tall stack becomes a wider, shorter figure and the reading order is kept
+    #: (column 1 top to bottom, then column 2). Each column is as wide as the
+    #: band's row budget. Not a coordinate. shortcut: auto mode is a follow-up.
+    band_group_columns: int = 1
 
 
 # ---------------------------------------------------------------------------
