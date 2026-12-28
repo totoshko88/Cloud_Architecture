@@ -36,6 +36,14 @@ routing oracle. A move is kept **only** when the crossing count drops and no
 new finding appears: no routing error, warning, collinear pair, own-caption
 cut or caption strike is added, and no finding absent before shows up.
 
+**Double-cross phase (1.26.0).** After that loop, a pair that still crosses
+twice or more (``edge-pair-double-cross``) is offered one more move family:
+one interior leg of either edge, or one of each jointly, shifted across its
+axis to a grid line past the partner's vertices (:func:`_shift_moves`). Such a
+move may keep the total crossing count equal, but it must lower the number of
+double-crossing pairs, and every other acceptance test above still applies. A
+diagram with no such pair never enters the phase, so its output is unchanged.
+
 :func:`avoidable_crossings` is the measuring side (``scripts/canvas_metrics.py``
 ``Xav`` and the ``edge-crossing-avoidable`` lint rule): how many crossings a
 greedy sequence of single-edge legal face swaps removes. Both sides share the
@@ -48,7 +56,7 @@ on that order, and nothing depends on unordered iteration.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import replace
@@ -68,10 +76,12 @@ from rule_engine.geometry import (
     collinear_edge_findings,
     collinear_edge_pairs,
     contact_faces,
+    edge_pair_double_crossings,
     edge_polyline,
     grid_resolve_contact,
     is_node_edge,
     leg_axis,
+    segment_crosses_box,
     segments_cross,
 )
 from rule_engine.plan_context import current, ensure_scope, joined_scoped
@@ -88,6 +98,8 @@ _ORACLE_BUDGET = 16
 _JOINT_POOL = 80
 #: Passes over the crossing pairs (a later move can free a face for an earlier one).
 _MAX_PASSES = 4
+#: Extra crossings a move may add elsewhere when it removes a double cross.
+_DOUBLE_SLACK = 0
 
 # --------------------------------------------------------------------------- #
 # Crossings
@@ -374,6 +386,12 @@ class _Base:
         self.findings: frozenset = frozenset(errors) | frozenset(warnings)
         self.collinear_cap = collinear_cap
         self.merges = _end_to_end_merges(geo)
+        #: Double-cross phase: accept an equal crossing count when it removes a
+        #: pair that crosses 2+ times. ``dbl`` is that pair count at the start.
+        self.tie = False
+        self.slack = 0
+        self.dbl = 0
+        self.pair: tuple[str, ...] = ()
 
 
 def _accept(trial: DiagramGeometry, base: _Base) -> _cr._Score | None:
@@ -381,7 +399,9 @@ def _accept(trial: DiagramGeometry, base: _Base) -> _cr._Score | None:
     nothing the oracle or the route-quality ratchet reports, else None."""
     sc = _cr._score(trial)
     b = base.score
-    if sc.crossings >= b.crossings:
+    if sc.crossings > b.crossings + base.slack or (sc.crossings == b.crossings and not base.tie):
+        return None
+    if base.tie and len(edge_pair_double_crossings(trial)) >= base.dbl:
         return None
     if (
         sc.errors > b.errors
@@ -466,7 +486,11 @@ def _best_single(geo: DiagramGeometry, eid: str, base: _Base) -> Move | None:
     polys = _cr._polylines(geo)
     cur = _edge_x(polys, eid, polys.get(eid, []))
     best: Move | None = None
-    for cand in [c for c in _ranked(geo, e) if c[0][0] < cur][:_ORACLE_BUDGET]:
+    cands = [c for c in _ranked(geo, e) if c[0][0] <= cur + base.slack - (not base.tie)]
+    if base.tie:  # tie phase: drop candidates that still cross the partner twice
+        mates = [polys[o] for o in base.pair if o != eid and o in polys]
+        cands = [c for c in cands if all(_pair_x(c[2], m) < 2 for m in mates)]
+    for cand in cands[:_ORACLE_BUDGET]:
         best = _better(best, _try(geo, [(eid, cand[1])], cand[3], base))
     return best
 
@@ -572,6 +596,7 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
     cur += sum(
         _pair_x(polys.get(x, []), polys.get(y, [])) for x, y in itertools.combinations(eids, 2)
     )
+    cur += base.tie + base.slack  # tie phase: an equal total may still remove a double cross
     pool = _JOINT_POOL if len(eids) == 2 else _TRIPLE_POOL
     lists: list[list[_cr.Cand]] = []
     for m in members:
@@ -632,8 +657,8 @@ def _best_group(geo: DiagramGeometry, eids: Sequence[str], base: _Base) -> Move 
             if c is None:
                 c = cross_memo[k] = _cr._cross_segs(segs[p][j], segs[level][i])
             x += c
-            if x >= cur:
-                return None
+            if x >= cur or (base.tie and c >= 2):
+                return None  # tie phase: the pair must stop crossing twice
             hit = collide_memo.get(k)
             if hit is None:
                 hit = collide_memo[k] = _cr._runs_collide(segs[p][j], segs[level][i])
@@ -754,6 +779,196 @@ def _best_joint(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | Non
 # --------------------------------------------------------------------------- #
 
 
+def _leg_shifts(poly: Sequence[Point], mate: Sequence[Point]) -> list[tuple[int, list[Point]]]:
+    """Interior points of ``poly`` with one interior leg (both ends waypoints)
+    moved across its axis, ranked by the size of the move. The targets are
+    the grid lines just past each of ``mate``'s vertices on that axis, and a
+    few grid steps either way, so the leg can clear the partner's corner."""
+    out: list[tuple[int, list[Point]]] = []
+    for i in range(1, len(poly) - 2):
+        p, q = poly[i], poly[i + 1]
+        axis = leg_axis(p, q)
+        if axis not in ("H", "V"):
+            continue
+        k = 0 if axis == "V" else 1
+        cur = p[k]
+        targets = {cur + s * GRID for s in range(-6, 7) if s}
+        for m in mate:
+            targets |= {m[k] + s * GRID for s in _SHIFT_STEPS}
+        for t in sorted(targets, key=lambda v: (abs(v - cur), v)):
+            if t % GRID or abs(t - cur) < AXIS_EPS:
+                continue
+            pts = [(x[0], x[1]) for x in poly[1:-1]]
+            for j in (i - 1, i):
+                px, py = pts[j]
+                pts[j] = (t, py) if k == 0 else (px, t)
+            out.append((round(abs(t - cur)), pts))
+    out.sort(key=lambda r: r[0])
+    return out
+
+
+def _hugs(a: tuple, b: tuple) -> bool:
+    """Two leg sets with a parallel pair under two grid steps apart whose
+    extents overlap (a new collinear / shared-corridor look)."""
+    for la, lb in ((a[0], b[0]), (a[1], b[1])):
+        for c1, s1, e1 in la:
+            for c2, s2, e2 in lb:
+                if abs(c1 - c2) < 2 * GRID and min(e1, e2) - max(s1, s2) > AXIS_EPS:
+                    return True
+    return False
+
+
+def _shift_moves(geo: DiagramGeometry, a: str, b: str, base: _Base) -> Move | None:
+    """Double-cross phase: move one interior leg of either edge, or one of
+    each jointly, so the pair stops crossing twice. Combinations are ranked by
+    the crossings they leave and the size of the move; the best few are
+    checked by the oracle (a face / corridor change is :func:`_best_joint`)."""
+    polys = _cr._polylines(geo)
+    pa, pb = polys.get(a), polys.get(b)
+    if not pa or not pb:
+        return None
+    rest_ids = [x for x in sorted(polys) if x not in (a, b)]
+    rest = [_cr._segs(polys[x]) for x in rest_ids]
+
+    obstacles = [geo.nodes[n] for n in sorted(geo.nodes)]
+    obstacles += [c for c in (_cr._caption(geo, n) for n in sorted(geo.nodes)) if c is not None]
+
+    def struck(poly: Sequence[Point]) -> set[int]:
+        return {
+            k
+            for p, q in zip(poly, poly[1:], strict=False)
+            for k, o in enumerate(obstacles)
+            if segment_crosses_box(p, q, o)
+        }
+
+    def unrelated(eid: str) -> list[tuple]:
+        ends = {_edge(geo, eid).source, _edge(geo, eid).target}
+        return [
+            r
+            for x, r in zip(rest_ids, rest, strict=True)
+            if not ({_edge(geo, x).source, _edge(geo, x).target} & ends)
+        ]
+
+    def options(
+        eid: str, poly: Sequence[Point], mate: Sequence[Point]
+    ) -> list[tuple[int, int, list[Point]]]:
+        far = unrelated(eid)
+        hit = struck(poly)  # icons / captions the route already strikes
+        e = _edge(geo, eid)
+        ends = [geo.nodes[n] for n in (e.source, e.target) if n in geo.nodes]
+        homes = [
+            c
+            for c in geo.containers.values()
+            if ends
+            and all(
+                c.x <= n.x and c.y <= n.y and n.right <= c.right and n.bottom <= c.bottom
+                for n in ends
+            )
+        ]
+        own = _cr._segs(poly)
+        out = [(sum(_cr._cross_segs(own, r) for r in rest), 0, list(poly))]
+        for d, pts in _leg_shifts(poly, mate)[:_SHIFT_POOL]:
+            cand = [poly[0], *pts, poly[-1]]
+            sp = _cr._segs(cand)
+            new_pts = [q for q in cand if q not in poly]
+            if any(
+                not (c.x < q[0] < c.right and c.y < q[1] < c.bottom) for q in new_pts for c in homes
+            ):
+                continue  # the leg would leave a container holding both ends
+            if not struck(cand) <= hit:
+                continue  # a moved leg runs through an icon or a caption
+            moved = _cr._segs(new_pts or cand[:1])
+            if any(_hugs(moved, r) for r in far):
+                continue  # a moved leg would run beside an unrelated edge
+            out.append((sum(_cr._cross_segs(sp, r) for r in rest), d, cand))
+        return out
+
+    oa, ob = options(a, pa, pb), options(b, pb, pa)
+    cur = oa[0][0] + ob[0][0] + _pair_x(pa, pb) + base.slack
+    combos = []
+    for ia, (xa, da, ca) in enumerate(oa):
+        for ib, (xb, db, cb) in enumerate(ob):
+            if ia == 0 and ib == 0:
+                continue
+            px = _pair_x(ca, cb)
+            if px >= 2 or xa + xb + px > cur or _hugs(_cr._segs(ca), _cr._segs(cb)):
+                continue
+            combos.append(((xa + xb + px, da + db, ia, ib), ia, ib))
+    combos.sort(key=lambda c: c[0])
+    # An edge whose own route already fails the cheap pre-filter (a bottom exit
+    # through its own caption) is judged by the oracle alone.
+    lax = {
+        eid: not _admissible_route(geo, eid, _route_of(_edge(geo, eid)), [a, b]) for eid in (a, b)
+    }
+    best: Move | None = None
+    tried = 0
+    for _k, ia, ib in combos:
+        combo = []
+        for eid, poly, i in ((a, oa[ia][2], ia), (b, ob[ib][2], ib)):
+            if i:
+                combo.append(
+                    (eid, replace_points(_edge(geo, eid), _clean(poly[0], poly[1:-1], poly[-1])))
+                )
+        if not all(lax[rid] or _admissible_route(geo, rid, r, [a, b]) for rid, r in combo):
+            continue
+        tried += 1
+        best = _try(geo, combo, {}, base)
+        if best is not None or tried >= _ORACLE_BUDGET:
+            break
+    return best
+
+
+#: Leg shifts kept per edge in the double-cross phase.
+_SHIFT_POOL = 80
+#: Grid steps past a partner vertex a shifted leg may land on (either side).
+_SHIFT_STEPS = tuple(s * k for k in (1, 2, 3, 4, 6, 9, 13, 17) for s in (-1, 1))
+
+
+def _find_move(
+    work: DiagramGeometry,
+    a: str,
+    b: str,
+    base: _Base,
+    frozen: AbstractSet[str],
+    ok: Callable[[Move | None], Move | None],
+) -> Move | None:
+    """The first of swap / best single re-route / joint re-route that applies
+    (in the double-cross phase a single leg shift is tried first)."""
+    for move in (
+        lambda: ok(_shift_moves(work, a, b, base)) if base.tie else None,
+        lambda: ok(_swap_moves(work, a, b, base)),
+        lambda: _better(
+            None if a in frozen else ok(_best_single(work, a, base)),
+            None if b in frozen else ok(_best_single(work, b, base)),
+        ),
+        lambda: ok(_best_joint(work, a, b, base)),
+    ):
+        found = move()
+        if found is not None:
+            return found
+    return None
+
+
+def _commit(
+    work: DiagramGeometry,
+    found: Move,
+    routes: dict[str, Route],
+    grown_all: dict[str, Box],
+    text_dx: float,
+) -> tuple[DiagramGeometry, float]:
+    moved, grown, _dx, _sc = found
+    for rid, route in moved.items():
+        work = _cr._with_route(work, rid, route)
+        routes[rid] = route
+    if grown:
+        applied = _cr._with_growth(work, grown)
+        if applied is not None:
+            work, dx = applied
+            text_dx += dx
+            grown_all.update({cid: work.containers[cid] for cid in grown})
+    return work, text_dx
+
+
 def plan_crossing_repair_geo(
     geo: DiagramGeometry,
     frozen: AbstractSet[str] = frozenset(),
@@ -812,31 +1027,35 @@ def _plan_crossing_repair_geo(
                 continue
             tried.add(key)
             base = _Base(work, cap)
-            found = None
-            for move in (
-                lambda: ok(_swap_moves(work, a, b, base)),
-                lambda: _better(
-                    None if a in frozen else ok(_best_single(work, a, base)),
-                    None if b in frozen else ok(_best_single(work, b, base)),
-                ),
-                lambda: ok(_best_joint(work, a, b, base)),
-            ):
-                found = move()
-                if found is not None:
-                    break
+            found = _find_move(work, a, b, base, frozen, ok)
             if found is None:
                 continue
-            moved, grown, _dx, _sc = found
-            for rid, route in moved.items():
-                work = _cr._with_route(work, rid, route)
-                routes[rid] = route
-            if grown:
-                applied = _cr._with_growth(work, grown)
-                if applied is not None:
-                    work, dx = applied
-                    text_dx += dx
-                    grown_all.update({cid: work.containers[cid] for cid in grown})
+            work, text_dx = _commit(work, found, routes, grown_all, text_dx)
             progressed = True
+        if not progressed:
+            break
+    # Double-cross phase: a pair that crosses 2+ times may need an equal-total
+    # joint re-route that the strict pass above refuses.
+    for _ in range(_MAX_PASSES):
+        dbl = edge_pair_double_crossings(work)
+        progressed = False
+        for a, b, _n in dbl:
+            if a in frozen and b in frozen:
+                continue
+            ea, eb = _edge(work, a), _edge(work, b)
+            if None in (*ea.exit, *ea.entry, *eb.exit, *eb.entry):
+                continue
+            if not is_node_edge(work, ea) or not is_node_edge(work, eb):
+                continue
+            base = _Base(work, cap)
+            base.tie, base.slack, base.pair = True, _DOUBLE_SLACK, (a, b)
+            base.dbl = len(edge_pair_double_crossings(work))
+            found = _find_move(work, a, b, base, frozen, ok)
+            if found is None:
+                continue
+            work, text_dx = _commit(work, found, routes, grown_all, text_dx)
+            progressed = True
+            break  # the pair list is stale after a move
         if not progressed:
             break
     current().rank_cache.clear()
