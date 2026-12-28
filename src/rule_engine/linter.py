@@ -368,6 +368,8 @@ RULE_MARKER_ON_CONTAINER_CAPTION = "marker-on-container-caption"
 #                             the same test the engine's repair pass and the
 #                             ``Xav`` metric use); WARNING, both classes.
 RULE_EDGE_CROSSING_AVOIDABLE = "edge-crossing-avoidable"
+# 1.26.0. A pair of edges whose routes cross two or more times (WARNING).
+RULE_EDGE_PAIR_DOUBLE_CROSS = "edge-pair-double-cross"
 # 1.10.12 WS5 (C2, C3). Dropped steps and disconnected islands:
 #   flow-step-undrawn — a numbered ``Flow`` step no edge carries as its marker,
 #                       unless the line says ``(not drawn)``; WARNING, both
@@ -3938,6 +3940,28 @@ def _check_edge_crossing_excess(a: Artifact):
     return False
 
 
+def _check_edge_pair_double_cross(a: Artifact):
+    """edge-pair-double-cross: two edges whose routes cross 2+ times (WARNING).
+    offenders = both ids of each pair; reason ``double-cross:<a>x<b>=<n>,...``."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    from rule_engine import geometry as _geo
+
+    found = _geo.edge_pair_double_crossings(geo)
+    if not found:
+        return False
+    offenders: list[str] = []
+    for i, j, _n in found:
+        for eid in (i, j):
+            if eid not in offenders:
+                offenders.append(eid)
+    return RuleHit(
+        offenders=tuple(offenders),
+        reason="double-cross:" + ",".join(f"{i}x{j}={n}" for i, j, n in found),
+    )
+
+
 def _check_edge_crossing_avoidable(a: Artifact):
     """edge-crossing-avoidable: a crossing a single legal face swap would remove
     (1.10.12 WS3). offenders = the edges whose swap lowers the crossing count;
@@ -4466,6 +4490,10 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (
         RuleSpec(RULE_EDGE_CROSSING_AVOIDABLE, Severity.WARNING),
         _check_edge_crossing_avoidable,
+    ),
+    (
+        RuleSpec(RULE_EDGE_PAIR_DOUBLE_CROSS, Severity.WARNING),
+        _check_edge_pair_double_cross,
     ),
     # collinear-edges (1.10.12 WS8): WARNING on both classes.
     (
