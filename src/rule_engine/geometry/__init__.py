@@ -114,6 +114,7 @@ from rule_engine.geometry.containers import (
     check_canvas_quality,
     check_caption_outside_container,
     check_caption_overlap,
+    check_container_caption_empty,
     check_container_caption_overflow,
     check_container_caption_struck,
     check_container_dead_space,

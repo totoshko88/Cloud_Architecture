@@ -29,7 +29,7 @@
             "text": "edge-crosses-own-label"
           },
           "ruleId": "edge-crosses-label",
-          "ruleIndex": 28
+          "ruleIndex": 29
         }
       ],
       "tool": {
@@ -164,6 +164,16 @@
               "name": "companion-marker-ref",
               "shortDescription": {
                 "text": "The companion prose (outside ## Flow, fenced code and backticks) cites a marker number ((10), marker 7, step 3, flow 2) that is neither a Flow step nor an edge..."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "id": "container-caption-empty",
+              "name": "container-caption-empty",
+              "shortDescription": {
+                "text": "A Boundary container or a flowgroup- / bandgroup- box has an empty or whitespace-only caption, so the reader cannot name the group (Azure:"
               }
             },
             {

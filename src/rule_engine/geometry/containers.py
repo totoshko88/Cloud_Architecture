@@ -873,6 +873,26 @@ def check_container_caption_overflow(
     return out
 
 
+def check_container_caption_empty(geo: DiagramGeometry) -> list[str]:
+    """Ids of Boundary containers and ``flowgroup-*`` / ``bandgroup-*`` boxes whose
+    caption is empty or whitespace (``container-caption-empty``).
+
+    A group the reader cannot name is unlabelled: Azure's guidance says to label
+    every grouping container. The caption is the cell ``value`` as parsed
+    (``container_labels`` / ``group_labels``); HTML-only markup that renders no
+    text (``<br>``, ``&nbsp;``) counts as empty. Pure geometry; sorted ids."""
+    import html
+    import re
+
+    def _blank(raw: str) -> bool:
+        text = re.sub(r"<[^>]*>", "", raw or "")
+        return not html.unescape(text).replace("\xa0", " ").strip()
+
+    out = [cid for cid in geo.containers if _blank(geo.container_labels.get(cid, ""))]
+    out += [gid for gid in geo.group_boxes if _blank(geo.group_labels.get(gid, ""))]
+    return sorted(out)
+
+
 def check_container_caption_struck(geo: DiagramGeometry) -> list[tuple[str, str]]:
     """Return ``(border_owner_id, captioned_id)`` where one box's border runs
     through another box's caption TEXT rectangle (``container-caption-struck``).
