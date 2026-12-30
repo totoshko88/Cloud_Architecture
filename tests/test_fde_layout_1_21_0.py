@@ -113,7 +113,9 @@ def test_band_group_box_unchanged_for_short_captions():
 
     nodes = [Node(id="n0", label="S3", x=300, y=100, render="x")]
     x0, x1 = _group_box(band_group_cells((("g", ("n0",)),), nodes))
-    assert (x0, x1) == (300 - 20, 300 + ICON_SIZE + 20)
+    # 1.27.0: the right border is snapped outward to the grid (398 -> 400).
+    assert (x0, x1) == (300 - 20, 400)
+    assert x1 >= 300 + ICON_SIZE + 20
 
 
 def test_wrap_node_captions_uses_the_band_group_box_width():

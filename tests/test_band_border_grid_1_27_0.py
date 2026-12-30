@@ -65,14 +65,15 @@ def test_grid_aligned_members_only_move_outward() -> None:
     assert y0 == 50  # 100 - pad - caption = 52, floored (outward)
 
 
-def test_holder_clamp_stays_on_grid_and_inside() -> None:
+def test_holder_clamp_stays_inside_one_grid_step() -> None:
     region = Boundary(id="region", label="R", x=73, y=0, w=807, h=900, style=_STYLE, kind="region")
     nodes = _nodes(5, "A very long member caption that is wider than its icon", x=100)
     groups = (("A long group caption for the first band group", tuple(n.id for n in nodes)),)
     ((x0, y0, x1, y1),) = _boxes(band_group_cells(groups, nodes, None, [region]))
-    assert all(v % GRID == 0 for v in (x0, y0, x1, y1))
+    assert y0 % GRID == 0  # x borders follow the holder (73 + 10), off the grid
     assert x0 >= region.x + GRID
     assert x1 <= region.x + region.w - GRID
+    assert y1 <= region.y + region.h - GRID
 
 
 @settings(max_examples=60, deadline=None)

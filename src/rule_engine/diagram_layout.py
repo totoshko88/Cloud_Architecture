@@ -2572,6 +2572,7 @@ def band_group_cells(
         # need and its borders sit on the same grid as the edge corridors
         # (``int()`` of a caption-widened width left them 1-9 px off the grid,
         # where a corridor read as riding the border).
+        raw_y0, raw_y1 = y0, y1
         x0, y0 = math.floor(x0 / GRID) * GRID, math.floor(y0 / GRID) * GRID
         x1, y1 = math.ceil(x1 / GRID) * GRID, math.ceil(y1 / GRID) * GRID
         holders = [
@@ -2583,11 +2584,13 @@ def band_group_cells(
             )
         ]
         if holders:
+            # One grid step inside the holder wins over the grid (the holder's
+            # own borders need not be on it), but never below the member need.
             tight = min(holders, key=lambda b: b.w * b.h)
-            # The holder clamp snaps INWARD (ceil / floor) so the box stays one
-            # grid step inside the holder yet on the grid.
-            x0 = max(x0, math.ceil((tight.x + GRID) / GRID) * GRID)
-            x1 = min(x1, math.floor((tight.x + tight.w - GRID) / GRID) * GRID)
+            x0 = max(x0, tight.x + GRID)
+            x1 = min(x1, tight.x + tight.w - GRID)
+            y0 = max(y0, min(tight.y + GRID, math.ceil(raw_y0)))
+            y1 = min(y1, max(tight.y + tight.h - GRID, math.ceil(raw_y1)))
         out.append(
             f'        <mxCell id="bandgroup-{gi}" value="{_xml_escape(label)}" '
             f'style="{_style_attr(style)}" vertex="1" parent="1">\n'
