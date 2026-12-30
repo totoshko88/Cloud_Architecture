@@ -13,13 +13,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from rule_engine.ruleset import parse_rule_table
+from rule_engine.ruleset import parse_rule_table, read_rule_table_text
 
 _REPO = Path(__file__).resolve().parents[1]
 _STEERING = _REPO / ".kiro" / "steering"
 _ROOT = _STEERING / "diagram-lint.md"
 _DETAIL = sorted(_STEERING.glob("diagram-lint-detail-*.md"))
-_FAMILIES = ("routing", "layout", "content")
+_FAMILIES = ("class", "content", "layout", "routing", "scope")
 
 #: Bullets whose lead is not one rule id (headings of a note or a rule family).
 _NON_RULE_LEADS = {"Label-aware geometry", "Marker border clearance"}
@@ -50,27 +50,35 @@ def _lead_ids(lead: str) -> list[str]:
 def _detail_bullets() -> list[tuple[str, str]]:
     out = []
     for path in _DETAIL:
+        if path.name.endswith("-class.md"):  # class rules are prose bullets, not rule ids
+            continue
         for m in _BULLET_RE.finditer(path.read_text(encoding="utf-8")):
             out.append((path.name, m.group(1)))
     return out
 
 
 def _table_ids() -> set[str]:
-    return set(parse_rule_table(_ROOT.read_text(encoding="utf-8")))
+    return set(parse_rule_table(read_rule_table_text(_ROOT)))
 
 
 def test_detail_files_exist_for_every_family():
-    assert [p.name for p in _DETAIL] == [f"diagram-lint-detail-{f}.md" for f in sorted(_FAMILIES)]
+    assert [p.name for p in _DETAIL] == [f"diagram-lint-detail-{f}.md" for f in _FAMILIES]
 
 
 def _rules_section() -> str:
     text = _ROOT.read_text(encoding="utf-8")
-    return text[text.index("## Lint Rules") : text.index("## Diagram Class (flow vs landscape)")]
+    return text[text.index("## Lint Rules") : text.index("## Severity by Class")]
+
+
+def test_class_table_lives_in_class_detail_file():
+    assert "| `node-count` |" not in _ROOT.read_text(encoding="utf-8").split("## Severity by Class")[1]
+    cls = (_STEERING / "diagram-lint-detail-class.md").read_text(encoding="utf-8")
+    assert "## Diagram Class (flow vs landscape)" in cls and "| `node-count` |" in cls
 
 
 def test_root_keeps_tables_and_drops_detail_bullets():
     text = _ROOT.read_text(encoding="utf-8")
-    for heading in ("## Lint Rules", "## Diagram Class (flow vs landscape)", "### Rule Detail"):
+    for heading in ("## Lint Rules", "## Severity by Class", "### Rule Detail"):
         assert heading in text
     detail = _rules_section().split("### Rule Detail")[1]
     assert not _BULLET_RE.search(detail), (
@@ -124,7 +132,7 @@ def test_steering_dir_is_flat():
 
 def test_size_budget():
     # diagram-standards.md is split too (tests/test_steering_standards_split.py budgets it).
-    assert _ROOT.stat().st_size <= 52_800  # one row per new rule keeps growing it (1.23.0: +2 rows)
+    assert _ROOT.stat().st_size <= 50_000  # keep >= 3 KB spare; a new rule row goes in, prose goes to a detail file
     for path in _DETAIL:
         assert path.stat().st_size <= 32_000, path.name
 
@@ -146,7 +154,7 @@ def test_steering_cross_references_resolve():
     assert not missing, missing
 
 
-@pytest.mark.parametrize("family", _FAMILIES)
+@pytest.mark.parametrize("family", ("content", "layout", "routing"))
 def test_detail_file_is_not_empty(family: str):
     assert (_STEERING / f"diagram-lint-detail-{family}.md").read_text(encoding="utf-8").count(
         "\n- **"

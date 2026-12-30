@@ -335,6 +335,20 @@ def _iter_section_rows(text: str, heading: str):
         yield cells
 
 
+def read_rule_table_text(path: str | os.PathLike[str]) -> str:
+    """Text of ``diagram-lint.md`` plus the ``## Diagram Class`` table.
+
+    The class table lives in the sibling ``diagram-lint-detail-class.md``;
+    :func:`parse_rule_table` needs both sections in one text.
+    """
+    root = Path(path)
+    text = root.read_text(encoding="utf-8")
+    extra = root.with_name("diagram-lint-detail-class.md")
+    if extra.is_file():
+        text += "\n" + extra.read_text(encoding="utf-8")
+    return text
+
+
 def parse_rule_table(text: str) -> dict[str, RuleRow]:
     """Parse the ``## Lint Rules`` and ``## Diagram Class`` tables.
 
@@ -409,4 +423,5 @@ __all__ = [
     "require_ruleset",
     "RuleRow",
     "parse_rule_table",
+    "read_rule_table_text",
 ]

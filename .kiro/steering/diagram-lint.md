@@ -105,7 +105,7 @@ every applicable rule against every artifact.
 | `edge-crosses-container` | A routed edge's polyline passes **through the interior of a Boundary container that neither endpoint belongs to** — e.g. a fan-out from a VPC-scoped node to a regional node outside the VPC that dips into the VPC band. A container either endpoint is inside (a legitimate border crossing to enter/leave) is exempt, as is a parent of such a box. The stronger companion to `edge-crosses-container-label`, which guards only the top caption strip. Since 1.25.0 the engine skirts a long leg round such a box by default (`DiagramSpec.skirt_foreign`). | WARNING | diagram-standards Edge Routing (route around a container, not through it) |
 | `edge-on-container-border` | A routed edge has a **long, axis-aligned leg that coincides with a Boundary container border** it does not belong to — a grid-aligned corridor (a whole grid multiple) allocated beside a non-grid-aligned container edge lands **strictly closer than one grid step** to it (1.13.0; 4px before) and reads as riding the border — exactly one grid step away is the sanctioned lane. The layout solver still scores the 4px reach (`SOLVER_BORDER_RIDE_TOL`), so the tighter reach is advisory lint only. A *parallel*-ride test (a vertical leg is judged only against left/right borders, a horizontal leg only against top/bottom), so a leg that merely crosses a border to enter/leave is never flagged; there is no endpoint-inside exemption because a run parallel to and coincident with a border reads as part of it even when one endpoint sits inside the box. | WARNING | diagram-standards Edge Routing (a long vertical never coincides with a container border) |
 | `geometric-containment` | A node drawn geometrically INSIDE a Boundary it is not a structural **member** of (Theme 27) — the "lint-clean but structurally wrong" class, e.g. an external peer-account node packed inside the account box. Membership is structural (Wave C: a node parented to a boundary id is a member; a flat node parented to the root layer whose icon box falls fully inside a boundary is a non-member interloper). A member is never flagged; a node outside every boundary is never flagged. **ERROR on `landscape` and on a network diagram** (a hidden non-membership is a correctness failure), WARNING otherwise. | WARNING/ERROR | diagram-standards Service Scope Placement / Container Nesting |
-| `scope-placement` | A node drawn geometrically inside a boundary **stricter than its EFFECTIVE role scope allows**, independent of the declared container (1.11.0 ITEM A): a global/edge service inside a region/VPC (`global-in-region`), a regional managed service inside a VPC/network boundary (`regional-in-vpc`), a VPC-scoped service outside **every** VPC (`vpc-scoped-outside-vpc`), an external actor/system inside the account (`external-in-account`), or a VPC-edge device (IGW / NAT / VPN / Transit gateway / egress-only IGW) inside a PRIVATE subnet (`edge-service-in-subnet`, 1.13.0; a `public_subnet` and the VPC level outside every subnet are allowed homes). Effective scope = the `scope=` token, else the role's `ROLE_SCOPE`; an unresolvable scope is not judged. With one named provider the role is also judged against `profiles/service-scope.yaml`. A WAF is judged by its effective scope; a node outside the account raises nothing (detail: `diagram-lint-detail-layout.md`). ERROR on a network diagram (companion `diagram_type` network/infrastructure/deployment OR `diagram_class` landscape); WARNING otherwise. Lint-only (NOT in `rule_violations` / the solver oracle). | WARNING/ERROR | provider-profiles Service Scope Classification / diagram-standards Service Scope Placement |
+| `scope-placement` | A node drawn geometrically inside a boundary **stricter than its EFFECTIVE role scope allows**, independent of the declared container (1.11.0 ITEM A): a global/edge service inside a region/VPC (`global-in-region`), a regional managed service inside a VPC/network boundary (`regional-in-vpc`), a VPC-scoped service outside **every** VPC (`vpc-scoped-outside-vpc`), an external actor/system inside the account (`external-in-account`), or a VPC-edge device (IGW / NAT / VPN / Transit gateway / egress-only IGW) inside a PRIVATE subnet (`edge-service-in-subnet`, 1.13.0; a `public_subnet` and the VPC level outside every subnet are allowed homes). Effective scope = the `scope=` token, else the role's `ROLE_SCOPE`; an unresolvable scope is not judged. With one named provider the role is also judged against `profiles/service-scope.yaml`. A WAF is judged by its effective scope; a node outside the account raises nothing (detail: `diagram-lint-detail-scope.md`). ERROR on a network diagram (companion `diagram_type` network/infrastructure/deployment OR `diagram_class` landscape); WARNING otherwise. Lint-only (NOT in `rule_violations` / the solver oracle). | WARNING/ERROR | provider-profiles Service Scope Classification / diagram-standards Service Scope Placement |
 | `edge-escapes-container` | A routed edge whose two endpoints share a Boundary container **leaves that container's interior** — a run stepping out of the innermost box holding both endpoints into the strip between a region and its account, or out of the account into the right margin. An edge whose endpoints share no container (an external actor, a cross-cloud hop) is not judged. New in 1.10.6: the engine minimises it in its scored objective, so engine output never trips it; published as a WARNING so a hand-authored diagram is held to the same standard. | WARNING | diagram-standards Edge Routing (route around a container, not through it) |
 | `edge-crosses-legend` | A routed edge runs **through, or along within one grid step of, a `Flow` / `Legend` box**. `edge-routing` always described keeping edges clear of the right-side furniture but never read the text boxes, so a run riding the Flow box's left border linted clean. New in 1.10.6. | WARNING | diagram-standards Edge Routing (no edge–label / edge–legend crossings) |
 | `edge-crosses-title` | A routed edge runs **through, or along within one grid step of, the reserved title band** at the top of the canvas (the `title` text cell). A run routed above the top node row overdraws the title and makes it hard to read. New in 1.10.10 (Theme 26). | WARNING | diagram-standards Edge Routing (title keep-out band) |
@@ -143,66 +143,16 @@ the table above stays the authoritative, complete list). A rule's bullet is in e
 | File | Rules |
 | --- | --- |
 | `diagram-lint-detail-routing.md` | `edge-*` routing, contact and crossing rules, `exit-thirds`, `entry-thirds`, `corridor-sharing`, `collinear-edges`, `marker-*`, `arrow-style` |
-| `diagram-lint-detail-layout.md` | `container-*`, `node-*`, `sibling-size-uniformity`, `legend-placement`, `legend-boundary-coverage`, `scope-placement`, `text-*`, `grid-alignment`, `min-font-size`, `ip-range`, `graph-islands` |
+| `diagram-lint-detail-layout.md` | `container-*`, `node-*`, `sibling-size-uniformity`, `legend-placement`, `legend-boundary-coverage`, `text-*`, `grid-alignment`, `min-font-size`, `ip-range`, `graph-islands` |
+| `diagram-lint-detail-class.md` | the `## Diagram Class` escalation table (flow vs landscape) and the class rules |
+| `diagram-lint-detail-scope.md` | `scope-placement` |
 | `diagram-lint-detail-content.md` | `frontmatter`, `companion-*`, `flow-*`, `overlay-*`, `node-naming`, class rules (`orphan-landscape`, `topology`, `slide-*`), `parse-error`, `source-format`, the rest |
 
 `edge-crosses-container-label` is the one routing rule whose detail bullet sits in the content file (the routing file is at its size budget).
 
-## Diagram Class (flow vs landscape)
+## Severity by Class
 
-Every diagram has a **class** that selects which node-count and container rules
-apply. The class is declared in the companion `.diagram.md` frontmatter key
-`diagram_class` and defaults to `flow` when absent, so every pre-1.3.0 artifact
-keeps its exact behavior.
-
-| Rule | `flow` (default) | `landscape` (as-built / inventory) |
-| --- | --- | --- |
-| `node-count` | ERROR at &gt; 12 | WARNING at &gt; 30, ERROR at &gt; 50 |
-| `container-padding` | WARNING | **ERROR** (containers are load-bearing) |
-| `container-overlap` | WARNING | **ERROR** (sibling boundaries must not overlap) |
-| `edge-direction` | WARNING | **ERROR** (directional contract is strict) |
-| `edge-float` | WARNING | **ERROR** (every edge must pin its contact points) |
-| `entry-thirds` | WARNING | **ERROR** (arrivals on one face must stay distinct) |
-| `collinear-edges` | WARNING; **ERROR** for `cross-source-overlap` (1.14.0) | WARNING; **ERROR** for `end-to-end-merge` and `cross-source-overlap` |
-| `edge-endpoint` | WARNING | **ERROR** (a dense as-built must resolve every endpoint) |
-| `access-aggregation` | WARNING | **ERROR** (an un-aggregated as-built access view is a harder failure) |
-| `data-classification` | WARNING | **ERROR** (an unclassified PII store on a dataflow as-built is a harder failure) |
-| `edge-crossing-excess` | WARNING (> ⌈0.25×E⌉) | WARNING (> ⌈0.25×E⌉), **ERROR** (> 0.5×E) |
-| `edge-routing` (icon crossing) | **ERROR** | **ERROR** (a run through an icon it does not connect / into its target from the wrong side) |
-| `geometric-containment` | WARNING | **ERROR** (a hidden non-membership is a correctness failure; also ERROR on a network diagram) |
-| `scope-placement` | WARNING | **ERROR** (a node in a boundary stricter than its effective scope; also ERROR on a network diagram) |
-| `supporting-data-edges` | WARNING | **ERROR** (a fabricated chain through an ops node is a correctness failure) |
-| `orphan-landscape` | n/a | ERROR unless `summary_of` names a `flow` summary |
-| `node-connectivity` | WARNING | WARNING (an overlay marker is the sanctioned exemption) |
-| `graph-islands` | n/a | WARNING (the connected nodes form one graph; `supporting` / `standby` nodes left out) |
-| `legend-placement` | WARNING; **ERROR** for `overlaps-node-*` | WARNING; **ERROR** for `overlaps-node-*` |
-| `container-caption-overflow` | WARNING; **ERROR** for `caption-overprints-node` | WARNING; **ERROR** for `caption-overprints-node` |
-| numbered flow markers | expected | optional (a landscape has no single path) |
-| typed classes (topology, comparison) | as `flow`, node cap 24 / panels | n/a (not a landscape; no `summary_of` needed) |
-| `slide-*` rules | inert | inert (they apply only to `diagram_class: slide`, which is `flow` for every other rule) |
-| `overlay-legend-coverage` | **ERROR** when an overlay marker is undocumented (1.14.0) | **ERROR** when an overlay marker is undocumented (1.14.0) |
-| `overlay-rendered` | **ERROR** (1.14.0) | **ERROR** (1.14.0) |
-| raster budget (export guidance) | ≤ 1600px / < 500KB | ≤ 3600px / < 2MB (a wide as-built stays legible) |
-
-Rules:
-
-- A **`flow`** diagram is a narrative / data-flow view. It keeps the 12-node cap
-  and the numbered-flow-marker convention. This is the default and the only
-  class a diagram has unless its companion declares otherwise.
-- A **`landscape`** diagram is a system-of-record / as-built inventory view. Its
-  value is completeness on one canvas, so the node cap is relaxed (WARNING &gt; 30,
-  ERROR &gt; 50) while other rules tighten: containers become mandatory and their
-  padding is an ERROR, and the diagram must cross-link to a `flow` summary.
-- **Sanctioned pair.** A `landscape` declares `summary_of: <flow-diagram>` and
-  the paired `flow` summary may declare `detailed_view: <landscape-diagram>`.
-  The pair is one publishable unit: the ≤12-node summary carries the shape, the
-  landscape carries the full as-built. A `landscape` with no `summary_of` is an
-  `orphan-landscape` ERROR.
-- **Overlay vocabulary (optional, both classes).** A diagram may double-encode
-  findings/state as shape + color + label (e.g. red dashed box =
-  "spec-required-not-deployed", blue stroke = "observability-overlay", change
-  markers 🆕/🔄). When used, every overlay term must be documented in the Legend
-  (`overlay-legend-coverage`).
+A diagram's class (`diagram_class`, default `flow`) selects the node-count and container rules and the landscape escalations. The escalation table and the class rules live in `diagram-lint-detail-class.md` (same heading, `## Diagram Class (flow vs landscape)`); the Lint Rules table above gives each rule's default severity.
 
 ## Publication Eligibility
 
