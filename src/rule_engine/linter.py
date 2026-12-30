@@ -389,6 +389,7 @@ RULE_CONTAINER_CAPTION_OVERFLOW = "container-caption-overflow"
 RULE_SIBLING_SIZE_UNIFORMITY = "sibling-size-uniformity"
 # 1.25.1: a container or group border passing through another box's caption.
 RULE_CONTAINER_CAPTION_STRUCK = "container-caption-struck"
+RULE_CONTAINER_CAPTION_EMPTY = "container-caption-empty"
 # 1.10.12 WS8 (C5). Two unrelated edges that read as one line:
 #   collinear-edges — two unrelated edges whose parallel legs sit under two
 #                     grid steps apart with overlapping extents (the one-line
@@ -503,6 +504,11 @@ _NETWORK_DIAGRAM_TYPES = frozenset({"network", "infrastructure", "deployment"})
 # there is no provider glyph to resolve and no provider container colour to
 # match. Any other type is unaffected (byte-inert).
 _C4_DIAGRAM_TYPES = frozenset({"c4-context", "c4-container"})
+
+
+#: C4-like diagram types, where every service-to-service line names its technology
+#: (c4model.com: "relationships between containers ... technology/protocol labelled").
+_C4_LIKE_TYPES = _C4_DIAGRAM_TYPES | frozenset({"context", "container", "component"})
 
 
 def _is_c4_diagram(a: Artifact) -> bool:
@@ -1606,6 +1612,21 @@ def _check_container_caption_overflow(a: Artifact):
         else:
             hits.append(RuleHit(offenders=(cid,), reason=f"caption-overflow:+{over}"))
     return hits
+
+
+def _check_container_caption_empty(a: Artifact):
+    """container-caption-empty: a Boundary container or group box has no caption
+    text (WARNING, both classes). Reason ``caption-empty:<n>``; offenders = the
+    unlabelled boxes."""
+    geo = _geometry_of(a)
+    if geo is None:
+        return False
+    from rule_engine import geometry as _geo
+
+    ids = _geo.check_container_caption_empty(geo)
+    if not ids:
+        return False
+    return RuleHit(offenders=tuple(ids), reason=f"caption-empty:{len(ids)}")
 
 
 def _check_container_caption_struck(a: Artifact):
@@ -2798,11 +2819,13 @@ def _check_colour_blind(a: Artifact):
 
 def _check_edge_protocol(a: Artifact):
     """edge-protocol: a boundary-crossing edge whose label and Flow step name no
-    protocol (WARNING, 1.16.0). See :mod:`rule_engine.edge_metrics`."""
+    protocol (WARNING, 1.16.0); on a C4-like diagram (``c4-*``, ``context``,
+    ``container``, ``component``) every node-to-node edge is judged. See :mod:`rule_engine.edge_metrics`."""
     geo = _geometry_of(a)
     if geo is None:
         return False
-    ids = _edge_metrics.missing_protocol(geo, a.flow_legend_lines)
+    c4_like = (a.diagram_type or "").strip().lower() in _C4_LIKE_TYPES
+    ids = _edge_metrics.missing_protocol(geo, a.flow_legend_lines, all_edges=c4_like)
     if not ids:
         return False
     return RuleHit(offenders=tuple(ids), reason=f"no-protocol:{len(ids)}")
@@ -4272,6 +4295,10 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (
         RuleSpec(RULE_CONTAINER_CAPTION_OVERFLOW, Severity.WARNING),
         _check_container_caption_overflow,
+    ),
+    (
+        RuleSpec(RULE_CONTAINER_CAPTION_EMPTY, Severity.WARNING),
+        _check_container_caption_empty,
     ),
     (
         RuleSpec(RULE_CONTAINER_CAPTION_STRUCK, Severity.WARNING),

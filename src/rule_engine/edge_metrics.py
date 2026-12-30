@@ -116,8 +116,19 @@ def crossing_edges(geo: DiagramGeometry) -> list[str]:
     return sorted(out)
 
 
-def missing_protocol(geo: DiagramGeometry, flow_lines: Sequence[str] | None) -> list[str]:
-    """Boundary-crossing edges whose label and Flow step name no protocol."""
+def node_edges(geo: DiagramGeometry) -> list[str]:
+    """Ids of every node-to-node edge (a container endpoint is skipped)."""
+    return sorted(e.id for e in geo.edges if e.source in geo.nodes and e.target in geo.nodes)
+
+
+def missing_protocol(
+    geo: DiagramGeometry, flow_lines: Sequence[str] | None, *, all_edges: bool = False
+) -> list[str]:
+    """Edges whose label and Flow step name no protocol.
+
+    By default only boundary-crossing edges are judged. ``all_edges`` (a C4-like
+    diagram, where every container-to-container line is labelled with its
+    technology) judges every node-to-node edge."""
     steps: dict[int, str] = {}
     for line in (flow_lines or ())[1:]:
         text = str(line)
@@ -126,7 +137,7 @@ def missing_protocol(geo: DiagramGeometry, flow_lines: Sequence[str] | None) -> 
             steps.setdefault(n, desc)
     labels = {e.id: (e.label or "").strip() for e in geo.edges}
     out = []
-    for eid in crossing_edges(geo):
+    for eid in node_edges(geo) if all_edges else crossing_edges(geo):
         label = labels[eid]
         if label.casefold() in _EXEMPT_LABELS:
             continue
