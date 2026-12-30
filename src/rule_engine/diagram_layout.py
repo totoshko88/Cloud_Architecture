@@ -3229,6 +3229,7 @@ def build_diagram(
     growth_report: list[str] | None = None,
     max_container_growth: int | None = None,
     corner_exits: bool = False,
+    caption_aware: bool = False,
     overlay_labels: Mapping[str, str] | None = None,
     emphasis_labels: Mapping[str, str] | None = None,
     marker_report: list[str] | None = None,
@@ -3323,6 +3324,18 @@ def build_diagram(
     (``caption_routing._CORNER_EXIT_FALLBACK``, off by default since 1.11.0).
     Pair it with ``DiagramSpec.face_capacity`` 4 or 5. ``False`` (default) is
     byte-identical.
+    ``caption_aware`` (1.24.0, opt-in): before routing, move every unpinned
+    bottom-centre exit whose source caption sits below the icon to the source's
+    right face when that face has fewer than two exits, routed as a right step
+    past the caption then a drop into the target's top
+    (:func:`_caption_aware_edges`). The document is built both ways and linted;
+    the aware one is kept only when it has fewer own-caption cuts, is no worse on
+    the finishing score (``rule_violations`` errors, crossings,
+    ``container-overlap``) and passes the rollback guard
+    (:func:`_aware_is_better`: no new blocking rule, no WARNING rule the plain
+    build lacks, no higher count on :data:`_AWARE_COUNT_RULES`); otherwise the
+    plain build is returned. No ``edge-direction`` exemption is added. ``False``
+    (default) is byte-identical.
     ``marker_report`` (1.19.0, opt-in): when a list is given, one line
     ``marker-moved:<edge>:<requested>-><final>`` (both ``0..1``) is appended for
     each edge whose explicit ``Edge.label_pos`` the marker de-collision pass had
@@ -3356,6 +3369,8 @@ def build_diagram(
     """
     if title_mode not in ("visible", "metadata"):
         raise ValueError(f"unknown title_mode {title_mode!r}; must be 'visible' or 'metadata'")
+    if caption_aware:
+        return _build_caption_aware(dict(locals()))
     if approach_step is not None and approach_step < GRID:
         raise ValueError(f"approach_step must be >= {GRID} (one grid step); got {approach_step!r}")
     # 1.11.0 WS2: fail-honest on an unknown flow_steps presentation mode.
@@ -3679,6 +3694,143 @@ def _no_worse(after: tuple[int, int, int] | None, before: tuple[int, int, int] |
     if before is None:
         return True
     return all(a <= b for a, b in zip(after, before, strict=False))
+
+
+def _build_caption_aware(call: dict[str, Any]) -> str:
+    """``build_diagram(caption_aware=True)``: build the plain document and the
+    caption-aware one (:func:`_caption_aware_edges`), keep the better."""
+    call["caption_aware"] = False
+    base = build_diagram(**call)
+    pinned_ids = call["pinned_ids"]
+    edges = call["edges"]
+    pinned = (
+        frozenset(e.id for e in edges if e.points) if pinned_ids is None else frozenset(pinned_ids)
+    )
+    moved = _caption_aware_edges(edges, call["nodes"], pinned)
+    if moved is None:
+        return base
+    aware = build_diagram(**dict(call, edges=moved))
+    return aware if _aware_is_better(aware, base) else base
+
+
+def _caption_aware_edges(
+    edges: Sequence[Edge], nodes: Sequence[Node], pinned: AbstractSet[str]
+) -> list[Edge] | None:
+    """``build_diagram(caption_aware=True)`` (1.24.0): ``edges`` with each
+    unpinned bottom-centre exit from a below-captioned source moved to that
+    source's right face (the lower band when the face already has an exit),
+    or ``None`` when no edge qualifies.
+
+    A source keeps at most two right exits (the overflow-valve limit), so a
+    crowded face keeps its bottom drop. The new route steps right past the
+    caption's real width (:func:`rule_engine.geometry.node_caption_box`), runs
+    to the target's centre column one stair step above it and drops into its
+    top centre; a target to the right of that column is reached by an L.
+    shortcut: only a target whose top lies below the source caption is
+    handled; anything else keeps its route.
+    """
+    from rule_engine.geometry import Box, node_caption_box
+
+    by_id = {n.id: n for n in nodes}
+    right: dict[str, int] = {}
+    for e in edges:
+        if e.exit[0] >= 1.0 and 0.0 < e.exit[1] < 1.0:
+            right[e.source] = right.get(e.source, 0) + 1
+    out: list[Edge] = []
+    changed = False
+    for e in edges:
+        src, tgt = by_id.get(e.source), by_id.get(e.target)
+        bottom_drop = e.exit[1] >= 1.0 and abs(e.exit[0] - 0.5) <= 0.05
+        if (
+            e.id in pinned
+            or src is None
+            or tgt is None
+            or not bottom_drop
+            or src.label_side != "bottom"
+            or not src.label
+            or right.get(e.source, 0) >= 2
+        ):
+            out.append(e)
+            continue
+        icon = Box(src.id, src.x, src.y, ICON_SIZE, ICON_SIZE)
+        cap = node_caption_box(icon, src.label)
+        if tgt.y - STAIR_STEP <= cap.bottom:
+            out.append(e)
+            continue
+        # A face that already carries an exit gets the lower band, so the two
+        # never share a contact (``exit-thirds`` identical is an ERROR).
+        band = 0.75 if right.get(e.source, 0) else 0.5
+        cy = src.y + ICON_SIZE * band
+        tx = tgt.x + ICON_SIZE / 2
+        x1 = math.ceil((max(icon.right, cap.right) + GRID) / GRID) * GRID
+        if tx >= x1 + STAIR_STEP:
+            pts: tuple[tuple[float, float], ...] = ((tx, cy),)
+        else:
+            y1 = tgt.y - STAIR_STEP
+            pts = ((x1, cy), (x1, y1), (tx, y1))
+        right[e.source] = right.get(e.source, 0) + 1
+        out.append(replace(e, exit=(1.0, band), entry=(0.5, 0.0), points=pts))
+        changed = True
+    return out if changed else None
+
+
+# Rules whose offender count the caption-aware build may not raise (1.26.0).
+_AWARE_COUNT_RULES = (
+    "collinear-edges",
+    "detour-hook",
+    "edge-on-container-border",
+    "edge-escapes-container",
+    "edge-bends",
+)
+
+
+def _lint_profile(text: str) -> tuple[dict[str, int], frozenset[str]] | None:
+    """Lint a finished document in-process: offenders per rule, the blocking
+    rules. ``None`` when it does not parse.
+    ``companion-doc`` is left out (the text has no file beside it)."""
+    from rule_engine.cli import _parse_drawio_artifacts
+    from rule_engine.linter import lint
+
+    try:
+        arts = _parse_drawio_artifacts("<build_diagram>.drawio", text)
+    except Exception:  # unparsable candidate: never kept
+        return None
+    counts: dict[str, int] = {}
+    blocking: set[str] = set()
+    for art in arts:
+        for f in lint(art)["findings"]:
+            rule = f["rule"]
+            if rule == "companion-doc":
+                continue
+            counts[rule] = counts.get(rule, 0) + max(len(f.get("offenders") or ()), 1)
+            if f["severity"] in ("ERROR", "CRITICAL"):
+                blocking.add(rule)
+    return counts, frozenset(blocking)
+
+
+def _aware_is_better(aware: str, base: str) -> bool:
+    """True when ``aware`` is strictly safer than ``base``: fewer own-caption
+    cuts, no new blocking rule, no WARNING rule ``base`` lacks, no higher count
+    on :data:`_AWARE_COUNT_RULES`, and no worse on :func:`_finishing_score`.
+    Anything else rolls back to ``base``."""
+    from rule_engine.drawio_model import parse_drawio
+    from rule_engine.geometry import build_geometry, check_edge_crosses_own_label
+
+    def cuts(text: str) -> int:
+        geo = build_geometry(parse_drawio(text.encode("utf-8"), path="<build_diagram>")[0])
+        return len(check_edge_crosses_own_label(geo))
+
+    if not (
+        cuts(aware) < cuts(base) and _no_worse(_finishing_score(aware), _finishing_score(base))
+    ):
+        return False
+    pa, pb = _lint_profile(aware), _lint_profile(base)
+    if pa is None or pb is None:
+        return False
+    (ca, ea), (cb, eb) = pa, pb
+    if not ea <= eb or set(ca) - set(cb):
+        return False
+    return all(ca.get(r, 0) <= cb.get(r, 0) for r in _AWARE_COUNT_RULES)
 
 
 def _plan_from_text(
