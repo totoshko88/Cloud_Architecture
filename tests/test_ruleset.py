@@ -30,6 +30,7 @@ from rule_engine.ruleset import (
     RulesetUnavailableError,
     find_ruleset,
     parse_rule_table,
+    read_rule_table_text,
     require_ruleset,
     ruleset_available,
 )
@@ -213,8 +214,7 @@ def test_require_ruleset_raises_for_empty_file(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="module")
 def real_rules() -> dict:
-    text = _REAL_RULESET.read_text(encoding="utf-8")
-    return parse_rule_table(text)
+    return parse_rule_table(read_rule_table_text(_REAL_RULESET))
 
 
 def test_parse_rule_table_parses_the_real_ruleset(real_rules):

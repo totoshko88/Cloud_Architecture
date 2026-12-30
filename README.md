@@ -49,7 +49,7 @@ install time, so every node renders the correct provider glyph — not a look-al
     document-length and section bounds, and accept/reject behavior for KB documents
   - [`diagram-lint.md`](.kiro/steering/diagram-lint.md) — the authoritative lint ruleset,
     severities (CRITICAL / ERROR / WARNING), and publication eligibility; the per-rule prose
-    lives in the `diagram-lint-detail-{routing,layout,content}.md` files next to it
+    lives in the `diagram-lint-detail-{routing,layout,content,class,scope}.md` files next to it
   - [`asset-packs.md`](.kiro/steering/asset-packs.md) — official provider icon-pack
     sources, layouts, and the built-in → official-asset → unresolved icon fallback order
 - `.kiro/hooks/` — `lint-on-save` and `validate-on-task` automation
