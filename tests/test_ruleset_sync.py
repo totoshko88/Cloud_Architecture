@@ -38,7 +38,7 @@ from rule_engine.linter import (
     RULE_SPECS,
     Severity,
 )
-from rule_engine.ruleset import parse_rule_table, require_ruleset
+from rule_engine.ruleset import parse_rule_table, read_rule_table_text, require_ruleset
 
 
 # ``node-count`` and ``edge-routing`` carry a landscape/class-dependent severity
@@ -55,8 +55,7 @@ _ESCALATION_MODELLED_ELSEWHERE = frozenset({RULE_NODE_COUNT, RULE_EDGE_ROUTING})
 def doc_rules() -> dict:
     """The parsed rule + class-escalation tables from the shipped diagram-lint.md."""
     path = require_ruleset()
-    with open(path, "r", encoding="utf-8") as fh:
-        return parse_rule_table(fh.read())
+    return parse_rule_table(read_rule_table_text(path))
 
 
 # ---------------------------------------------------------------------------
@@ -197,8 +196,7 @@ def test_edge_crossing_excess_hard_cap_reflected_in_doc(doc_rules):
     row = doc_rules[RULE_EDGE_CROSSING_EXCESS]
     assert row.default == Severity.WARNING.value
     assert Severity.ERROR.value in row.severities
-    with open(require_ruleset(), "r", encoding="utf-8") as fh:
-        text = fh.read()
+    text = read_rule_table_text(require_ruleset())
     cells = next(
         c for c in _iter_section_rows(text, "Diagram Class")
         if _rule_name(c[0]) == RULE_EDGE_CROSSING_EXCESS
@@ -219,8 +217,7 @@ def test_legend_placement_node_overlap_error_reflected_in_doc(doc_rules):
     row = doc_rules[RULE_LEGEND_PLACEMENT]
     assert row.default == Severity.WARNING.value
     assert Severity.ERROR.value in row.severities
-    with open(require_ruleset(), "r", encoding="utf-8") as fh:
-        text = fh.read()
+    text = read_rule_table_text(require_ruleset())
     cells = next(
         c for c in _iter_section_rows(text, "Diagram Class")
         if _rule_name(c[0]) == RULE_LEGEND_PLACEMENT
