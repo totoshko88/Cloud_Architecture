@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" agent="rule-engine golden-example" version="24.0.0">
   <diagram id="aws-sep-crosscloud" name="09-crosscloud-landscape">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2390" pageHeight="2030" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2390" pageHeight="1458" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -92,8 +92,8 @@
         <mxCell id="e11" value="&lt;span style='display:inline-block;min-width:16px;height:16px;line-height:16px;padding:0 2px;border-radius:50%;background:#1A1A1A;color:#FFFFFF;font-weight:bold;text-align:center;font-size:11px'&gt;12&lt;/span&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;strokeColor=#5A6B7B;exitX=1.0256410256410255;exitY=0.5128205128205128;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="batch" target="s3">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="750.00" y="770.00" />
-              <mxPoint x="750.00" y="1000.00" />
+              <mxPoint x="740.00" y="770.00" />
+              <mxPoint x="740.00" y="1000.00" />
               <mxPoint x="680.00" y="1000.00" />
             </Array>
           </mxGeometry>
@@ -110,10 +110,10 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e13" value="&lt;span style='display:inline-block;min-width:16px;height:16px;line-height:16px;padding:0 2px;border-radius:50%;background:#1A1A1A;color:#FFFFFF;font-weight:bold;text-align:center;font-size:11px'&gt;14&lt;/span&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;dashed=1;strokeColor=#5A6B7B;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="sqs" target="cloudwatch">
-          <mxGeometry relative="1" as="geometry">
+          <mxGeometry x="-0.2" relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="480.00" y="630.00" />
-              <mxPoint x="480.00" y="680.00" />
+              <mxPoint x="470.00" y="630.00" />
+              <mxPoint x="470.00" y="680.00" />
               <mxPoint x="410.00" y="680.00" />
             </Array>
           </mxGeometry>
@@ -122,8 +122,8 @@
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="450.00" y="790.00" />
-              <mxPoint x="450.00" y="840.00" />
-              <mxPoint x="410.00" y="840.00" />
+              <mxPoint x="450.00" y="860.00" />
+              <mxPoint x="410.00" y="860.00" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -161,7 +161,7 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="e20" value="&lt;span style='display:inline-block;min-width:16px;height:16px;line-height:16px;padding:0 2px;border-radius:50%;background:#1A1A1A;color:#FFFFFF;font-weight:bold;text-align:center;font-size:11px'&gt;20&lt;/span&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;strokeColor=#5A6B7B;exitX=1.0256410256410255;exitY=0.5128205128205128;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5128205128205128;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="syndicate-server" target="dial">
-          <mxGeometry relative="1" as="geometry">
+          <mxGeometry x="-0.4" relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1280.00" y="610.00" />
               <mxPoint x="1280.00" y="550.00" />
@@ -337,11 +337,11 @@
           <mxGeometry x="26" y="366" width="86" height="86" as="geometry" />
         </mxCell>
 
-        <mxCell id="flow-legend" value="Flow&#10;Ingress &amp; identity (1-5)&#10;SEP internal data-flow (6-16)&#10;External integrations (17-21)&#10;Sandbox-management context (22-26)&#10;SEP internal data-flow cont. (27)&#10;Steps 1–27: see companion 09-crosscloud-landscape.diagram.md → ## Flow" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+        <mxCell id="flow-legend" value="Flow&#10;Ingress &amp; identity (1-5)&#10;SEP internal data-flow (6-16)&#10;External integrations (17-21)&#10;Sandbox-management context (22-26)&#10;SEP internal data-flow cont. (27)&#10;Steps 1–27: see companion 09-crosscloud-landscape.diagram.md → ## Flow" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
           <mxGeometry x="1990" y="60" width="340" height="148" as="geometry" />
         </mxCell>
-        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see companion Flow section&#10;Nesting: Account(870325637521) &gt; Region(eu-central-1) &gt; se VPC; RDS is VPC-scoped&#10;Regional services sit in the Region, outside the VPC (endpoint / NAT access)&#10;Grey box = external non-AWS cloud or a whole-fleet abstraction (no faithful glyph)&#10;Service/brand icons name real resources (Syndicate Server EC2 inside SEP, peer-account + Organizations org glyph, DIAL brand, LMS mortarboard)&#10;Syndicate Server (EC2 in SEP acct 870325637521) is the control plane — drives the full sandbox account lifecycle (provision + cleanup)&#10;Neutral license glyph = EPAM License Manager (NOT an AWS service); cloud-with-3-marks = sandbox fleets across AWS / Azure / GCP&#10;AWS WAF web ACL syndicate_education_cloudfront_waf is GLOBAL/edge — it protects CloudFront, never inside the eu-central-1 VPC/region&#10;Nuke fleet = AWS Batch cleanup of sandbox accounts, driven by the Syndicate Server Education Extension (EE); SEP + Batch verify&#10;Sandbox management (cleanup fleet) = CONTEXT, OUT of WAFR scope&#10;Sandbox management is a SEPARATE AWS Organization o-j09uu9d646 (mgmt acct 533267139808, 223 accounts) — distinct from the SEP org o-zizyhj5jga&#10;Dotted ring (supporting) = ops / non-dataflow node: DynamoDB CiTerraformStateLocks (CI/Terraform state-lock), modular-cli (admin host), GuardDuty (1 detector)&#10;draft-assumption (NOTE, 9B Q1) = LM to sync queue proven; the onward CMTR relay path (LM -&gt; Syndicate Server -&gt; SEP) is still open" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="1990" y="1272" width="340" height="724" as="geometry" />
+        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see companion Flow section&#10;Nesting: Account(870325637521) &gt; Region(eu-central-1) &gt; se VPC; RDS is VPC-scoped&#10;Regional services sit in the Region, outside the VPC (endpoint / NAT access)&#10;Grey box = external non-AWS cloud or a whole-fleet abstraction (no faithful glyph)&#10;Service/brand icons name real resources (Syndicate Server EC2 inside SEP, peer-account + Organizations org glyph, DIAL brand, LMS mortarboard)&#10;Syndicate Server (EC2 in SEP acct 870325637521) is the control plane — drives the full sandbox account lifecycle (provision + cleanup)&#10;Neutral license glyph = EPAM License Manager (NOT an AWS service); cloud-with-3-marks = sandbox fleets across AWS / Azure / GCP&#10;AWS WAF web ACL syndicate_education_cloudfront_waf is GLOBAL/edge — it protects CloudFront, never inside the eu-central-1 VPC/region&#10;Nuke fleet = AWS Batch cleanup of sandbox accounts, driven by the Syndicate Server Education Extension (EE); SEP + Batch verify&#10;Sandbox management (cleanup fleet) = CONTEXT, OUT of WAFR scope&#10;Sandbox management is a SEPARATE AWS Organization o-j09uu9d646 (mgmt acct 533267139808, 223 accounts) — distinct from the SEP org o-zizyhj5jga&#10;Dotted ring (supporting) = ops / non-dataflow node: DynamoDB CiTerraformStateLocks (CI/Terraform state-lock), modular-cli (admin host), GuardDuty (1 detector)&#10;draft-assumption (NOTE, 9B Q1) = LM to sync queue proven; the onward CMTR relay path (LM -&gt; Syndicate Server -&gt; SEP) is still open" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+          <mxGeometry x="1990" y="218" width="340" height="724" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
