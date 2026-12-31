@@ -214,6 +214,8 @@ RULE_BADGE_OVER_ARROWHEAD = "badge-over-arrowhead"
 RULE_OVERLAY_LEGEND_COVERAGE = "overlay-legend-coverage"
 # flow-steps-off-canvas (1.20.0, FB-HM-1): a short flow keeps its steps in the companion.
 RULE_FLOW_STEPS_OFF_CANVAS = "flow-steps-off-canvas"
+# 1.27.0 (research/48): the mirror, a long Flow list drawn on the canvas of a flow diagram.
+RULE_FLOW_STEPS_LONG = "flow-steps-long"
 # emphasis vocabulary (1.20.0, opt-in): inert unless a cell carries ``emphasis=``.
 RULE_EMPHASIS_LEGEND_COVERAGE = "emphasis-legend-coverage"
 # overlay-rendered (1.14.0, RE-FB-001): Legend and canvas disagree about an overlay.
@@ -3544,6 +3546,27 @@ def _check_flow_steps_off_canvas(a: Artifact):
     return RuleHit(offenders=(), reason=f"flow-steps-off-canvas:{steps}")
 
 
+def _check_flow_steps_long(a: Artifact):
+    """flow-steps-long: a ``flow`` diagram draws more than
+    :data:`FLOW_STEPS_ON_CANVAS_MAX` numbered steps in its on-canvas Flow box
+    (WARNING; 1.27.0, research/48).
+
+    The standards ask for a split, a sectioned list, or ``flow_steps='document'``
+    once a Flow list passes about twelve steps: one box of 20 lines is more than a
+    reader follows in one run. The mirror of ``flow-steps-off-canvas``. Only a
+    ``flow`` diagram whose steps sit on the canvas (``flow_source == "canvas"``)
+    is judged; a landscape, a companion-held list and a short list are unaffected.
+    offenders = none, reason ``flow-steps-long:<n>``."""
+    if not _is_diagram(a) or a.flow_source != "canvas":
+        return False
+    if (a.diagram_class or DIAGRAM_CLASS_FLOW).lower() != DIAGRAM_CLASS_FLOW:
+        return False
+    steps = len({n for line in a.flow_legend_lines or () for n in flow_step_numbers(str(line))})
+    if steps <= FLOW_STEPS_ON_CANVAS_MAX:
+        return False
+    return RuleHit(offenders=(), reason=f"flow-steps-long:{steps}")
+
+
 def _check_icon_honesty(a: Artifact):
     """icon-honesty: a node whose icon is a generic fallback in a single-vendor
     diagram (``generic-fallback``), or whose icon belongs to a different vendor
@@ -4488,6 +4511,7 @@ RULES: tuple[tuple[RuleSpec, Callable[[Artifact], _PredicateResult]], ...] = (
     (RuleSpec(RULE_OVERLAY_RENDERED, Severity.ERROR), _check_overlay_rendered),
     (RuleSpec(RULE_EMPHASIS_LEGEND_COVERAGE, Severity.WARNING), _check_emphasis_legend_coverage),
     (RuleSpec(RULE_FLOW_STEPS_OFF_CANVAS, Severity.WARNING), _check_flow_steps_off_canvas),
+    (RuleSpec(RULE_FLOW_STEPS_LONG, Severity.WARNING), _check_flow_steps_long),
     (
         RuleSpec(RULE_INDISTINGUISHABLE_ROLE_GLYPHS, Severity.WARNING),
         _check_indistinguishable_role_glyphs,

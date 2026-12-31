@@ -550,6 +550,16 @@
               "defaultConfiguration": {
                 "level": "warning"
               },
+              "id": "flow-steps-long",
+              "name": "flow-steps-long",
+              "shortDescription": {
+                "text": "A flow-class diagram draws more than 12 numbered steps in its on-canvas Flow box (flow_source == canvas);"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
               "id": "flow-steps-off-canvas",
               "name": "flow-steps-off-canvas",
               "shortDescription": {
