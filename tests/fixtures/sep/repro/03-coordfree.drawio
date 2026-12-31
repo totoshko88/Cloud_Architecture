@@ -25,8 +25,8 @@
         <mxCell id="e3" value="3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="apigw" target="lambda">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="710.00" y="700.00" />
-              <mxPoint x="710.00" y="750.00" />
+              <mxPoint x="720.00" y="700.00" />
+              <mxPoint x="720.00" y="750.00" />
               <mxPoint x="680.00" y="750.00" />
             </Array>
           </mxGeometry>
@@ -34,8 +34,8 @@
         <mxCell id="e4" value="4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="lambda" target="sqs">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="730.00" y="860.00" />
-              <mxPoint x="730.00" y="910.00" />
+              <mxPoint x="740.00" y="860.00" />
+              <mxPoint x="740.00" y="910.00" />
               <mxPoint x="680.00" y="910.00" />
             </Array>
           </mxGeometry>
@@ -65,8 +65,8 @@
         <mxCell id="e9" value="9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="batch" target="s3">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="950.00" y="1020.00" />
-              <mxPoint x="950.00" y="1090.00" />
+              <mxPoint x="960.00" y="1020.00" />
+              <mxPoint x="960.00" y="1090.00" />
               <mxPoint x="900.00" y="1090.00" />
             </Array>
           </mxGeometry>
@@ -91,8 +91,8 @@
         <mxCell id="e12" value="12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;exitX=1.0256410256410255;exitY=0.2564102564102564;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="apigw" target="ssm">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="730.00" y="660.00" />
-              <mxPoint x="730.00" y="460.00" />
+              <mxPoint x="720.00" y="660.00" />
+              <mxPoint x="720.00" y="460.00" />
               <mxPoint x="680.00" y="460.00" />
             </Array>
           </mxGeometry>
@@ -110,8 +110,8 @@
         <mxCell id="e14" value="14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;dashed=1;exitX=1.0256410256410255;exitY=0.7692307692307693;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7692307692307693;entryY=0.0;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="eventbridge" target="batch">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="930.00" y="860.00" />
-              <mxPoint x="930.00" y="910.00" />
+              <mxPoint x="940.00" y="860.00" />
+              <mxPoint x="940.00" y="910.00" />
               <mxPoint x="900.00" y="910.00" />
             </Array>
           </mxGeometry>
@@ -123,8 +123,8 @@
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="950.00" y="820.00" />
-              <mxPoint x="950.00" y="610.00" />
-              <mxPoint x="880.00" y="610.00" />
+              <mxPoint x="950.00" y="620.00" />
+              <mxPoint x="880.00" y="620.00" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -192,10 +192,10 @@
           <mxGeometry x="1000" y="380" width="78" height="78" as="geometry" />
         </mxCell>
 
-        <mxCell id="flow-legend" value="Flow&#10;1. Route 53 resolves syndicate.education to CloudFront&#10;2. CloudFront / API clients reach the REST + WebSocket API Gateways&#10;3. API Gateway invokes the SEP Lambda handlers&#10;4. Lambda enqueues work on SQS (activation / notification / enrolments)&#10;5. SQS drives AWS Batch jobs (STM / SRE / KTM / ACE / Voiceover)&#10;6. Batch pulls container images from ECR&#10;7. ECR / CI sync with the CICD account over peering (192.168.254.0/24, acct 884218299410)&#10;8. Batch (SRE/KTM) verifies via EPM-CMTR over peering (192.168.190.0/24, acct 088595288622)&#10;9. Batch writes task artifacts / outputs to S3&#10;10. Lambda calls Bedrock (Angry EdA foundation models)&#10;11. Lambda reads/writes the primary datastore MongoDB Atlas over VPC peering (192.168.246.0/24, acct 781849312837)&#10;12. API Gateway authorizer reads the JWT salt from SSM Parameter Store&#10;13. API / Strapi persist content to RDS sep-strapi-pg (Postgres, VPC-scoped)&#10;14. EventBridge rules + schedules trigger Batch job runs&#10;15. EventBridge monitors job runs via CloudWatch alarms (async)&#10;16. EventBridge/CI uses the DynamoDB Terraform state-lock table" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+        <mxCell id="flow-legend" value="Flow&#10;1. Route 53 resolves syndicate.education to CloudFront&#10;2. CloudFront / API clients reach the REST + WebSocket API Gateways&#10;3. API Gateway invokes the SEP Lambda handlers&#10;4. Lambda enqueues work on SQS (activation / notification / enrolments)&#10;5. SQS drives AWS Batch jobs (STM / SRE / KTM / ACE / Voiceover)&#10;6. Batch pulls container images from ECR&#10;7. ECR / CI sync with the CICD account over peering (192.168.254.0/24, acct 884218299410)&#10;8. Batch (SRE/KTM) verifies via EPM-CMTR over peering (192.168.190.0/24, acct 088595288622)&#10;9. Batch writes task artifacts / outputs to S3&#10;10. Lambda calls Bedrock (Angry EdA foundation models)&#10;11. Lambda reads/writes the primary datastore MongoDB Atlas over VPC peering (192.168.246.0/24, acct 781849312837)&#10;12. API Gateway authorizer reads the JWT salt from SSM Parameter Store&#10;13. API / Strapi persist content to RDS sep-strapi-pg (Postgres, VPC-scoped)&#10;14. EventBridge rules + schedules trigger Batch job runs&#10;15. EventBridge monitors job runs via CloudWatch alarms (async)&#10;16. EventBridge/CI uses the DynamoDB Terraform state-lock table" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=none;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
           <mxGeometry x="1330" y="120" width="280" height="516" as="geometry" />
         </mxCell>
-        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list&#10;Nesting: Account &gt; Region &gt; VPC (se 192.168.128.0/20); RDS is VPC-scoped&#10;Regional services sit in the Region, outside the VPC (endpoint access)&#10;Grey box = external, non-AWS (MongoDB Atlas) or a peered AWS account&#10;VPC endpoints: S3 + DynamoDB (gateway), ECR dkr + api (interface); NAT egress for the rest" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#000000;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list&#10;Nesting: Account &gt; Region &gt; VPC (se 192.168.128.0/20); RDS is VPC-scoped&#10;Regional services sit in the Region, outside the VPC (endpoint access)&#10;Grey box = external, non-AWS (MongoDB Atlas) or a peered AWS account&#10;VPC endpoints: S3 + DynamoDB (gateway), ECR dkr + api (interface); NAT egress for the rest" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=none;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
           <mxGeometry x="1330" y="646" width="280" height="340" as="geometry" />
         </mxCell>
       </root>

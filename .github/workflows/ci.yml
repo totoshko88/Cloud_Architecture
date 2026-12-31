@@ -279,7 +279,7 @@ jobs:
         # fetched packs, so its byte-identity / --check assertions can only be
         # reproduced WITH the packs — they skip in the asset-less ``test`` job and
         # run for real here, after the fetch above.
-        run: pytest -q tests/test_generators_fresh.py tests/test_layout_split_properties.py
+        run: pytest -q tests/test_generators_fresh.py tests/test_layout_split_properties.py tests/test_sep_fixtures_fresh.py
       - name: Enforce the exported .drawio.png export budget (D7, R8.3)
         # Class-aware budget: flow rasters <=1600px/<500KB, landscape <=3600px/<2MB.
         # The linter checks the .drawio source + companion, not the rendered PNG,
