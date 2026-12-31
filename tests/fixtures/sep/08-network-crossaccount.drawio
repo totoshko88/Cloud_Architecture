@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" agent="rule-engine golden-example" version="24.0.0">
   <diagram id="aws-sep-network" name="08-network-crossaccount">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2570" pageHeight="1118" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2570" pageHeight="1210" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -45,8 +45,8 @@
         <mxCell id="e6" value="&lt;span style='display:inline-block;min-width:16px;height:16px;line-height:16px;padding:0 2px;border-radius:50%;background:#1A1A1A;color:#FFFFFF;font-weight:bold;text-align:center;font-size:11px'&gt;6&lt;/span&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=open;endFill=0;strokeWidth=1.5;strokeColor=#5A6B7B;exitX=1.0256410256410255;exitY=0.2564102564102564;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.2564102564102564;entryDx=0;entryDy=0;fontSize=12;fontStyle=1" edge="1" parent="1" source="lambda" target="rds">
           <mxGeometry x="-0.0571" relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="300.00" y="520.00" />
-              <mxPoint x="300.00" y="620.00" />
+              <mxPoint x="290.00" y="520.00" />
+              <mxPoint x="290.00" y="620.00" />
               <mxPoint x="520.00" y="620.00" />
               <mxPoint x="520.00" y="520.00" />
             </Array>
@@ -147,7 +147,7 @@
           <mxGeometry x="100" y="420" width="798" height="378" as="geometry" />
         </mxCell>
         <mxCell id="peer-ext" value="External peers OUTSIDE SEP — MongoDB Atlas 781849312837 / EPM-CMTR 088595288622 / CICD 884218299410 / ED-KRSB 183631338639" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;fontColor=#333333;verticalAlign=top;align=left;spacingLeft=6;fontSize=12" vertex="1" parent="1">
-          <mxGeometry x="30" y="860" width="2158" height="230" as="geometry" />
+          <mxGeometry x="30" y="860" width="2170" height="230" as="geometry" />
         </mxCell>
 
 
@@ -209,11 +209,11 @@
           <mxGeometry x="1390" y="60" width="78" height="78" as="geometry" />
         </mxCell>
 
-        <mxCell id="flow-legend" value="Flow&#10;1. Route 53 syndicate.education resolves to CloudFront (acct 323549576358)&#10;2. CloudFront / clients ingress to the se VPC via the Internet Gateway&#10;3. IGW fronts the public path into the VPC-attached Lambda tier&#10;4. S3 + DynamoDB reached via gateway VPC endpoints (no NAT hop)&#10;5. ECR dkr + api reached via interface VPC endpoints&#10;6. Lambda reaches the Strapi RDS sep-strapi-pg (VPC-scoped)&#10;7. ECS strapi persists Strapi content to RDS sep-strapi-pg&#10;8. PUBLIC EKS endpoint to control-plane shared (088595288622) via NAT over the internet — not peering&#10;9. PUBLIC EKS endpoint to student development-dev (183631338639) via NAT over the internet — not peering&#10;P1. VPC Peering pcx-0e257b23d337fda0b to MongoDB Atlas 781849312837 (peer 192.168.246.0/24) — app data path&#10;P2. VPC Peering pcx-0ba890357ddac7479 to EPM-CMTR SRE 088595288622 (peer 192.168.190.0/24, SRE EC2 .190.77)&#10;P3. VPC Peering pcx-0bd56ed835959cbbc to EPM-CMTR CloudMentor 088595288622 (peer 172.31.0.0/16)&#10;P4. VPC Peering pcx-0754f6dee2f5bf2fd to CICD 884218299410 (peer 192.168.254.0/24)" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="2230" y="120" width="280" height="532" as="geometry" />
+        <mxCell id="flow-legend" value="Flow&#10;1. Route 53 syndicate.education resolves to CloudFront (acct 323549576358)&#10;2. CloudFront / clients ingress to the se VPC via the Internet Gateway&#10;3. IGW fronts the public path into the VPC-attached Lambda tier&#10;4. S3 + DynamoDB reached via gateway VPC endpoints (no NAT hop)&#10;5. ECR dkr + api reached via interface VPC endpoints&#10;6. Lambda reaches the Strapi RDS sep-strapi-pg (VPC-scoped)&#10;7. ECS strapi persists Strapi content to RDS sep-strapi-pg&#10;8. PUBLIC EKS endpoint to control-plane shared (088595288622) via NAT over the internet — not peering&#10;9. PUBLIC EKS endpoint to student development-dev (183631338639) via NAT over the internet — not peering&#10;&#10;P1. VPC Peering pcx-0e257b23d337fda0b to MongoDB Atlas 781849312837 (peer 192.168.246.0/24) — app data path&#10;&#10;P2. VPC Peering pcx-0ba890357ddac7479 to EPM-CMTR SRE 088595288622 (peer 192.168.190.0/24, SRE EC2 .190.77)&#10;&#10;P3. VPC Peering pcx-0bd56ed835959cbbc to EPM-CMTR CloudMentor 088595288622 (peer 172.31.0.0/16)&#10;&#10;P4. VPC Peering pcx-0754f6dee2f5bf2fd to CICD 884218299410 (peer 192.168.254.0/24)" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+          <mxGeometry x="2230" y="120" width="280" height="596" as="geometry" />
         </mxCell>
-        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list&#10;Nesting: Account &gt; Region &gt; VPC (se 192.168.128.0/20) &gt; private subnet tier&#10;VPC Peering Connection icon = an active VPC peering drawn as a resource node, between the SEP VPC side and the peer account (pcx + peer CIDR on the Flow list)&#10;Grey box = external, non-AWS (MongoDB Atlas) or an external peer AWS account&#10;VPC endpoints: S3 + DynamoDB gateway, ECR dkr + api interface; NAT egress for the rest&#10;EKS clusters reached over PUBLIC endpoints (not peering); student peering pcx-0fc81284930ddf8e4 is route-less&#10;No SQS / Secrets interface endpoints — those regional services egress via NAT" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fillColor=#FFFFFF;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
-          <mxGeometry x="2230" y="662" width="280" height="452" as="geometry" />
+        <mxCell id="legend" value="Legend&#10;Solid line = primary flow&#10;Dashed line = asynchronous / event-driven flow&#10;Red = blocked / missing / disabled&#10;🆕 = new in version N&#10;🔄 = changed in version N&#10;Outer boundary = stack Boundary (captioned; provider style)&#10;Inner boundary = Network Boundary (captioned; provider style)&#10;Numbered markers (1..N) = ordered data flow steps; see Flow list&#10;Nesting: Account &gt; Region &gt; VPC (se 192.168.128.0/20) &gt; private subnet tier&#10;VPC Peering Connection icon = an active VPC peering drawn as a resource node, between the SEP VPC side and the peer account (pcx + peer CIDR on the Flow list)&#10;Grey box = external, non-AWS (MongoDB Atlas) or an external peer AWS account&#10;VPC endpoints: S3 + DynamoDB gateway, ECR dkr + api interface; NAT egress for the rest&#10;EKS clusters reached over PUBLIC endpoints (not peering); student peering pcx-0fc81284930ddf8e4 is route-less&#10;No SQS / Secrets interface endpoints — those regional services egress via NAT" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;strokeColor=#B3B3B3;fontColor=#232F3E;fillColor=#F2F3F3;spacingLeft=10;spacingRight=10;spacingTop=10;spacingBottom=10" vertex="1" parent="1">
+          <mxGeometry x="2230" y="726" width="280" height="452" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
